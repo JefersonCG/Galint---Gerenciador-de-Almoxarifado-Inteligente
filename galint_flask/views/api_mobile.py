@@ -497,6 +497,17 @@ def _is_admin_or_manager(user) -> bool:
     cargo = (getattr(user, "cargo", "") or "").strip().lower()
     return "gerente" in cargo
 
+
+def _pode_devolver_pelo_app(user) -> bool:
+    """Devolução pelo app: administrador/gerente ou quem tem "App só de retirada" (30/11/2026).
+
+    Pedido do usuário: supervisores e zeladores usam o app com Retirada, Devolução e "Será que temos!?". Erro que
+    originou: FELIPE (zelador, sem ser administrador) recebia "Acesso negado" ao devolver; o mesmo valeria para
+    JARLENE, AUGUSTO CESAR e EDNILSOM. Em nome de outra pessoa continua só administrador/gerente.
+    """
+    return _is_admin_or_manager(user) or bool(getattr(user, "app_so_retirada", 0))
+
+
 def _can_operate_mobile_custody(user) -> bool:
     if not user:
         return False
@@ -2184,7 +2195,7 @@ def devolver_ferramenta_mobile(current_user: Usuario):
     A devolução é registrada como InventarioEvento (tipo: devolucao_ferramenta).
     """
     try:
-        if not _is_admin_or_manager(current_user):
+        if not _pode_devolver_pelo_app(current_user):
             return jsonify({"success": False, "message": "Acesso negado"}), 403
 
         data = request.get_json() or {}
@@ -2489,7 +2500,7 @@ def devolver_material_mobile(current_user: Usuario):
     Gera registro em Entrada para aparecer no histórico de entradas.
     """
     try:
-        if not _is_admin_or_manager(current_user):
+        if not _pode_devolver_pelo_app(current_user):
             return jsonify({"success": False, "message": "Acesso negado"}), 403
 
         data = request.get_json() or {}
