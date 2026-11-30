@@ -869,7 +869,7 @@
 {{ super() }}
 <script src="{{ url_for('static', filename='js/nf-prova-real.js', v='20261124') }}"></script>
 <script src="{{ url_for('static', filename='js/nome-padrao.js', v='20261124') }}"></script>
-<script src="{{ url_for('static', filename='js/rascunho-form.js', v='20261127b') }}"></script>
+<script src="{{ url_for('static', filename='js/rascunho-form.js', v='20261130a') }}"></script>
 <script>
     const itemSearchInput = document.getElementById('item_search');
     const itemCodigoInput = document.getElementById('codigo');
@@ -3646,6 +3646,45 @@
         ignorar: ['item_search'],
         // Enviado: some quando a página diz "Documento fiscal registrado" (mesmo com aviso vermelho do estoque).
         deuCerto: registradoNestaPagina,
+        // Já registrado não volta (30/11/2026). Pedido do usuário: "registro não restaura mais, somente quando cai sem
+        // registrar". Erro que originou: o TUBO PVC da NF 618490 foi registrado em 27/11 às 15:43:31, o rascunho foi
+        // regravado às 15:44:14 (regra antiga) e voltou preenchido em 30/11. Pergunta ao servidor se a NF do rascunho
+        // (pela chave; sem ela ou sem achar, pelo número com o mesmo CNPJ) já tem o item; tem → o rascunho some.
+        // NOTA INTERNA junta tudo o que entra sem NF e não serve para conferir. Sem resposta em 4 s, o rascunho volta.
+        jaFeito: async (rascunho) => {
+            const campos = rascunho.campos || {};
+            const extra = rascunho.extra || {};
+            const codigos = new Set([extra.codigo, campos['v:novo_codigo']].map((valor) => String(valor || '').trim()).filter(Boolean));
+            const numero = String(campos['v:nota_fiscal'] || '').trim();
+            const chave = String(campos['v:chave_acesso'] || '').replace(/\D/g, '');
+            const numeroServe = Boolean(numero) && !['NOTA INTERNA', 'SEM NF/CUPOM'].includes(numero.toUpperCase());
+            if (!codigos.size || (chave.length !== 44 && !numeroServe)) return false;
+            const parar = new AbortController();
+            const relogio = window.setTimeout(() => parar.abort(), 4000);
+            // Só NF registrada no GALINT (tem id_documento); NF-e apenas recebida da SEFAZ ainda não conta.
+            const registrada = async (consulta) => {
+                const endereco = new URL({{ url_for('nf.buscar_documento_modal')|tojson }}, window.location.href);
+                endereco.searchParams.set('q', consulta);
+                const resposta = await fetch(endereco.href, { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal: parar.signal });
+                if (!resposta.ok) return null;
+                const documento = (await resposta.json())?.document;
+                return documento?.id_documento ? documento : null;
+            };
+            try {
+                let documento = chave.length === 44 ? await registrada(chave) : null;
+                if (!documento && numeroServe) {
+                    documento = await registrada(numero);
+                    const cnpjRascunho = String(campos['v:supplier_cnpj'] || '').replace(/\D/g, '');
+                    const cnpjNf = String(documento?.cnpj_emitente || '').replace(/\D/g, '');
+                    if (cnpjRascunho && cnpjNf && cnpjRascunho !== cnpjNf) return false;
+                }
+                return Boolean(documento) && (documento.itens || []).some((item) => codigos.has(String(item.codigo || '').trim()));
+            } catch (erro) {
+                return false;
+            } finally {
+                window.clearTimeout(relogio);
+            }
+        },
         coletarExtra: () => ({
             codigo: document.getElementById('codigo')?.value || '',
             item: document.getElementById('item_search')?.value || '',

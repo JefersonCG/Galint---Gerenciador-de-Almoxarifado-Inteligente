@@ -17,7 +17,12 @@
  *   Registro recarregava a página e o rascunho devolvia tudo preenchido ("ao clicar em Limpar a página não limpa o
  *   formulário"); e a gravação ao sair da página (pagehide) regravaria o rascunho recém-apagado.
  *
- * Uso: GalintRascunho.ligar(form, { chave, ignorar: ['id ou name'], coletarExtra, antesDeRestaurar, deuCerto })
+ * - "Já feito" (30/11/2026): config.jaFeito(rascunho) (pode ser assíncrona) é perguntada antes de restaurar; se
+ *   responder sim, o rascunho some sem voltar. Pedido do usuário: "registro não restaura mais, somente quando cai sem
+ *   registrar". Erro que originou: o rascunho de um item já registrado (TUBO PVC da NF 618490, registrado em 27/11 às
+ *   15:43:31 e regravado às 15:44:14 pela regra antiga) voltou preenchido três dias depois. Erro na pergunta = volta.
+ *
+ * Uso: GalintRascunho.ligar(form, { chave, ignorar: ['id ou name'], coletarExtra, antesDeRestaurar, deuCerto, jaFeito })
  */
 (function () {
     'use strict';
@@ -276,12 +281,23 @@
 
         if (rascunho && rascunho.campos) {
             Promise.resolve()
-                .then(() => (config.antesDeRestaurar ? config.antesDeRestaurar(rascunho) : null))
-                .catch(() => null)
-                .then(() => {
-                    aplicar(form, rascunho.campos, ignorar);
-                    mostrar(barra, 'restaurado', rascunho.salvoEm);
-                    vigiar();
+                .then(() => (config.jaFeito ? config.jaFeito(rascunho) : false))
+                .catch(() => false)
+                .then((feito) => {
+                    if (feito) {
+                        // Já registrado: o rascunho some e a página fica limpa.
+                        guardado.apagar(chave);
+                        vigiar();
+                        return null;
+                    }
+                    return Promise.resolve()
+                        .then(() => (config.antesDeRestaurar ? config.antesDeRestaurar(rascunho) : null))
+                        .catch(() => null)
+                        .then(() => {
+                            aplicar(form, rascunho.campos, ignorar);
+                            mostrar(barra, 'restaurado', rascunho.salvoEm);
+                            vigiar();
+                        });
                 });
         } else {
             vigiar();
