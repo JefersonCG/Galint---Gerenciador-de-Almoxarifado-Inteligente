@@ -3625,7 +3625,7 @@
         sessaoNf.apagar(NF_REGISTROU);
         if (Date.now() - Number(marcado) > 120000 || !registradoNestaPagina()) return;
         window.GalintRascunho?.limpar('nf-registro');
-        const limpo = new URL({{ nf_tab_url('registro')|trim|tojson }}, window.location.href);
+        const limpo = new URL({{ url_for('nf.nf_index', aba='registro')|tojson }}, window.location.href);
         const aqui = new URL(window.location.href);
         if (aqui.pathname === limpo.pathname && aqui.search === limpo.search) return;
         const pilha = document.getElementById('galintFlashToastStack');
