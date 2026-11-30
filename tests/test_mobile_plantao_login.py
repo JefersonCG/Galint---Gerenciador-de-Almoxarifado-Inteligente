@@ -33,7 +33,9 @@ def _inet_as_text_on_sqlite(element, compiler, **kwargs):
 
 
 def _agora(hora, minuto=0, dia=27):
-    return datetime(2026, 11, dia, hora, minuto, tzinfo=SP)
+    # 2099: o token emitido no teste vence no fim do plantão do relógio de mentira; com 2026 ele já nascia vencido
+    # depois de 27/11/2026 (PyJWT confere o exp com o relógio real) e o teste falhava por "token expirado".
+    return datetime(2099, 11, dia, hora, minuto, tzinfo=SP)
 
 
 # ---------- regra do horário ----------
