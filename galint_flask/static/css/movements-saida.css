@@ -670,6 +670,58 @@
         border-radius: 20px;
         font-weight: 600;
     }
+
+    /* 30/11/2026: compartilhar a saída no WhatsApp (ícone ao lado do total de itens). */
+    .btn-share-saida {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        margin-right: 0.35rem;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+        font-size: 1.05rem;
+        cursor: pointer;
+        transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .btn-share-saida:hover,
+    .btn-share-saida:focus-visible {
+        background: #25d366;
+        transform: scale(1.06);
+    }
+
+    .saida-registrada-modal .modal-body {
+        padding: 1.6rem 1.4rem 1.4rem;
+    }
+
+    .saida-registrada-icone {
+        font-size: 2.6rem;
+        color: var(--galint-sucesso-600, #059669);
+    }
+
+    .saida-registrada-titulo {
+        margin: 0.5rem 0 1.1rem;
+        font-size: 1.15rem;
+        font-weight: 800;
+    }
+
+    .btn-whatsapp-saida {
+        background: #25d366;
+        border-color: #25d366;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    .btn-whatsapp-saida:hover,
+    .btn-whatsapp-saida:focus-visible {
+        background: #1ebe5b;
+        border-color: #1ebe5b;
+        color: #fff;
+    }
     
     .autocomplete-dropdown {
         position: absolute;
@@ -776,6 +828,38 @@
         margin-top: 0.3rem;
         font-size: 0.76rem;
         font-weight: 700;
+        color: var(--galint-perigo-600, #b91c1c);
+    }
+
+    /* 30/11/2026: quantidade em estoque à vista na linha; administrador clica e edita no modal da contagem. */
+    .item-stock-line {
+        display: block;
+        margin-top: 0.15rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-align: left;
+        color: var(--galint-sucesso-600, #059669);
+    }
+
+    button.item-stock-line {
+        cursor: pointer;
+    }
+
+    button.item-stock-line:hover,
+    button.item-stock-line:focus-visible {
+        text-decoration: underline;
+        color: var(--galint-sucesso-700, #047857);
+    }
+
+    .item-stock-line .bi {
+        margin-left: 0.3rem;
+        font-size: 0.78rem;
+    }
+
+    .items-table tbody tr.item-row-zerado .item-stock-line {
         color: var(--galint-perigo-600, #b91c1c);
     }
 

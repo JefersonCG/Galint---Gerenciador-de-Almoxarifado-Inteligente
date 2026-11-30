@@ -1,0 +1,55 @@
+"""A tela de Saída (templates_mako/movements/saida.mako) renderiza para administrador e para os demais.
+
+30/11/2026, pedidos do usuário:
+- "nas saídas, a quantidade em estoque fique exposta e clicável para edição direta em um modal; essa opção de edição
+  só será disponível para administradores": PODE_EDITAR_ESTOQUE sai true só para administrador;
+- "ao fazermos uma saída de material, ter a opção de compartilhar as saídas via WhatsApp; ter aquele símbolo de
+  compartilhamento": ícone no cabeçalho "Itens para Saída" e janela "Saídas registradas" com o compartilhar.
+Renderiza sem banco (lição de 30/11/2026: template publicado vale na hora; erro de template derruba a página).
+"""
+import json
+import re
+from types import SimpleNamespace
+
+import pytest
+from flask import Flask
+
+from galint_flask.mako_renderer import _lookup
+
+
+def _render(admin: bool, nome: str = "JEFERSON DOS SANTOS") -> str:
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY="x", SERVER_NAME="localhost")
+    usuario = SimpleNamespace(is_authenticated=True, is_admin=1 if admin else 0, nome=nome, matricula="1", setor="", cargo="", username="teste")
+    contexto = dict(
+        url_for=lambda endpoint, **k: "/" + endpoint,
+        current_user=usuario,
+        get_flashed_messages=lambda **k: [],
+        request=SimpleNamespace(path="/movimentos/saida", endpoint="movements.saida", args={}, url_rule=None, full_path="/movimentos/saida"),
+        system_name="GALINT",
+        tojson=lambda valor: json.dumps(valor),
+        endpoint_exists=lambda nome: True,
+        usuarios=[],
+        build_sidebar_navigation=lambda: {"entries": [], "footer_user_label": "TESTE"},
+    )
+    with app.test_request_context("/movimentos/saida"):
+        return _lookup.get_template("movements/saida.mako").render(**contexto)
+
+
+@pytest.mark.parametrize("admin, esperado", [(True, "true"), (False, "false")])
+def test_stock_edit_only_for_admins(admin, esperado):
+    html = _render(admin)
+    assert f"const PODE_EDITAR_ESTOQUE = {esperado};" in html
+    assert 'id="stockCountModal"' in html  # o modal da contagem física (base.mako) está na página
+    assert "buildQueuedItemStockLineHtml(item)" in html
+
+
+def test_whatsapp_share_icon_and_registered_window():
+    html = _render(True, nome='JOSÉ "ZÉ" D\'ÁVILA')
+    assert 'id="btn-compartilhar-saida"' in html and "bi-share" in html
+    assert 'id="saidaRegistradaModal"' in html and 'id="btn-saida-registrada-whatsapp"' in html
+    # O nome de quem registra entra como texto JSON válido no script (aspas não quebram o JavaScript).
+    linha = re.search(r"const REGISTRADO_POR = (.*);", html).group(1)
+    assert json.loads(linha) == 'JOSÉ "ZÉ" D\'ÁVILA'
+    assert "mostrarSaidaRegistrada(gruposRegistrados);" in html
+    assert "alert('✓ Saídas registradas com sucesso.');" not in html

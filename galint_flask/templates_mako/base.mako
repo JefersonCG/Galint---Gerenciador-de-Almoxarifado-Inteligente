@@ -296,7 +296,7 @@
     <script src="${url_for('static', filename='js/nf-search-modal.js')}?v=20261116-quick-item-registration"></script>
     % endif
     % if current_user.is_authenticated and endpoint_exists('inventory.stock_count_item_lookup'):
-    <script src="${url_for('static', filename='js/stock-count-modal.js')}?v=20261121-permissao"></script>
+    <script src="${url_for('static', filename='js/stock-count-modal.js')}?v=20261130-saida"></script>
     % endif
     % if current_user.is_authenticated and endpoint_exists('inventory.stock_count_workbook') and endpoint_exists('inventory.stock_count_categories'):
     <script src="${url_for('static', filename='js/stock-count-workbook.js')}?v=20261119"></script>

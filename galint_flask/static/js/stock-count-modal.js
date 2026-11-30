@@ -24,6 +24,16 @@
         const photoEmptyText = document.getElementById('stockCountPhotoEmptyText');
         let selectedItem = null;
         let requestVersion = 0;
+        // Aberto pela busca do topo: ao fechar, o cursor volta para ela. Aberto por outra tela (ex.: o estoque da
+        // linha da Saída, 30/11/2026), fica onde estava.
+        let voltarParaBusca = true;
+
+        function focarBusca() {
+            if (searchInput && voltarParaBusca) {
+                searchInput.value = '';
+                searchInput.focus();
+            }
+        }
 
         function setFeedback(message, isError) {
             if (!feedback) {
@@ -141,11 +151,14 @@
             return { response, payload };
         }
 
-        window.galintTryOpenStockCountModal = async function (rawCode) {
+        // opcoes.voltarParaBusca = false: quem abriu não é a busca do topo (o cursor não vai para ela ao fechar).
+        // Ao gravar, avisa a página com o evento "galint:estoque-contado" ({ codigo, changed }).
+        window.galintTryOpenStockCountModal = async function (rawCode, opcoes) {
             const code = String(rawCode || '').trim();
             if (!code) {
                 return false;
             }
+            voltarParaBusca = !(opcoes && opcoes.voltarParaBusca === false);
 
             const version = ++requestVersion;
             selectedItem = null;
@@ -227,12 +240,12 @@
                     throw new Error(payload?.message || 'Não foi possível salvar o ajuste.');
                 }
                 setFeedback(payload.changed ? 'Contagem aplicada e registrada.' : 'O saldo já estava igual à contagem.', false);
+                window.dispatchEvent(new CustomEvent('galint:estoque-contado', {
+                    detail: { codigo: selectedItem.codigo, changed: Boolean(payload.changed) },
+                }));
                 window.setTimeout(() => {
                     modal.hide();
-                    if (searchInput) {
-                        searchInput.value = '';
-                        searchInput.focus();
-                    }
+                    focarBusca();
                 }, 700);
             } catch (error) {
                 setFeedback(error?.message || 'Falha ao salvar o ajuste de estoque.', true);
@@ -248,10 +261,8 @@
             details.classList.add('d-none');
             showPhotoPlaceholder();
             setFeedback('', false);
-            if (searchInput) {
-                searchInput.value = '';
-                searchInput.focus();
-            }
+            focarBusca();
+            voltarParaBusca = true;
         });
     }
 

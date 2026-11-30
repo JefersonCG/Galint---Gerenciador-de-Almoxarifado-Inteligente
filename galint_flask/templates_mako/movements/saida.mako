@@ -6,7 +6,7 @@
 
 <%block name="extra_css">
 <link rel="stylesheet" href="${url_for('static', filename='css/express-return-modal.css')}?v=20260414b">
-<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261126">
+<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261130">
 </%block>
 
 <%block name="page_header">
@@ -100,7 +100,10 @@
         <div class="items-table-header">
             <i class="bi bi-list-check"></i>
             <span>Itens para Saída</span>
-            <span class="total-items-badge ms-auto" id="total-items-badge">0 itens</span>
+            <button type="button" class="btn-share-saida ms-auto" id="btn-compartilhar-saida" title="Compartilhar no WhatsApp" aria-label="Compartilhar no WhatsApp">
+                <i class="bi bi-share" aria-hidden="true"></i>
+            </button>
+            <span class="total-items-badge" id="total-items-badge">0 itens</span>
         </div>
         <table class="table mb-0">
             <thead>
@@ -123,6 +126,23 @@
         <small class="text-muted">Use o formulário acima para adicionar itens</small>
     </div>
     
+    <div class="modal fade" id="saidaRegistradaModal" tabindex="-1" aria-labelledby="saidaRegistradaTitulo" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content saida-registrada-modal">
+                <div class="modal-body text-center">
+                    <i class="bi bi-check-circle-fill saida-registrada-icone" aria-hidden="true"></i>
+                    <h2 class="saida-registrada-titulo" id="saidaRegistradaTitulo">Saídas registradas</h2>
+                    <div class="d-grid gap-2">
+                        <button type="button" class="btn btn-whatsapp-saida" id="btn-saida-registrada-whatsapp">
+                            <i class="bi bi-whatsapp me-2" aria-hidden="true"></i>Compartilhar no WhatsApp
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" id="btn-saida-registrada-ok">OK</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="d-grid gap-2 mt-4">
         <button class="btn btn-register" type="button" id="btn-registrar" disabled>
             <i class="bi bi-check-circle me-2"></i>Registrar Saída
@@ -586,10 +606,11 @@ ${parent.scripts()}
         refreshRestoredDraftAvailability();
     }
 
-    async function refreshRestoredDraftAvailability() {
+    // apenasCodigo (30/11/2026): só esse item, depois de o estoque dele ser editado no modal.
+    async function refreshRestoredDraftAvailability(apenasCodigo) {
         const codigos = Array.from(new Set(
             items.map((item) => String(item?.codigo || '').trim()).filter(Boolean)
-        ));
+        )).filter((codigo) => !apenasCodigo || codigo === String(apenasCodigo).trim());
         if (codigos.length === 0) {
             return;
         }
@@ -2949,6 +2970,7 @@ ${parent.scripts()}
                                 : '<span class="item-thumb-placeholder"><i class="bi bi-image"></i></span>') +
                             '<div><strong>' + escapeHtml(item.descricao) + '</strong>' +
                             '<span class="item-desc-meta">' + escapeHtml(item.categoria || 'Sem categoria') + (item.marca ? ' • ' + escapeHtml(item.marca) : '') + '</span>' +
+                            buildQueuedItemStockLineHtml(item) +
                             (rowFlag ? '<span class="item-row-flag"><i class="bi bi-exclamation-octagon me-1"></i>' + escapeHtml(rowFlag) + '</span>' : '') +
                             '</div>' +
                         '</div>' +
@@ -2973,6 +2995,116 @@ ${parent.scripts()}
 
         persistDraftState();
     }
+
+    // Quantidade em estoque na linha (30/11/2026). Pedido do usuário, com o desenho da linha: "preciso que nas saídas a
+    // quantidade em estoque fique exposta, e clicável para edição direta em um modal; essa opção de edição só será
+    // disponível para administradores". O modal é o da contagem física (base.mako, stock-count-modal.js), que grava
+    // pelo motor auditado; o servidor também confere a permissão ao gravar.
+    const PODE_EDITAR_ESTOQUE = ${'true' if bool(getattr(current_user, 'is_admin', 0)) else 'false'};
+
+    function buildQueuedItemStockLineHtml(item) {
+        const saldoTexto = String(formatarSaldoItem(item) || item?.saldo_display || '').trim();
+        if (!saldoTexto) {
+            return '';
+        }
+        const texto = 'Quantidade em estoque: ' + escapeHtml(saldoTexto);
+        // O script do modal carrega no fim da página (depois desta lista); ele é conferido na hora do clique.
+        if (PODE_EDITAR_ESTOQUE) {
+            return '<button type="button" class="item-stock-line" data-item-action="stock-edit" data-item-id="' + item.id + '" title="Editar o estoque">' +
+                texto + '<i class="bi bi-pencil-square" aria-hidden="true"></i></button>';
+        }
+        return '<span class="item-stock-line">' + texto + '</span>';
+    }
+
+    // Compartilhar a saída no WhatsApp (30/11/2026). Pedido do usuário: "quero que o GALINT web, ao fazermos uma saída
+    // de material, tenha a opção de compartilhar as saídas via WhatsApp; ter aquele símbolo de compartilhamento" (no
+    // cabeçalho "Itens para Saída"). O texto é o mesmo do app (galint-mobile/src/utils/shareWhatsApp.js), com um bloco
+    // por colaborador. Depois de "Registrar Saída", a janela "Saídas registradas" oferece o mesmo compartilhar (abrir o
+    // WhatsApp precisa de um clique: depois do registro, o navegador bloquearia a janela aberta sozinha).
+    const REGISTRADO_POR = ${tojson(str(getattr(current_user, 'nome', '') or ''))|n};
+
+    function quantidadeParaMensagem(item) {
+        return String((item.quantidade_exibicao || item.quantidade) + (item.unidade_label ? ' ' + item.unidade_label : '')).trim();
+    }
+
+    function dataHoraAgora() {
+        try {
+            return new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        } catch (erro) {
+            return new Date().toISOString().slice(0, 16).replace('T', ' ');
+        }
+    }
+
+    function montarMensagemSaida(listaGrupos) {
+        const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0);
+        const linhas = ['📤 *Saída de material*'];
+        grupos.forEach((grupo) => {
+            if (grupos.length > 1) {
+                linhas.push('');
+            }
+            if (grupo.itens.length === 1) {
+                linhas.push('Item: ' + grupo.itens[0].descricao);
+                linhas.push('Quantidade: ' + quantidadeParaMensagem(grupo.itens[0]));
+            } else {
+                linhas.push('Itens (' + grupo.itens.length + '):');
+                grupo.itens.forEach((item) => linhas.push('• ' + item.descricao + ' — ' + quantidadeParaMensagem(item)));
+            }
+            if (grupo.usuario) {
+                linhas.push('Retirado por: ' + grupo.usuario);
+            }
+            if (grupo.local) {
+                linhas.push('Local: ' + grupo.local);
+            }
+        });
+        if (grupos.length > 1) {
+            linhas.push('');
+        }
+        linhas.push('Data: ' + dataHoraAgora());
+        if (REGISTRADO_POR) {
+            linhas.push('Registrado por: ' + REGISTRADO_POR);
+        }
+        return linhas.join('\n');
+    }
+
+    function compartilharNoWhatsApp(listaGrupos) {
+        window.open('https://wa.me/?text=' + encodeURIComponent(montarMensagemSaida(listaGrupos)), '_blank', 'noopener');
+    }
+
+    document.getElementById('btn-compartilhar-saida')?.addEventListener('click', () => {
+        if (items.length) {
+            compartilharNoWhatsApp(groups);
+        }
+    });
+
+    // Saída registrada: janela com "Compartilhar no WhatsApp" e "OK"; ao fechar, a página recarrega limpa (como antes
+    // do alerta "Saídas registradas com sucesso").
+    function mostrarSaidaRegistrada(gruposRegistrados) {
+        const modalElemento = document.getElementById('saidaRegistradaModal');
+        const recarregar = () => window.location.reload();
+        if (!modalElemento || !window.bootstrap || !window.bootstrap.Modal) {
+            if (confirm('✓ Saídas registradas com sucesso.\n\nCompartilhar no WhatsApp?')) {
+                compartilharNoWhatsApp(gruposRegistrados);
+            }
+            recarregar();
+            return;
+        }
+        const modal = window.bootstrap.Modal.getOrCreateInstance(modalElemento);
+        document.getElementById('btn-saida-registrada-whatsapp').onclick = () => {
+            compartilharNoWhatsApp(gruposRegistrados);
+            modal.hide();
+        };
+        document.getElementById('btn-saida-registrada-ok').onclick = () => modal.hide();
+        modalElemento.addEventListener('hidden.bs.modal', recarregar, { once: true });
+        modal.show();
+    }
+
+    // Estoque editado no modal: a linha (e a conta da saída) passa a usar o saldo novo.
+    window.addEventListener('galint:estoque-contado', (event) => {
+        const codigo = String(event?.detail?.codigo || '').trim();
+        if (codigo && items.some((item) => String(item.codigo || '').trim() === codigo)) {
+            refreshRestoredDraftAvailability(codigo);
+        }
+    });
 
     function buildQueuedItemStockFlag(item) {
         if (item && item.is_available === false) {
@@ -3082,6 +3214,13 @@ ${parent.scripts()}
             window.removeItem(id);
             return;
         }
+        if (botao.getAttribute('data-item-action') === 'stock-edit') {
+            const alvo = items.find((item) => item.id === id);
+            if (alvo && PODE_EDITAR_ESTOQUE && typeof window.galintTryOpenStockCountModal === 'function') {
+                window.galintTryOpenStockCountModal(alvo.codigo, { voltarParaBusca: false });
+            }
+            return;
+        }
         window.adjustQueuedItemQuantity(id, Number(botao.getAttribute('data-item-delta')) || 0);
     });
 
@@ -3137,6 +3276,10 @@ ${parent.scripts()}
             const completedBatchItems = items.map((entry) => ({ ...entry }));
             const completedSnapshot = completedBatchItems.length ? { ...completedBatchItems[completedBatchItems.length - 1] } : null;
             const completedCount = items.length;
+            // Para o "Compartilhar no WhatsApp" da janela "Saídas registradas" (a lista é limpa logo abaixo).
+            const gruposRegistrados = groups
+                .filter((entry) => entry.itens.length > 0)
+                .map((entry) => ({ usuario: entry.usuario, local: entry.local, itens: entry.itens.map((item) => ({ ...item })) }));
 
             for (const group of groups.filter(entry => entry.itens.length > 0)) {
                 const payload = {
@@ -3219,8 +3362,7 @@ ${parent.scripts()}
                 draftPersistDisabled = true;
                 stopDraftAutoSave();
                 clearDraftState();
-                alert('✓ Saídas registradas com sucesso.');
-                window.location.reload();
+                mostrarSaidaRegistrada(gruposRegistrados);
             } else {
                 const erros = failedItems.map(item => item.codigo + ': ' + item.error).join('\n');
                 alert('⚠️ Parte das saídas não foi registrada. Os itens com falha permaneceram na lista.\n' + erros);
