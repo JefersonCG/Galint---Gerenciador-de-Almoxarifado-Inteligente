@@ -27,6 +27,14 @@
 // Em 27/11/2026 (2.6.2): quem retira/devolve e o local ditos no comando ("retirada por Gláucia de 5 papel toalhas
 // para local das áreas comuns") vão para a tela seguinte, também depois de escolher o item na lista; "custódia
 // <ferramenta ou pessoa>" abre com quem está cada ferramenta (e a opção Custódia no item que é ferramenta).
+// Em 30/11/2026 (2.7.3), pedidos do usuário com print da tela (item novo "pendente de cadastro" + faixa "2 avisos
+// novos"):
+// - "ao finalizar um registro de entrada de material, essa tela não deve aparecer mais": depois de concluir o
+//   registro (EntradaNF), a tela abre limpa; antes abria o item cadastrado ou mantinha o card do item;
+// - "essas mensagens de notificações não apareçam mais aí em cima; podem ficar só mostrando a quantidade no
+//   sininho": saem a faixa de avisos novos e o alerta do celular; fica o número no 🔔;
+// - supervisores e zeladores ("App só de retirada"): "só apareça o ícone de retirada, devolução e Será que
+//   temos!?": sai o 🎤 grande de baixo dos três botões (o 🎤 continua dentro da Retirada e da Devolução).
 //
 // A tela também cuida da sessão (sinal de vida, inatividade) e da sincronização da base.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -52,9 +60,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as Notifications from 'expo-notifications';
 
 import ApiService from '../services/api';
+import { tirarPedidoTelaInicialLimpa } from '../services/telaInicial';
 import HeartbeatService from '../services/heartbeatService';
 import InactivityService from '../services/inactivityService';
 import SyncService from '../services/dbSync';
@@ -80,7 +88,6 @@ const BARCODE_TYPES = ['code128', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code39', '
 const CAPTURE_WINDOW_MS = 700; // toque logo depois de o código aparecer: usa o que já foi visto
 const ARMED_MS = 4000; // sem código à vista no toque: espera até 4 s pelo primeiro que aparecer
 const INBOX_POLL_MS = 30 * 1000;
-const LAST_ALERTED_KEY = 'galint_ultimo_aviso_alertado';
 
 function getUserRole(user) {
     if (!user) return 'operacional';
@@ -130,14 +137,13 @@ export default function EstoqueScreen({ navigation, route }) {
     const [search, setSearch] = useState('');
     const [results, setResults] = useState([]);
     const [sync, setSync] = useState(SyncService.getStatus());
-    const [inbox, setInbox] = useState({ unread: 0, latest: null });
+    const [inbox, setInbox] = useState({ unread: 0 });
     const [itemMenu, setItemMenu] = useState(false); // ☰ do item lido (lançar entrada com NF)
     const [photoModal, setPhotoModal] = useState(false); // foto do item pelo link
     const [missing, setMissing] = useState(null); // código lido que não existe: pergunta se cadastra
     const [comando, setComando] = useState(null); // comando falado à espera do item: { acao, quantidade, modo, unidade }
     const [escolha, setEscolha] = useState(null); // item tocado na lista: Retirada, Devolução ou Alteração
     const abrindo = useRef(false);
-    const registering = useRef(''); // código que foi para o cadastro: abre o item na volta
     const lastSeen = useRef({ code: '', at: 0 });
     const armedUntil = useRef(0);
     const lookupId = useRef(0);
@@ -230,27 +236,11 @@ export default function EstoqueScreen({ navigation, route }) {
     }, []);
 
     // ---------- avisos ----------
+    // 2.7.3: só o número no 🔔 (sem faixa na tela e sem alerta do celular), pedido do usuário em 30/11/2026.
     const loadInbox = useCallback(async () => {
-        const result = await ApiService.getNotifyInbox(1, 3);
+        const result = await ApiService.getNotifyInbox(1, 1);
         if (!result?.success) return;
-        const items = Array.isArray(result.items) ? result.items : [];
-        const unread = Number(result.unread_count || 0);
-        const latestUnread = items.find((entry) => entry.status === 'unread') || null;
-        setInbox({ unread, latest: latestUnread });
-        if (!latestUnread) return;
-        // Alerta no celular só para aviso novo de verdade (o primeiro carregamento marca o ponto de partida).
-        const lastAlerted = Number(await AsyncStorage.getItem(LAST_ALERTED_KEY).catch(() => null)) || 0;
-        if (lastAlerted && latestUnread.id > lastAlerted) {
-            Notifications.scheduleNotificationAsync({
-                content: {
-                    title: latestUnread.title || 'GALINT',
-                    body: String(latestUnread.body || '').slice(0, 180),
-                    data: { screen: 'Notifications' },
-                },
-                trigger: null,
-            }).catch(() => {});
-        }
-        if (latestUnread.id > lastAlerted) AsyncStorage.setItem(LAST_ALERTED_KEY, String(latestUnread.id)).catch(() => {});
+        setInbox({ unread: Number(result.unread_count || 0) });
     }, []);
 
     useEffect(() => {
@@ -321,18 +311,19 @@ export default function EstoqueScreen({ navigation, route }) {
         setNotice({ tone: 'error', text: result.message || 'Não foi possível buscar o item.' });
     }, [canLaunchEntry]);
 
-    // Voltou de outra tela (ex.: lançar entrada) com um item aberto: o saldo dele se atualiza sozinho.
-    // Voltou do cadastro de um código novo: o item cadastrado abre (se a pessoa desistiu, nada abre).
+    // Voltou de outra tela com um item aberto: o saldo dele se atualiza sozinho.
+    // 2.7.3: voltou de um registro de entrada concluído (item novo ou que já existia): a tela abre limpa, sem o
+    // item. Antes o item cadastrado abria aqui ("pendente de cadastro") e o usuário pediu que não aparecesse mais.
     const wasFocused = useRef(isFocused);
     useEffect(() => {
         const codigo = panel?.item?.codigo;
-        if (isFocused && !wasFocused.current && registering.current) {
-            const novoCodigo = registering.current;
-            registering.current = '';
-            ApiService.buscarItemContagem(novoCodigo).then((result) => {
-                if (!result?.success || !result.item) return;
-                setPanel((current) => current || { item: result.item, loading: false, note: '' });
-            });
+        if (isFocused && !wasFocused.current && tirarPedidoTelaInicialLimpa()) {
+            Keyboard.dismiss();
+            lookupId.current += 1;
+            setPanel(null);
+            setNotice(null);
+            setSearch('');
+            lastSeen.current = { code: '', at: 0 };
         } else if (isFocused && !wasFocused.current && codigo && !panel?.loading) {
             ApiService.buscarItemContagem(codigo).then((result) => {
                 if (!result?.success || !result.item) return;
@@ -627,17 +618,6 @@ export default function EstoqueScreen({ navigation, route }) {
         </View>
     ) : null;
 
-    const inboxBanner = inbox.unread > 0 ? (
-        <TouchableOpacity style={styles.inbox} onPress={openNotifications} activeOpacity={0.85}>
-            <Text style={styles.inboxIcon}>🔔</Text>
-            <View style={{ flex: 1 }}>
-                <Text style={styles.inboxTitle}>{inbox.unread === 1 ? '1 aviso novo' : `${inbox.unread > 999 ? '999+' : inbox.unread} avisos novos`}</Text>
-                {inbox.latest?.title ? <Text style={styles.inboxText} numberOfLines={1}>{inbox.latest.title}</Text> : null}
-            </View>
-            <Text style={styles.inboxArrow}>›</Text>
-        </TouchableOpacity>
-    ) : null;
-
     const circle = (
         <View style={styles.circleWrap}>
             <View style={styles.circle}>
@@ -680,7 +660,6 @@ export default function EstoqueScreen({ navigation, route }) {
                     <Text style={styles.syncText} numberOfLines={1}>{syncLabel(sync)}</Text>
                 </View>
             </View>
-            {inboxBanner}
             {noticeView}
 
             {soRetirada && !search.trim() ? (
@@ -702,9 +681,6 @@ export default function EstoqueScreen({ navigation, route }) {
                         <Text style={styles.inicioIcone}>🔎</Text>
                         <Text style={styles.inicioTexto}>Será que temos!?</Text>
                     </TouchableOpacity>
-                    <View style={styles.inicioVoz}>
-                        <BotaoVoz tamanho={72} onFala={ouvirComando} />
-                    </View>
                 </View>
             ) : panel ? (
                 <ScrollView contentContainerStyle={styles.panelScroll} keyboardShouldPersistTaps="handled">
@@ -858,7 +834,6 @@ export default function EstoqueScreen({ navigation, route }) {
                                 onPress={() => {
                                     const code = missing;
                                     setMissing(null);
-                                    registering.current = code;
                                     go('EntradaNF', { codigoNovo: code });
                                 }}
                                 activeOpacity={0.85}
@@ -887,11 +862,6 @@ const styles = StyleSheet.create({
     syncChipOff: { borderColor: 'rgba(251, 113, 133, 0.5)' },
     syncDot: { width: 8, height: 8, borderRadius: 4 },
     syncText: { color: heroPalette.textMuted, fontSize: 11, fontWeight: '700' },
-    inbox: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 12, padding: 12, borderRadius: 16, backgroundColor: 'rgba(251, 113, 133, 0.14)', borderWidth: 1, borderColor: 'rgba(251, 113, 133, 0.45)' },
-    inboxIcon: { fontSize: 24 },
-    inboxTitle: { color: heroPalette.text, fontSize: 15, fontWeight: '900' },
-    inboxText: { color: heroPalette.textSoft, fontSize: 13, marginTop: 2 },
-    inboxArrow: { color: heroPalette.textSoft, fontSize: 24 },
     notice: { marginHorizontal: 16, marginTop: 10, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
     noticeSuccess: { backgroundColor: 'rgba(34,197,94,0.92)' },
     noticeError: { backgroundColor: 'rgba(225,29,72,0.92)' },
@@ -940,7 +910,6 @@ const styles = StyleSheet.create({
     escolhaNome: { color: heroPalette.text, fontSize: 16, fontWeight: '800', paddingHorizontal: 14, paddingTop: 12 },
     escolhaSaldo: { color: heroPalette.primary, fontSize: 13, fontWeight: '800', paddingHorizontal: 14, paddingTop: 2, paddingBottom: 6 },
     escolhaApagada: { opacity: 0.45 },
-    inicioVoz: { alignItems: 'center', marginTop: 4 },
     emptyText: { color: heroPalette.textMuted, textAlign: 'center', marginTop: 30 },
     searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, margin: 16, marginTop: 8, paddingHorizontal: 14, height: 52, borderRadius: 16, backgroundColor: heroPalette.panel, borderWidth: 1, borderColor: heroPalette.border, ...heroSoftShadow },
     searchIcon: { fontSize: 16 },

@@ -2,6 +2,20 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.3] - 2026-11-30 (código 36)
+
+### Mudado
+- **A tela inicial abre limpa depois de um registro de entrada.** Pedido do usuário: "sempre que finalizo um registro, ele volta para essa tela, que não deveria; ao finalizar um registro de entrada de material, essa tela não deve aparecer mais".
+  - Antes: depois de "Concluir", a tela inicial abria o item recém-cadastrado ("pendente de cadastro"), ou mantinha aberto o card do item que já existia.
+  - Agora: o registro feito pede tela limpa (`services/telaInicial.js`). Se a pessoa desiste do registro, volta ao que estava.
+- **Avisos só como número no 🔔.** Pedido do usuário: "essas mensagens de notificações não apareçam mais aí em cima; podem ficar só mostrando a quantidade no sininho".
+  - Saem a faixa "N avisos novos" da tela inicial e o alerta do celular quando chega um aviso.
+  - A lista continua no 🔔 e no menu ☰ → Avisos.
+- **Supervisores e zeladores ("App só de retirada") só com Retirada, Devolução e Será que temos!?.** Pedido do usuário: "nas contas dos supervisores só apareça o ícone de retirada, devolução e Será que temos!?"; vale para todos os supervisores e zeladores.
+  - Sai o 🎤 grande de baixo dos três botões. O 🎤 continua dentro da Retirada e da Devolução.
+  - A devolução pelo app para quem tem a marca, mesmo sem ser administrador, depende do servidor do GALINT de 30/11/2026, que vale ao religar.
+  - Antes, FELIPE recebia "Acesso negado" ao devolver.
+
 ## [2.7.2] - 2026-11-27 (código 35, b101e99)
 
 ### Mudado

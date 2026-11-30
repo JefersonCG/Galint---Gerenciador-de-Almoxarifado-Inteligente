@@ -54,6 +54,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
+import { pedirTelaInicialLimpa } from '../services/telaInicial';
 import DoneModal from '../components/DoneModal';
 import ItemPhotoLinkModal from '../components/ItemPhotoLinkModal';
 import { resolvePhotoUri } from '../components/StockCountPanel';
@@ -328,6 +329,8 @@ export default function EntradaNFScreen({ navigation, route }) {
             setErro(result?.message || 'Não foi possível lançar a entrada.');
             return;
         }
+        // 2.7.3: registro feito → a tela inicial abre limpa na volta, sem o item (pedido do usuário em 30/11/2026).
+        pedirTelaInicialLimpa();
         if (novo) {
             const itemCriado = { ...(result.data?.item || {}), codigo };
             itemCriado.descricao = itemCriado.descricao || descricaoNova;
