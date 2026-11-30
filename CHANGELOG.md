@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.3] - 2026-11-30 (código 36)
+## [2.7.3] - 2026-11-30 (código 36, b4183c6)
 
 ### Mudado
 - **A tela inicial abre limpa depois de um registro de entrada.** Pedido do usuário: "sempre que finalizo um registro, ele volta para essa tela, que não deveria; ao finalizar um registro de entrada de material, essa tela não deve aparecer mais".
