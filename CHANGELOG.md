@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.5] - 2026-12-01 (código 38)
+## [2.7.5] - 2026-12-01 (código 38, 77992ab)
 
 ### Adicionado
 - **Devolução com as saídas de hoje.** Pedido do usuário: "quando dermos um comando de devolução de qualquer material, quero que apareça a lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução".
