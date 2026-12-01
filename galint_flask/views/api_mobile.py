@@ -687,6 +687,14 @@ def mobile_login():
                 "message": "Matrícula/Nome e senha são obrigatórios",
             }), 400
 
+        # 01/12/2026 (GALINT na internet): 5 senhas erradas bloqueiam a pessoa e o endereço por 15 min; as contas de
+        # teste não entram pelo endereço publicado. Ver services/login_tentativas.py.
+        from ..services import login_tentativas
+
+        minutos = login_tentativas.minutos_de_bloqueio(None)
+        if minutos:
+            return jsonify({"success": False, "message": login_tentativas.aviso_de_bloqueio(minutos)}), 429
+
         # Buscar por matrícula (numérico) ou por nome. 27/11/2026: "o login dele seja pelo primeiro nome": nome
         # inteiro, primeiro nome ou trecho, sem diferença de acento ("ISAIAS" acha ISAÍAS).
         if matricula_ou_nome.isdigit():
@@ -710,10 +718,15 @@ def mobile_login():
                 }), 400
 
         if not user:
+            login_tentativas.registrar_falha(None)
             return jsonify({
                 "success": False,
                 "message": "Usuário não encontrado",
             }), 404
+
+        minutos = login_tentativas.minutos_de_bloqueio(user.matricula)
+        if minutos:
+            return jsonify({"success": False, "message": login_tentativas.aviso_de_bloqueio(minutos)}), 429
 
         blocked, block_reason = _mobile_user_block_info(user)
         if blocked:
@@ -724,13 +737,17 @@ def mobile_login():
             }), 403
 
         # Verificar senha
-        if not user.check_password(senha):
+        senha_certa = not login_tentativas.conta_bloqueada_na_internet(user.matricula) and (
             # Compatibilidade: alguns ambientes usam authenticate() para login de sessão
-            if not authenticate(user.matricula, senha):
-                return jsonify({
-                    "success": False,
-                    "message": "Senha incorreta",
-                }), 401
+            user.check_password(senha) or bool(authenticate(user.matricula, senha))
+        )
+        if not senha_certa:
+            login_tentativas.registrar_falha(user.matricula)
+            return jsonify({
+                "success": False,
+                "message": "Senha incorreta",
+            }), 401
+        login_tentativas.registrar_sucesso(user.matricula)
 
         # Plantão (27/11/2026): fora dele não entra; o token vence no fim dele.
         janela_plantao = None
@@ -3425,6 +3442,76 @@ def mobile_com_quem_esta(current_user: Usuario):
                 "atrasada": bool(ferramenta.get("is_alert")),
             })
     linhas.sort(key=lambda linha: (str(linha["descricao"] or ""), str(linha["nome"] or "")))
+    return jsonify({"success": True, "data": linhas}), 200
+
+
+@blueprint.get("/saidas/hoje")
+@token_required
+def mobile_saidas_de_hoje(current_user: Usuario):
+    """Saídas de hoje, da mais recente para a mais antiga (app 2.7.5, lista da Devolução).
+
+    Pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que apareça a
+    lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". Materiais e
+    ferramentas (tabela saidas). `pendente` diz se ainda há o que devolver daquele item por aquela pessoa (material:
+    get_material_return_pending; ferramenta: custódia em uso), para o app marcar o que já voltou. Quem tem "App só
+    de retirada" devolve em nome próprio, então vê só as saídas dele. Só leitura.
+    """
+    if not _pode_devolver_pelo_app(current_user):
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+    from ..services.embalagem_service import EmbalagemService
+
+    inicio = datetime.combine(TimeService.now_db().date(), datetime.min.time())
+    consulta = (
+        Saida.query.options(selectinload(Saida.item), selectinload(Saida.usuario))
+        .filter(Saida.data_saida >= inicio)
+        .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+    )
+    if not _is_admin_or_manager(current_user):
+        consulta = consulta.filter(Saida.matricula == current_user.matricula)
+
+    pendencias: dict[tuple[str, str], bool | None] = {}
+    linhas: list[dict[str, Any]] = []
+    for saida in consulta.limit(400).all():
+        item = saida.item
+        if item is None:
+            continue
+        ferramenta = "ferrament" in str(item.categoria or "").lower()
+        chave = (str(saida.codigo_item or ""), str(saida.matricula or ""))
+        if chave not in pendencias:
+            try:
+                if ferramenta:
+                    em_uso = RetiradaFerramenta.query.filter(
+                        RetiradaFerramenta.codigo_item == chave[0],
+                        RetiradaFerramenta.matricula == chave[1],
+                        RetiradaFerramenta.status == "em_uso",
+                    ).count()
+                    pendencias[chave] = em_uso > 0
+                else:
+                    pendencias[chave] = inventory_service.get_material_return_pending(
+                        codigo=chave[0], matricula=chave[1]
+                    ) > 1e-9
+            except Exception:
+                logger.exception("Saídas de hoje: pendência de %s/%s", chave[0], chave[1])
+                pendencias[chave] = None
+        try:
+            quantidade_texto = EmbalagemService.formatar_quantidade(float(saida.quantidade or 0), item)
+        except Exception:
+            quantidade_texto = f"{float(saida.quantidade or 0):g} {item.unidade or ''}".strip()
+        foto_path = stock_count_service.photo_static_path(item)
+        linhas.append({
+            "id": saida.id_saida,
+            "codigo": item.codigo_item,
+            "descricao": item.descricao,
+            "quantidade": float(saida.quantidade or 0),
+            "quantidade_texto": quantidade_texto,
+            "nome": saida.usuario.nome if saida.usuario else None,
+            "matricula": saida.matricula,
+            "local": str(saida.local_servico or "").strip(),
+            "hora": saida.data_saida.strftime("%H:%M") if saida.data_saida else "",
+            "ferramenta": ferramenta,
+            "pendente": pendencias[chave],
+            "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
+        })
     return jsonify({"success": True, "data": linhas}), 200
 
 

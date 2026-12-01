@@ -1,4 +1,6 @@
-﻿# Liga, desliga e confere o servidor de produção do GALINT (waitress na porta 5000, com o polling do Telegram).
+﻿# Liga, desliga e confere o servidor de produção do GALINT (waitress na porta 5000) e, quando o .env tem
+# GALINT_PUBLIC_URL, o GALINT publicado na internet (run_publico.py em 127.0.0.1:5010, publicado pelo túnel
+# CloudflaredGalint; docs\implantacao\PUBLICACAO.md, 01/12/2026). O Telegram está em espera desde 01/12/2026.
 # É a lógica do botão GALINT sem a janela. Dois usos:
 #   - o GalintToggle.ps1 carrega estas funções (dot-source) e desenha o toggle;
 #   - o Painel de Sistemas roda este script sem janela:
@@ -64,6 +66,59 @@ function Get-GalintProcesses {
     return @()
 }
 
+# ---------- GALINT publicado (01/12/2026) ----------
+# Pedido do usuário: "deixe o GALINT pronto para ser publicado e operar como o Pipocas". O processo publicado liga e
+# desliga junto com o GALINT, para religar pelo botão também atualizar o que está na internet.
+function Get-GalintPublicUrl {
+    $envFile = Join-Path $script:projectRoot '.env'
+    if (-not (Test-Path -LiteralPath $envFile)) { return $null }
+    $linha = Select-String -LiteralPath $envFile -Pattern '^\s*GALINT_PUBLIC_URL=(.*)$' | Select-Object -First 1
+    if (-not $linha) { return $null }
+    $valor = $linha.Matches[0].Groups[1].Value.Trim().Trim('"').Trim("'").TrimEnd('/')
+    if ($valor -match '^https://') { return $valor }
+    return $null
+}
+
+function Get-GalintPublicoProcesses {
+    @(Get-CimInstance -ClassName Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('run_publico.py', [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+}
+
+function Start-GalintPublico {
+    # Devolve o texto para o aviso, ou $null quando o .env não tem GALINT_PUBLIC_URL.
+    param([scriptblock]$Progresso = { param($texto) })
+    $url = Get-GalintPublicUrl
+    if (-not $url) { return $null }
+    if (@(Get-GalintPublicoProcesses).Count -gt 0) { return "Publicado em $url." }
+    $python = $script:pythonCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $python) { return 'Publicado: Python do ambiente virtual não encontrado.' }
+    $logDir = Join-Path $script:projectRoot 'log'
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    $publico = Start-Process -FilePath $python -ArgumentList @('-u', 'run_publico.py') `
+        -WorkingDirectory $script:projectRoot -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $logDir 'publico-5010.out.log') -RedirectStandardError (Join-Path $logDir 'publico-5010.err.log')
+    $null = & $Progresso 'Ligando o GALINT publicado...'
+    for ($second = 0; $second -lt 60; $second++) {
+        if (Get-NetTCPConnection -State Listen -LocalPort 5010 -ErrorAction SilentlyContinue) { return "Publicado em $url." }
+        $publico.Refresh()
+        if ($publico.HasExited) { return "Publicado: o processo encerrou (código $($publico.ExitCode)); veja log\publico-5010.err.log." }
+        $null = & $Progresso $null
+        Start-Sleep -Seconds 1
+    }
+    return 'Publicado: sem resposta na porta 5010 em 60 segundos.'
+}
+
+function Stop-GalintPublico {
+    foreach ($process in @(Get-GalintPublicoProcesses)) {
+        try {
+            Stop-Process -Id $process.ProcessId -Force -ErrorAction Stop
+        }
+        catch {
+            if (Get-Process -Id $process.ProcessId -ErrorAction SilentlyContinue) { throw }
+        }
+    }
+}
+
 function Test-GalintPort {
     $client = New-Object Net.Sockets.TcpClient
     $pending = $null
@@ -85,7 +140,8 @@ function Test-GalintPort {
 function Get-GalintEstado {
     # As frases que a janela e o painel mostram. Nivel: 0 parado, 1 no ar, 3 erro.
     if (@(Get-GalintProcesses).Count -gt 0) {
-        return [PSCustomObject]@{ Ligado = $true; Nivel = 1; Texto = 'No ar: aplicação web e polling do Telegram' }
+        $texto = if (@(Get-GalintPublicoProcesses).Count -gt 0) { 'No ar (rede local e internet)' } else { 'No ar' }
+        return [PSCustomObject]@{ Ligado = $true; Nivel = 1; Texto = $texto }
     }
     if (Test-GalintPort) {
         return [PSCustomObject]@{ Ligado = $false; Nivel = 3; Texto = 'Porta 5000 ocupada por outro processo' }
@@ -98,7 +154,8 @@ function Start-Galint {
     param([scriptblock]$Progresso = { param($texto) })
 
     if (@(Get-GalintProcesses).Count -gt 0) {
-        return 'O GALINT já está no ar.'
+        $publicado = Start-GalintPublico -Progresso $Progresso
+        return ('O GALINT já está no ar.' + $(if ($publicado) { " $publicado" } else { '' }))
     }
     if (Test-GalintPort) {
         throw 'A porta 5000 está ocupada por outro processo. Ele não foi alterado.'
@@ -149,7 +206,8 @@ function Start-Galint {
     $null = & $Progresso 'Aguardando o servidor iniciar...'
     for ($second = 0; $second -lt 90; $second++) {
         if ((Test-GalintPort) -and @(Get-GalintProcesses).Count -gt 0) {
-            return 'GALINT no ar em http://localhost:5000.'
+            $publicado = Start-GalintPublico -Progresso $Progresso
+            return ('GALINT no ar em http://localhost:5000.' + $(if ($publicado) { " $publicado" } else { '' }))
         }
         $server.Refresh()
         if ($server.HasExited) {
@@ -167,6 +225,7 @@ function Start-Galint {
 }
 
 function Stop-Galint {
+    Stop-GalintPublico
     $processes = @(Get-GalintProcesses)
     if ($processes.Count -eq 0) {
         if (Test-GalintPort) {

@@ -58,6 +58,20 @@ if (-not $pythonExe) {
     exit 1
 }
 
+# GALINT publicado (01/12/2026, docs\implantacao\PUBLICACAO.md): com GALINT_PUBLIC_URL no .env, liga junto o run_publico.py
+# (o mesmo sistema em 127.0.0.1:5010, que o túnel CloudflaredGalint publica no domínio), se ainda não estiver ligado.
+if ($env:GALINT_PUBLIC_URL) {
+    $jaLigado = Get-CimInstance -ClassName Win32_Process -Filter "Name='python.exe' OR Name='pythonw.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine -match 'run_publico\.py' }
+    if (-not $jaLigado) {
+        $logDir = Join-Path $scriptDir 'log'
+        New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+        Start-Process -FilePath $pythonExe -ArgumentList @('-u', 'run_publico.py') -WorkingDirectory $scriptDir -WindowStyle Hidden `
+            -RedirectStandardOutput (Join-Path $logDir 'publico-5010.out.log') -RedirectStandardError (Join-Path $logDir 'publico-5010.err.log') | Out-Null
+        Write-Host "GALINT publicado: $($env:GALINT_PUBLIC_URL) -> http://127.0.0.1:5010" -ForegroundColor Green
+    }
+}
+
 Write-Host "`nIniciando servidor Waitress na porta 5000..." -ForegroundColor Green
 Write-Host "Acesse: http://localhost:5000" -ForegroundColor Cyan
 Write-Host "Pressione Ctrl+C para parar`n" -ForegroundColor Yellow

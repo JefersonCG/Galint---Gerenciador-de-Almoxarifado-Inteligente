@@ -127,7 +127,19 @@ def login_submit():
     if not matricula or not senha:
         flash("Informe matrícula e senha.", "danger")
         return redirect(login_redirect)
-    usuario = authenticate(matricula, senha)
+    # 01/12/2026 (GALINT na internet): 5 senhas erradas bloqueiam pessoa e endereço por 15 min; as contas de teste não
+    # entram pelo endereço publicado. Ver services/login_tentativas.py.
+    from ..services import login_tentativas
+
+    minutos = login_tentativas.minutos_de_bloqueio(matricula)
+    if minutos:
+        flash(login_tentativas.aviso_de_bloqueio(minutos), "danger")
+        return redirect(login_redirect)
+    usuario = None if login_tentativas.conta_bloqueada_na_internet(matricula) else authenticate(matricula, senha)
+    if not usuario:
+        login_tentativas.registrar_falha(matricula)
+    else:
+        login_tentativas.registrar_sucesso(matricula)
     if usuario:
         if is_management_login:
             if not _is_management_user(usuario):
@@ -143,8 +155,9 @@ def login_submit():
         # Aviso de contingência: se Telegram estiver fora, informar ao usuário ao entrar.
         try:
             from ..services.telegram_service import TelegramService
+            from ..services.telegram_standby import telegram_em_espera
 
-            if TelegramService.is_enabled():
+            if not telegram_em_espera() and TelegramService.is_enabled():
                 status = TelegramService.read_runtime_status() or {}
                 if status and status.get("ok") is False:
                     motivo = status.get("error") or "motivo não informado"

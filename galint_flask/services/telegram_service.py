@@ -76,6 +76,7 @@ from typing import Optional
 from ..utils.action_logger import log_action
 
 from ..utils.time_service import TimeService
+from .telegram_standby import aviso_no_lugar_do_telegram, resposta_em_espera, telegram_em_espera
 
 
 
@@ -475,6 +476,9 @@ class TelegramService:
 
         Usado para recuperar rapidamente após retorno de internet.
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         now = TimeService.now_db()
 
@@ -563,6 +567,9 @@ class TelegramService:
         Regra principal: nunca depender do envio imediato para não perder mensagens.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, message_text, categoria=message_type, chave=idempotency_key, commit=commit)
 
 
 
@@ -809,6 +816,9 @@ class TelegramService:
     def process_outbox(*, limit: int = 50, drain: bool = False) -> dict[str, Any]:
 
         """Processa a fila de mensagens Telegram (pending/failed) com retry/backoff."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
 
 
@@ -1304,6 +1314,9 @@ class TelegramService:
         - Se polling estiver configurado e o thread morrer, tenta reiniciar.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
 
 
@@ -1528,6 +1541,9 @@ class TelegramService:
         Persistimos contagem de tentativas em arquivo (sem migração de banco).
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         if not TelegramService.is_enabled():
 
@@ -1826,6 +1842,9 @@ class TelegramService:
     def test_connection() -> dict[str, Any]:
 
         """Testa conexão com o bot do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1876,6 +1895,9 @@ class TelegramService:
     def set_webhook(webhook_url: str) -> dict[str, Any]:
 
         """Configura webhook do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1918,6 +1940,9 @@ class TelegramService:
     def delete_webhook() -> dict[str, Any]:
 
         """Remove webhook do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1972,6 +1997,9 @@ class TelegramService:
         para getUpdates.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -2038,6 +2066,9 @@ class TelegramService:
         Suporta `reply_markup` para ReplyKeyboardMarkup/InlineKeyboardMarkup.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, text)
 
         config = TelegramService.get_config()
 
@@ -2131,6 +2162,9 @@ class TelegramService:
     def send_document(chat_id: str, file_path: str, caption: str | None = None) -> dict[str, Any]:
 
         """Envia um arquivo (document) para um chat via Telegram Bot API."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, caption or ('Arquivo: ' + os.path.basename(str(file_path))))
 
         config = TelegramService.get_config()
 
@@ -2181,6 +2215,9 @@ class TelegramService:
         reply_markup: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
 
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, caption or '')
         config = TelegramService.get_config()
 
         if not config or not config.bot_token:
@@ -4186,6 +4223,10 @@ class TelegramService:
         - `offset_file`: caminho para persistir last_update_id.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            logger.info('Telegram em espera: o robô (polling) não liga.')
+            return None
 
         if TelegramService._polling_thread and TelegramService._polling_thread.is_alive():
 
@@ -7213,6 +7254,9 @@ class TelegramService:
             - "daily": envia no máximo 1x por dia
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         if not TelegramService.is_enabled():
 

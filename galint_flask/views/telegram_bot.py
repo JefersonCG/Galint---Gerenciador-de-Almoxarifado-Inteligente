@@ -186,6 +186,12 @@ def enviar_saidas_dia_pdf(bot, chat_id: str) -> dict:
 @bp.route("/webhook", methods=["POST"])
 def webhook():
     """Rota simples para receber updates do Telegram (webhook)."""
+    # Telegram em espera (01/12/2026): o webhook não recebe nada (com o GALINT na internet, ninguém manda mensagem
+    # falsa ao robô por aqui). Ver services/telegram_standby.py.
+    from ..services.telegram_standby import telegram_em_espera
+
+    if telegram_em_espera():
+        return jsonify({"ok": False, "error": "Telegram em espera"}), 404
     update = request.get_json(force=True, silent=True) or {}
 
     # Se o polling estiver ativo, ignore webhook para evitar duplicidade.

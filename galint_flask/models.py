@@ -1458,6 +1458,18 @@ class TelegramConfig(db.Model):
     low_stock_daily_count: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
 
 
+class LoginTentativa(db.Model):
+    """Senhas erradas por pessoa e por endereço (01/12/2026, services/login_tentativas.py): 5 erros em 15 minutos
+    bloqueiam por 15 minutos. Preparação para o GALINT na internet (galint-almoxarifado.com.br), como o Pipocas."""
+
+    __tablename__ = "login_tentativas"
+
+    chave: Mapped[str] = mapped_column(String(200), primary_key=True)  # "pessoa:<matrícula>" ou "ip:<endereço>"
+    falhas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    primeira_falha: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    bloqueado_ate: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class TelegramUser(db.Model):
     __tablename__ = "telegram_users"
 
