@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import logging
 import re
 import unicodedata
@@ -3443,6 +3444,37 @@ def mobile_com_quem_esta(current_user: Usuario):
             })
     linhas.sort(key=lambda linha: (str(linha["descricao"] or ""), str(linha["nome"] or "")))
     return jsonify({"success": True, "data": linhas}), 200
+
+
+def _ips_da_rede() -> list[str]:
+    """O IP deste computador na rede local (a interface da rota padrão; nenhum pacote sai)."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+        return [ip] if ip and not ip.startswith("127.") else []
+    except OSError:
+        return []
+
+
+@blueprint.get("/servidor")
+def mobile_servidor():
+    """Onde achar este GALINT (app 2.7.7). Pedido do usuário em 01/12/2026: "quando a porta do servidor mudar por algum
+    motivo, já altere automático no APK". O app que não acha mais o endereço salvo pergunta aqui, pelo endereço
+    publicado, qual é o da rede local agora, e troca sozinho. A porta da rede: a desta conexão, quando o pedido chega
+    direto ao GALINT da rede; pelo publicado (outro processo), GALINT_PORTA_REDE (padrão 5000)."""
+    if current_app.config.get("GALINT_PUBLICO"):
+        porta = int(os.environ.get("GALINT_PORTA_REDE") or 5000)
+    else:
+        porta = int(request.environ.get("SERVER_PORT") or os.environ.get("GALINT_PORTA_REDE") or 5000)
+    publico = (os.environ.get("GALINT_PUBLIC_URL") or "").strip().rstrip("/")
+    return jsonify({
+        "success": True,
+        "publico": publico or None,
+        "rede": [f"http://{ip}:{porta}" for ip in _ips_da_rede()],
+    }), 200
 
 
 @blueprint.post("/qr/ler")

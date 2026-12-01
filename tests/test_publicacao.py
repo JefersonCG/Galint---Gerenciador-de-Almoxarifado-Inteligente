@@ -129,3 +129,17 @@ def test_error_page_hides_internal_details_only_on_the_published_process():
         publico = _build_error_context(excecao, 500)
         assert publico["show_traceback"] is False and publico["traceback_text"] == ""
         assert "senha do banco" not in publico["error_message"]
+
+
+# ---------- Onde achar o GALINT (app 2.7.7: a porta mudou, o app se reencontra) ----------
+def test_server_tells_the_app_where_it_is(monkeypatch):
+    monkeypatch.setenv("GALINT_PUBLIC_URL", "https://galint-almoxarifado.com.br/")
+    monkeypatch.setattr(api_mobile, "_ips_da_rede", lambda: ["10.0.0.245"])
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY="servidor")
+    app.register_blueprint(api_mobile.blueprint)
+    direto = app.test_client().get("/api/mobile/servidor", base_url="http://10.0.0.245:5123").get_json()
+    assert direto == {"success": True, "publico": "https://galint-almoxarifado.com.br", "rede": ["http://10.0.0.245:5123"]}
+    app.config["GALINT_PUBLICO"] = True  # pelo publicado, a porta da rede vem do .env (padrão 5000)
+    pelo_dominio = app.test_client().get("/api/mobile/servidor").get_json()
+    assert pelo_dominio["rede"] == ["http://10.0.0.245:5000"]
