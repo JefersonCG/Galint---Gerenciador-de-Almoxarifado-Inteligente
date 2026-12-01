@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% set is_management_login = ((request.args.get('gestao', '') or '')|lower) in ['1', 'true', 'sim', 'yes'] %}
 {% set requested_login_module = ((request.args.get('module', '') or '')|lower) %}
-{% set active_login_module = requested_login_module if requested_login_module in ['almoxarifado', 'mensageria', 'administracao', 'gestao'] else 'almoxarifado' %}
+{# 01/12/2026: Mensageria e Administração em espera (galint_flask/modulos_em_espera.py): só Almoxarifado e Configurações. #}
+{% set active_login_module = requested_login_module if requested_login_module in ['almoxarifado', 'gestao'] else 'almoxarifado' %}
 {% block title %}{% if is_management_login %}Configurações do Sistema{% else %}Login{% endif %}{% endblock %}
 {% block body_class %}{% if is_management_login %}auth-management-page{% else %}auth-login-page{% endif %}{% endblock %}
 {% set login_background_path = (login_branding.login_background_path if login_branding else None) or 'logo/logo.png' %}
@@ -1039,6 +1040,9 @@
     <i class="bi bi-gear-fill" aria-hidden="true"></i>
 </a>
 <div class="login-module-feedback" id="login-module-feedback" role="status" aria-live="polite"></div>
+{# EM ESPERA desde 01/12/2026. Pedido do usuário: "vai remover todos esses! O login será via QR Code; deixa Morador,
+   Mensageria e Administração em total standby no código" (o SGP vai pegar carona no mesmo domínio, fora do GALINT).
+   O painel de acesso (QR; na rede, também matrícula e senha) abre direto. Os botões ficam aqui, sem desenhar:
 <nav class="login-module-portal" id="login-module-portal" aria-label="Módulos do Galint Web">
     <button class="login-module-button" type="button" data-module="almoxarifado" data-module-title="Almoxarifado" aria-label="Módulo Almoxarifado">
         <span class="login-module-icon" aria-hidden="true"><img src="{{ login_module_stock_icon_url }}" alt="" loading="lazy"></span>
@@ -1057,8 +1061,9 @@
         <span class="login-module-label">Morador</span>
     </a>
 </nav>
+#}
 
-<div class="login-shell is-portal-hidden" id="login-shell" aria-label="Painel de login arrastável e recolhível" aria-hidden="true">
+<div class="login-shell" id="login-shell" aria-label="Painel de login arrastável e recolhível" aria-hidden="false">
     <div class="login-shell-controls">
         <button class="login-shell-control" type="button" id="login-shell-toggle" aria-expanded="true" aria-label="Recolher painel de login">
             <i class="bi bi-arrows-angle-contract"></i>
@@ -1480,9 +1485,8 @@ document.addEventListener('DOMContentLoaded', function () {
     } catch (error) {
     }
 
-    if (document.querySelector('.galint-flash-toast-stack, body.auth-login-page .content-panel > .alert')) {
-        revealLoginShell(initialModuleName || 'almoxarifado');
-    }
+    // 01/12/2026: sem os botões de módulo (em espera), o painel de acesso abre direto.
+    revealLoginShell(initialModuleName || 'almoxarifado');
 
     toggleButton.addEventListener('click', function (event) {
         event.stopPropagation();

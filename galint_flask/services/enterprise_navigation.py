@@ -6,7 +6,10 @@ from flask import current_app, url_for
 
 
 def _endpoint_exists(endpoint: str) -> bool:
-    return endpoint in current_app.view_functions
+    # 01/12/2026: rota de módulo em espera (Morador, Mensageria, Administração) conta como inexistente.
+    from ..modulos_em_espera import endpoint_em_espera
+
+    return endpoint in current_app.view_functions and not endpoint_em_espera(endpoint)
 
 
 def _optional_url(endpoint: str, *, enabled: bool = True) -> str | None:

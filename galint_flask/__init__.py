@@ -144,7 +144,11 @@ def create_app(config_name: str | None = None) -> Flask:
     app.jinja_env.globals["build_sidebar_navigation"] = build_sidebar_navigation
     app.jinja_env.globals["system_image_path"] = _system_image_path
     app.jinja_env.globals["system_image_url"] = _system_image_url
-    
+    # 01/12/2026: Morador, Mensageria e Administração em espera (rotas 404, links escondidos). Ver modulos_em_espera.py.
+    from .modulos_em_espera import registrar as _registrar_modulos_em_espera
+
+    _registrar_modulos_em_espera(app)
+
     # Filtro customizado para formatar datas no timezone local
     from .utils.time_service import TimeService
     from .utils.formatters import (

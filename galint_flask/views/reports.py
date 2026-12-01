@@ -63,6 +63,11 @@ def _normalize_compact(value: object) -> str:
 
 
 def _has_administration_search_access() -> bool:
+    # 01/12/2026: Administração em espera (modulos_em_espera.py): a busca não traz cadastro e agenda do condomínio.
+    from ..modulos_em_espera import em_espera
+
+    if em_espera("administracao"):
+        return False
     if not bool(getattr(current_user, "is_authenticated", False)):
         return False
     admin_value = getattr(current_user, "is_admin", 0)

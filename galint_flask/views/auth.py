@@ -22,7 +22,11 @@ def _normalize_login_module(raw_module: str | None) -> str:
         "administração": "administracao",
         "gestão": "gestao",
     }
-    return aliases.get(normalized, normalized)
+    modulo = aliases.get(normalized, normalized)
+    # 01/12/2026: Mensageria e Administração em espera (modulos_em_espera.py): o login vai para o Almoxarifado.
+    from ..modulos_em_espera import em_espera
+
+    return "almoxarifado" if em_espera(modulo) else modulo
 
 
 def _build_login_redirect(*, login_module: str, is_management_login: bool) -> str:
