@@ -6,7 +6,7 @@
 
 <%block name="extra_css">
 <link rel="stylesheet" href="${url_for('static', filename='css/express-return-modal.css')}?v=20260414b">
-<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261130">
+<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261201">
 </%block>
 
 <%block name="page_header">
@@ -132,6 +132,7 @@
                 <div class="modal-body text-center">
                     <i class="bi bi-check-circle-fill saida-registrada-icone" aria-hidden="true"></i>
                     <h2 class="saida-registrada-titulo" id="saidaRegistradaTitulo">Saídas registradas</h2>
+                    <img class="saida-registrada-colagem d-none" id="saida-registrada-colagem" alt="Fotos dos itens da saída">
                     <div class="d-grid gap-2">
                         <button type="button" class="btn btn-whatsapp-saida" id="btn-saida-registrada-whatsapp">
                             <i class="bi bi-whatsapp me-2" aria-hidden="true"></i>Compartilhar no WhatsApp
@@ -3023,75 +3024,268 @@ ${parent.scripts()}
     // WhatsApp precisa de um clique: depois do registro, o navegador bloquearia a janela aberta sozinha).
     const REGISTRADO_POR = ${tojson(str(getattr(current_user, 'nome', '') or ''))|n};
 
+    // 01/12/2026, pedido do usuário: "quero que a formatação das informações das saídas seja mais organizada; as
+    // informações mais importantes, como Colaborador, Local e Material/Ferramenta, fiquem em negrito; preciso que a
+    // saída via web tenha a mesma mesclagem das imagens dos itens que saiu; ao ler no WhatsApp, não pode ser cansativo,
+    // e sim agradável de se ler". Texto no formato que ele escolheu ("com rótulos"), igual ao do app
+    // (galint-mobile/src/utils/shareWhatsApp.js, saidaMessage). As fotos dos itens vão junto:
+    // - navegador que entrega arquivos ao WhatsApp (endereço https ou localhost; no celular, o Chrome): fotos e texto
+    //   numa mensagem só, como no app;
+    // - endereço http da rede (ex.: http://10.0.0.245:5000): o navegador não deixa a página entregar arquivos. O WhatsApp
+    //   abre com o texto, e a imagem com as fotos juntas é baixada para anexar (ela também aparece na janela
+    //   "Saídas registradas" e pode ser arrastada para a conversa).
+    const RECUO_QUANTIDADE = '      ';
+
     function quantidadeParaMensagem(item) {
         return String((item.quantidade_exibicao || item.quantidade) + (item.unidade_label ? ' ' + item.unidade_label : '')).trim();
     }
 
+    // *texto* do WhatsApp: sem sinais de formatação dentro e sem espaço nas pontas (senão o negrito não pega).
+    function negritoWhatsApp(texto) {
+        const limpo = String(texto ?? '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+        return limpo ? '*' + limpo + '*' : '';
+    }
+
     function dataHoraAgora() {
-        try {
-            return new Date().toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-        } catch (erro) {
-            return new Date().toISOString().slice(0, 16).replace('T', ' ');
-        }
+        const agora = new Date();
+        const dois = (numero) => String(numero).padStart(2, '0');
+        return dois(agora.getDate()) + '/' + dois(agora.getMonth() + 1) + '/' + agora.getFullYear() +
+            ' às ' + dois(agora.getHours()) + ':' + dois(agora.getMinutes());
     }
 
     function montarMensagemSaida(listaGrupos) {
         const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0);
-        const linhas = ['📤 *Saída de material*'];
+        const linhas = ['📤 *SAÍDA DE MATERIAL*'];
         grupos.forEach((grupo) => {
-            if (grupos.length > 1) {
-                linhas.push('');
-            }
-            if (grupo.itens.length === 1) {
-                linhas.push('Item: ' + grupo.itens[0].descricao);
-                linhas.push('Quantidade: ' + quantidadeParaMensagem(grupo.itens[0]));
-            } else {
-                linhas.push('Itens (' + grupo.itens.length + '):');
-                grupo.itens.forEach((item) => linhas.push('• ' + item.descricao + ' — ' + quantidadeParaMensagem(item)));
-            }
+            linhas.push('');
             if (grupo.usuario) {
-                linhas.push('Retirado por: ' + grupo.usuario);
+                linhas.push('👤 Colaborador: ' + negritoWhatsApp(grupo.usuario));
             }
             if (grupo.local) {
-                linhas.push('Local: ' + grupo.local);
+                linhas.push('📍 Local: ' + negritoWhatsApp(grupo.local));
             }
+            if (grupo.usuario || grupo.local) {
+                linhas.push('');
+            }
+            grupo.itens.forEach((item) => {
+                linhas.push('📦 ' + negritoWhatsApp(item.descricao || item.codigo || 'Item'));
+                const quantidade = quantidadeParaMensagem(item);
+                if (quantidade) {
+                    linhas.push(RECUO_QUANTIDADE + quantidade);
+                }
+            });
         });
-        if (grupos.length > 1) {
-            linhas.push('');
-        }
-        linhas.push('Data: ' + dataHoraAgora());
+        linhas.push('', '🗓️ ' + dataHoraAgora());
         if (REGISTRADO_POR) {
-            linhas.push('Registrado por: ' + REGISTRADO_POR);
+            linhas.push('✍️ Registrado por: ' + REGISTRADO_POR);
         }
         return linhas.join('\n');
     }
 
-    function compartilharNoWhatsApp(listaGrupos) {
-        window.open('https://wa.me/?text=' + encodeURIComponent(montarMensagemSaida(listaGrupos)), '_blank', 'noopener');
+    // Fotos dos itens da saída (sem repetir), na ordem da lista.
+    function fotosDaSaida(listaGrupos) {
+        const fotos = [];
+        (listaGrupos || []).forEach((grupo) => (grupo.itens || []).forEach((item) => {
+            const foto = String(item?.foto_url || '').trim();
+            if (foto && !fotos.includes(foto)) {
+                fotos.push(foto);
+            }
+        }));
+        return fotos;
+    }
+
+    function carregarImagem(endereco) {
+        return new Promise((resolve) => {
+            const imagem = new Image();
+            imagem.onload = () => resolve(imagem.naturalWidth ? imagem : null);
+            imagem.onerror = () => resolve(null);
+            imagem.src = endereco;
+        });
+    }
+
+    // toDataURL (na hora) em vez de toBlob (que espera o navegador ficar ocioso).
+    function canvasParaArquivo(canvas, nome) {
+        try {
+            const base64 = canvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '';
+            const binario = atob(base64);
+            const bytes = new Uint8Array(binario.length);
+            for (let indice = 0; indice < binario.length; indice += 1) {
+                bytes[indice] = binario.charCodeAt(indice);
+            }
+            return bytes.length ? new File([bytes], nome, { type: 'image/jpeg' }) : null;
+        } catch (erro) {
+            return null; // foto que o navegador não deixa copiar: segue sem ela
+        }
+    }
+
+    // A foto inteira dentro do quadro, em fundo branco (rótulo da lata sem corte), como o álbum do WhatsApp do app.
+    function desenharNoQuadro(contexto, imagem, x, y, largura, altura) {
+        contexto.fillStyle = '#ffffff';
+        contexto.fillRect(x, y, largura, altura);
+        const margem = Math.round(Math.min(largura, altura) * 0.04);
+        const escala = Math.min((largura - 2 * margem) / imagem.naturalWidth, (altura - 2 * margem) / imagem.naturalHeight);
+        const w = imagem.naturalWidth * escala;
+        const h = imagem.naturalHeight * escala;
+        contexto.drawImage(imagem, x + (largura - w) / 2, y + (altura - h) / 2, w, h);
+    }
+
+    // Cada foto como arquivo JPEG (até 1280 px), para o compartilhar do navegador.
+    async function fotosComoArquivos(fotos) {
+        const arquivos = [];
+        for (let indice = 0; indice < fotos.length; indice += 1) {
+            const imagem = await carregarImagem(fotos[indice]);
+            if (!imagem) {
+                continue;
+            }
+            const escala = Math.min(1, 1280 / Math.max(imagem.naturalWidth, imagem.naturalHeight));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(imagem.naturalWidth * escala));
+            canvas.height = Math.max(1, Math.round(imagem.naturalHeight * escala));
+            desenharNoQuadro(canvas.getContext('2d'), imagem, 0, 0, canvas.width, canvas.height);
+            const arquivo = await canvasParaArquivo(canvas, 'saida-' + (indice + 1) + '.jpg');
+            if (arquivo) {
+                arquivos.push(arquivo);
+            }
+        }
+        return arquivos;
+    }
+
+    // As fotos juntas numa imagem só (a "mesclagem"): 1 foto inteira; 2 lado a lado; 3 = uma alta e duas empilhadas;
+    // 4 ou mais = grade 2 x 2, com "+N" na última quando passam de 4.
+    async function montarColagem(fotos) {
+        const imagens = (await Promise.all(fotos.map(carregarImagem))).filter(Boolean);
+        if (!imagens.length) {
+            return null;
+        }
+        const LADO = 1080;
+        const VAO = 8;
+        const meio = (LADO - VAO) / 2;
+        let altura = LADO;
+        let quadros;
+        if (imagens.length === 1) {
+            quadros = [[0, 0, LADO, LADO]];
+        } else if (imagens.length === 2) {
+            altura = 720;
+            quadros = [[0, 0, meio, altura], [meio + VAO, 0, meio, altura]];
+        } else if (imagens.length === 3) {
+            quadros = [[0, 0, meio, LADO], [meio + VAO, 0, meio, meio], [meio + VAO, meio + VAO, meio, meio]];
+        } else {
+            quadros = [[0, 0, meio, meio], [meio + VAO, 0, meio, meio], [0, meio + VAO, meio, meio], [meio + VAO, meio + VAO, meio, meio]];
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = LADO;
+        canvas.height = altura;
+        const contexto = canvas.getContext('2d');
+        contexto.fillStyle = '#e9edef';
+        contexto.fillRect(0, 0, LADO, altura);
+        quadros.forEach((quadro, indice) => desenharNoQuadro(contexto, imagens[indice], quadro[0], quadro[1], quadro[2], quadro[3]));
+        if (imagens.length > 4) {
+            const [x, y, w, h] = quadros[3];
+            contexto.fillStyle = 'rgba(11, 20, 26, 0.55)';
+            contexto.fillRect(x, y, w, h);
+            contexto.fillStyle = '#ffffff';
+            contexto.font = '700 150px system-ui, sans-serif';
+            contexto.textAlign = 'center';
+            contexto.textBaseline = 'middle';
+            contexto.fillText('+' + (imagens.length - 4), x + w / 2, y + h / 2);
+        }
+        return canvas;
+    }
+
+    function arquivoDaColagem(canvas) {
+        const carimbo = new Date();
+        const dois = (numero) => String(numero).padStart(2, '0');
+        const nome = 'saida-' + carimbo.getFullYear() + dois(carimbo.getMonth() + 1) + dois(carimbo.getDate()) + '-' +
+            dois(carimbo.getHours()) + dois(carimbo.getMinutes()) + '.jpg';
+        return canvas ? canvasParaArquivo(canvas, nome) : null;
+    }
+
+    function abrirWhatsAppComTexto(texto) {
+        window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+    }
+
+    function baixarArquivo(arquivo) {
+        const endereco = URL.createObjectURL(arquivo);
+        const link = document.createElement('a');
+        link.href = endereco;
+        link.download = arquivo.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+    }
+
+    // `colagemPronta`: o canvas já montado (janela "Saídas registradas"), para não montar de novo.
+    async function compartilharSaida(listaGrupos, colagemPronta) {
+        const texto = montarMensagemSaida(listaGrupos);
+        const fotos = fotosDaSaida(listaGrupos);
+        const entregaArquivos = Boolean(window.isSecureContext && navigator.share && navigator.canShare);
+        if (!fotos.length || !entregaArquivos) {
+            // O WhatsApp abre ainda dentro do clique (depois de esperar, o navegador bloquearia a janela).
+            abrirWhatsAppComTexto(texto);
+            if (fotos.length) {
+                const colagem = arquivoDaColagem(colagemPronta || await montarColagem(fotos));
+                if (colagem) {
+                    baixarArquivo(colagem);
+                }
+            }
+            return;
+        }
+        try {
+            const arquivos = await fotosComoArquivos(fotos);
+            if (arquivos.length && navigator.canShare({ files: arquivos, text: texto })) {
+                await navigator.share({ files: arquivos, text: texto });
+                return;
+            }
+        } catch (erro) {
+            if (erro && erro.name === 'AbortError') {
+                return; // fechou a janela de compartilhar
+            }
+        }
+        abrirWhatsAppComTexto(texto);
     }
 
     document.getElementById('btn-compartilhar-saida')?.addEventListener('click', () => {
         if (items.length) {
-            compartilharNoWhatsApp(groups);
+            compartilharSaida(groups);
         }
     });
 
-    // Saída registrada: janela com "Compartilhar no WhatsApp" e "OK"; ao fechar, a página recarrega limpa (como antes
-    // do alerta "Saídas registradas com sucesso").
+    // Saída registrada: janela com as fotos juntas, "Compartilhar no WhatsApp" e "OK"; ao fechar, a página recarrega
+    // limpa (como antes do alerta "Saídas registradas com sucesso").
     function mostrarSaidaRegistrada(gruposRegistrados) {
         const modalElemento = document.getElementById('saidaRegistradaModal');
         const recarregar = () => window.location.reload();
         if (!modalElemento || !window.bootstrap || !window.bootstrap.Modal) {
             if (confirm('✓ Saídas registradas com sucesso.\n\nCompartilhar no WhatsApp?')) {
-                compartilharNoWhatsApp(gruposRegistrados);
+                compartilharSaida(gruposRegistrados);
             }
             recarregar();
             return;
         }
         const modal = window.bootstrap.Modal.getOrCreateInstance(modalElemento);
-        document.getElementById('btn-saida-registrada-whatsapp').onclick = () => {
-            compartilharNoWhatsApp(gruposRegistrados);
-            modal.hide();
+        const previa = document.getElementById('saida-registrada-colagem');
+        let colagem = null;
+        const fotos = fotosDaSaida(gruposRegistrados);
+        if (previa && fotos.length) {
+            montarColagem(fotos).then((canvas) => {
+                if (!canvas) {
+                    return;
+                }
+                colagem = canvas;
+                try {
+                    previa.src = canvas.toDataURL('image/jpeg', 0.85);
+                    previa.classList.remove('d-none');
+                } catch (erro) {
+                    // sem prévia: o compartilhar continua
+                }
+            }).catch(() => null);
+        }
+        const botaoWhatsApp = document.getElementById('btn-saida-registrada-whatsapp');
+        botaoWhatsApp.onclick = () => {
+            botaoWhatsApp.disabled = true;
+            // A página recarrega ao fechar: espera o download da imagem começar antes.
+            compartilharSaida(gruposRegistrados, colagem).finally(() => setTimeout(() => modal.hide(), 1500));
         };
         document.getElementById('btn-saida-registrada-ok').onclick = () => modal.hide();
         modalElemento.addEventListener('hidden.bs.modal', recarregar, { once: true });

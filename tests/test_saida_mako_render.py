@@ -53,3 +53,16 @@ def test_whatsapp_share_icon_and_registered_window():
     assert json.loads(linha) == 'JOSÉ "ZÉ" D\'ÁVILA'
     assert "mostrarSaidaRegistrada(gruposRegistrados);" in html
     assert "alert('✓ Saídas registradas com sucesso.');" not in html
+
+
+def test_whatsapp_message_format_and_photos():
+    """01/12/2026, pedido do usuário: mensagem organizada com colaborador, local e material em negrito ("com rótulos",
+    igual ao app) e "a mesma mesclagem das imagens dos itens que saiu" (fotos juntas na janela e no compartilhar)."""
+    html = _render(True)
+    for trecho in ("'📤 *SAÍDA DE MATERIAL*'", "'👤 Colaborador: ' + negritoWhatsApp(grupo.usuario)",
+                   "'📍 Local: ' + negritoWhatsApp(grupo.local)", "'📦 ' + negritoWhatsApp(", "'✍️ Registrado por: '"):
+        assert trecho in html, trecho
+    assert "'Retirado por: '" not in html
+    assert 'id="saida-registrada-colagem"' in html
+    assert "navigator.share({ files: arquivos, text: texto })" in html
+    assert "function montarColagem(fotos)" in html
