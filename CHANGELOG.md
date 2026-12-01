@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.6] - 2026-12-01 (código 39)
+## [2.7.6] - 2026-12-01 (código 39, ed2ad14)
 
 ### Adicionado
 - **Entrar no computador pelo QR, como o Pipocas.** Pedido do usuário: "quero que o GALINT faça login via web igual ao Pipocas, por QR Code".
