@@ -125,6 +125,9 @@ if (-not (Test-Path -LiteralPath $credenciais)) { Falhar "Credenciais do túnel 
 $yml = @"
 tunnel: $($existente.id)
 credentials-file: $credenciais
+# 01/12/2026: HTTP/2 (TCP 443). Pelo QUIC (UDP), as conexões caíram por "no recent network activity" e o
+# domínio deu erro 1033/530, enquanto o túnel do Pipocas seguia no ar.
+protocol: http2
 
 ingress:
   - hostname: $Dominio

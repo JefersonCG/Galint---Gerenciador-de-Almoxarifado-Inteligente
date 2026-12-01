@@ -769,10 +769,15 @@ def mobile_login():
             _invalidate_mobile_token(user.active_session_id.replace('mobile:', '', 1))
         
         # Gerar token JWT
+        # 01/12/2026 (print do celular da zeladoria: "UniqueViolation ... device_sessions_session_token_hash_key"): com o
+        # plantão (27/11), o token vence no fim dele, uma hora fixa; a mesma pessoa entrando de novo no mesmo plantão
+        # recebia o MESMO token (só matrícula e vencimento), e a sessão nova batia na unicidade do hash. O "jti" deixa
+        # cada login com um token próprio.
         token = jwt.encode(
             {
                 "matricula": user.matricula,
                 "exp": int(fim_plantao.timestamp()) if fim_plantao else TimeService.now_db() + timedelta(days=30),
+                "jti": uuid.uuid4().hex,
             },
             current_app.config.get("SECRET_KEY"),
             algorithm="HS256",
@@ -851,9 +856,11 @@ def mobile_login():
 
     except Exception as e:
         logger.exception("Erro no login mobile")
+        db.session.rollback()
+        # 01/12/2026: o aviso não mostra mais o SQL e os dados técnicos na tela do celular; o detalhe fica no log.
         return jsonify({
             "success": False,
-            "message": f"Erro no servidor: {str(e)}",
+            "message": "Não foi possível entrar agora. Tente de novo; se continuar, avise o almoxarifado.",
         }), 500
 
 

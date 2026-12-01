@@ -133,3 +133,21 @@ def test_full_name_wins_and_same_first_name_is_ambiguous(app_e_cliente):
     julio = _login(cliente, "julio")
     assert julio.status_code == 400 and julio.get_json()["ambiguous"] is True
     assert _login(cliente, "júlio cesar").get_json()["data"]["user"]["matricula"] == "1003"
+
+
+def test_second_login_in_the_same_shift_on_the_same_phone(app_e_cliente):
+    """01/12/2026, print do celular da zeladoria: "UniqueViolation ... device_sessions_session_token_hash_key". Com o
+    plantão, o token vence no fim dele (hora fixa) e levava só a matrícula e o vencimento: o 2º login da mesma pessoa no
+    mesmo plantão gerava o MESMO token, e a sessão do aparelho batia na unicidade. Agora cada login tem um token próprio
+    (jti), e erro inesperado não mostra SQL na tela."""
+    from galint_flask.models import DeviceSession
+
+    app, cliente, relogio = app_e_cliente
+    corpo = {"matricula": "ISAIAS", "senha": "1234", "device_uuid": "c1d2e3f4-0000-4000-8000-000000000001", "apk_version": "2.7.9"}
+    primeiro = cliente.post("/api/mobile/login", json=corpo)
+    assert primeiro.status_code == 200, primeiro.get_json()
+    segundo = cliente.post("/api/mobile/login", json=corpo)
+    assert segundo.status_code == 200, segundo.get_json()
+    assert primeiro.get_json()["data"]["token"] != segundo.get_json()["data"]["token"]
+    with app.app_context():
+        assert DeviceSession.query.filter_by(user_id="1001").count() == 2
