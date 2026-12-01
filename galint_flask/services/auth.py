@@ -162,28 +162,34 @@ def authenticate(matricula: str, senha: str):
     if not usuario or not usuario.senha_hash:
         return None
     if check_password_hash(usuario.senha_hash, senha):
-        # Invalidar sessão anterior (web)
-        if usuario.active_session_id:
-            current_app.logger.info(f"[Auth] Invalidando sessão web anterior de {matricula}")
-            usuario.active_session_id = None
-        
-        login_user(usuario)
-        
-        # Registrar nova sessão web (usa session ID do Flask)
-        from flask import session
-        from datetime import datetime
-
-        now = datetime.utcnow().isoformat()
-        session_id = session.get('_id')
-        session['login_at'] = now
-        session['last_activity'] = now
-        session.permanent = True
-        if session_id:
-            usuario.active_session_id = f"web:{session_id}"
-        
-        db.session.commit()
-        return usuario
+        return login_web(usuario)
     return None
+
+
+def login_web(usuario):
+    """Abre a sessão do site para o usuário (senha conferida ou QR aprovado no app, services/login_qr.py)."""
+    from galint_flask.extensions import db
+    from flask import session
+    from datetime import datetime
+
+    # Invalidar sessão anterior (web)
+    if usuario.active_session_id:
+        current_app.logger.info(f"[Auth] Invalidando sessão web anterior de {usuario.matricula}")
+        usuario.active_session_id = None
+
+    login_user(usuario)
+
+    # Registrar nova sessão web (usa session ID do Flask)
+    now = datetime.utcnow().isoformat()
+    session_id = session.get('_id')
+    session['login_at'] = now
+    session['last_activity'] = now
+    session.permanent = True
+    if session_id:
+        usuario.active_session_id = f"web:{session_id}"
+
+    db.session.commit()
+    return usuario
 
 
 def end_session() -> None:

@@ -1470,6 +1470,30 @@ class LoginTentativa(db.Model):
     bloqueado_ate: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class QrLogin(db.Model):
+    """Entrar no GALINT pelo navegador com o app (01/12/2026, services/login_qr.py). Pedido do usuário: "quero que o
+    GALINT faça login via web igual ao Pipocas, por QR Code". A tela de login mostra o QR (o código vai para o banco só
+    como hash) e um número; o app lê o QR, a pessoa toca no mesmo número e confirma com a digital; o navegador que pediu
+    (o segredo fica na sessão dele) entra. Vale 2 minutos e uma vez.
+    status: aguardando → lido (o app leu) → aprovado (número certo e digital) → usado; ou recusado / vencido."""
+
+    __tablename__ = "qr_login"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    segredo_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    numero: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="aguardando")
+    lido_por: Mapped[str | None] = mapped_column(String(64), nullable=True)   # matrícula de quem leu no app
+    matricula: Mapped[str | None] = mapped_column(String(64), nullable=True)  # quem entra (aprovado)
+    navegador: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 class TelegramUser(db.Model):
     __tablename__ = "telegram_users"
 

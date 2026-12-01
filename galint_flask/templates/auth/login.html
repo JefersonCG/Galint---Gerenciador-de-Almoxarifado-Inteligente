@@ -970,6 +970,34 @@
             border-radius: 0.78rem;
         }
     }
+
+    /* Entrar pelo QR com o app (01/12/2026, services/login_qr.py). Pela internet só o QR; na rede, QR ou senha. */
+    .login-qr {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 0.7rem;
+        padding: 0.55rem;
+        border-radius: 0.9rem;
+        background: rgba(15, 23, 42, 0.55);
+        border: 1px solid rgba(125, 211, 252, 0.18);
+    }
+    body.auth-login-page .login-shell-inner > .login-qr { grid-column: 1 / -1; }
+    body.auth-login-page .login-shell.is-collapsed .login-qr { display: none; }
+    body.auth-management-page .management-login-panel > .login-qr { width: 100%; }
+    .login-qr-caixa { position: relative; width: 7.6rem; height: 7.6rem; border-radius: 0.6rem; background: #fff; overflow: hidden; }
+    .login-qr-imagem { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; display: block; }
+    .login-qr.is-parado .login-qr-imagem { filter: blur(4px); opacity: 0.35; }
+    .login-qr-renovar {
+        position: absolute; inset: 0; margin: auto; width: 3rem; height: 3rem; border-radius: 50%;
+        border: 0; background: #0ea5e9; color: #fff; font-size: 1.4rem; display: none;
+    }
+    .login-qr.is-parado .login-qr-renovar { display: block; }
+    .login-qr-texto { display: grid; gap: 0.25rem; min-width: 0; }
+    .login-qr-numero { font-size: 2.3rem; font-weight: 800; line-height: 1; letter-spacing: 0.06em; color: #f8fafc; }
+    .login-qr-dica { font-size: 0.72rem; font-weight: 700; color: rgba(125, 211, 252, 0.9); }
+    .login-qr-aviso { font-size: 0.72rem; color: #fbbf24; min-height: 0.9rem; }
+    .login-so-qr { display: none !important; }
 </style>
 {% endblock %}
 {% block content %}
@@ -982,7 +1010,18 @@
         <div class="management-login-mark" aria-hidden="true">
             <img src="{{ login_portal_icon_url }}" alt="" loading="lazy">
         </div>
-        <form class="management-login-form" method="post" action="{{ url_for('auth.login_submit') }}" autocomplete="on">
+        {% if endpoint_exists('auth.qr_novo') %}<div class="login-qr" id="login-qr" data-novo="{{ url_for('auth.qr_novo') }}" data-estado="{{ url_for('auth.qr_estado') }}" data-modulo="gestao">
+            <div class="login-qr-caixa">
+                <img class="login-qr-imagem" alt="QR para entrar pelo app GALINT">
+                <button type="button" class="login-qr-renovar" aria-label="Gerar outro QR"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+            </div>
+            <div class="login-qr-texto">
+                <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
+                <div class="login-qr-dica"><i class="bi bi-phone" aria-hidden="true"></i> App GALINT › ☰ › Entrar no computador</div>
+                <div class="login-qr-aviso" role="status"></div>
+            </div>
+        </div>{% endif %}
+        <form class="management-login-form{% if config.get('GALINT_PUBLICO') and endpoint_exists('auth.qr_novo') %} login-so-qr{% endif %}" method="post" action="{{ url_for('auth.login_submit') }}" autocomplete="on">
             <input type="hidden" name="modulo" value="gestao">
             <div class="management-login-field">
                 <label class="visually-hidden" for="management-matricula">Matrícula</label>
@@ -1035,7 +1074,7 @@
                      loading="lazy">
             </div>
         </div>
-        <form method="post" class="login-form">
+        <form method="post" class="login-form{% if config.get('GALINT_PUBLICO') and endpoint_exists('auth.qr_novo') %} login-so-qr{% endif %}">
             <input type="hidden" name="modulo" id="login-module-input" value="{{ active_login_module }}">
             <div class="login-form-intro">
                 <span class="login-form-kicker">Portal de acesso</span>
@@ -1050,6 +1089,17 @@
                 <input class="form-control" id="senha" name="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
             </div>
         </form>
+        {% if endpoint_exists('auth.qr_novo') %}<div class="login-qr" id="login-qr" data-novo="{{ url_for('auth.qr_novo') }}" data-estado="{{ url_for('auth.qr_estado') }}">
+            <div class="login-qr-caixa">
+                <img class="login-qr-imagem" alt="QR para entrar pelo app GALINT">
+                <button type="button" class="login-qr-renovar" aria-label="Gerar outro QR"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
+            </div>
+            <div class="login-qr-texto">
+                <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
+                <div class="login-qr-dica"><i class="bi bi-phone" aria-hidden="true"></i> App GALINT › ☰ › Entrar no computador</div>
+                <div class="login-qr-aviso" role="status"></div>
+            </div>
+        </div>{% endif %}
         <span class="login-drag-tip" aria-hidden="true"></span>
     </div>
 </div>
@@ -1536,5 +1586,98 @@ document.addEventListener('DOMContentLoaded', function () {
         senhaInput.addEventListener('change', scheduleAutoLogin);
     }
 });
+</script>
+<script>
+// Entrar pelo QR com o app (01/12/2026). Pede um QR novo (vale 2 minutos), pergunta o estado a cada 2 s e entra quando
+// o app aprova. Depois de 5 QRs sem uso (10 minutos), para e mostra o botão de gerar outro.
+(function () {
+    const caixa = document.getElementById('login-qr');
+    if (!caixa) {
+        return;
+    }
+    const imagem = caixa.querySelector('.login-qr-imagem');
+    const numero = caixa.querySelector('.login-qr-numero');
+    const aviso = caixa.querySelector('.login-qr-aviso');
+    const renovar = caixa.querySelector('.login-qr-renovar');
+    let venceEm = 0;
+    let gerados = 0;
+    let ocupado = false;
+    let parado = false;
+
+    function modulo() {
+        if (caixa.dataset.modulo) {
+            return caixa.dataset.modulo;
+        }
+        const campo = document.getElementById('login-module-input');
+        return campo ? campo.value : '';
+    }
+
+    function parar() {
+        parado = true;
+        caixa.classList.add('is-parado');
+        numero.textContent = '--';
+    }
+
+    async function novo() {
+        ocupado = true;
+        try {
+            const resposta = await fetch(caixa.dataset.novo, { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } });
+            const dados = await resposta.json();
+            imagem.src = dados.imagem;
+            numero.textContent = String(dados.numero);
+            venceEm = Date.now() + (Number(dados.segundos) || 120) * 1000;
+            gerados += 1;
+        } catch (erro) {
+            venceEm = Date.now() + 10000;
+        } finally {
+            ocupado = false;
+        }
+    }
+
+    async function conferir() {
+        ocupado = true;
+        try {
+            const resposta = await fetch(caixa.dataset.estado + '?modulo=' + encodeURIComponent(modulo()), { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' } });
+            const dados = await resposta.json();
+            if (dados.status === 'entrou' && dados.destino) {
+                window.location.href = dados.destino;
+                return;
+            }
+            if (dados.mensagem) {
+                aviso.textContent = dados.mensagem;
+            }
+            if (['vencido', 'recusado', 'usado', 'novo'].includes(dados.status)) {
+                venceEm = 0;
+            }
+        } catch (erro) {
+            // sem resposta: tenta de novo no próximo ciclo
+        } finally {
+            ocupado = false;
+        }
+    }
+
+    renovar.addEventListener('click', () => {
+        parado = false;
+        gerados = 0;
+        caixa.classList.remove('is-parado');
+        novo();
+    });
+
+    setInterval(() => {
+        if (ocupado || parado || document.hidden) {
+            return;
+        }
+        if (Date.now() >= venceEm) {
+            if (gerados >= 5) {
+                parar();
+                return;
+            }
+            novo();
+            return;
+        }
+        conferir();
+    }, 2000);
+    novo();
+})();
 </script>
 {% endblock %}

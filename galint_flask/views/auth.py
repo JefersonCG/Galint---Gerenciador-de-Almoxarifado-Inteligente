@@ -124,6 +124,10 @@ def login_submit():
     login_module = _normalize_login_module(request.form.get("modulo", ""))
     is_management_login = login_module in _MANAGEMENT_LOGIN_MODULES
     login_redirect = _build_login_redirect(login_module=login_module, is_management_login=is_management_login)
+    # 01/12/2026, escolha do usuário: pelo endereço publicado (internet) só entra pelo QR com o app; senha só na rede.
+    if current_app.config.get("GALINT_PUBLICO"):
+        flash("Pela internet, entre pelo QR com o app GALINT.", "warning")
+        return redirect(login_redirect)
     if not matricula or not senha:
         flash("Informe matrícula e senha.", "danger")
         return redirect(login_redirect)
@@ -172,6 +176,56 @@ def login_submit():
         return redirect(url_for("dashboard.index"))
     flash("Credenciais inválidas.", "danger")
     return redirect(login_redirect)
+
+
+# ---------- Entrar pelo QR com o app (01/12/2026, services/login_qr.py) ----------
+# Pedido do usuário: "quero que o GALINT faça login via web igual ao Pipocas, por QR Code". A tela pede um QR novo,
+# guarda o segredo na sessão deste navegador e pergunta o estado a cada 2 s; quando o app aprova, o navegador entra no
+# módulo escolhido (os módulos de gestão continuam só para gestores).
+@blueprint.post("/qr/novo")
+def qr_novo():
+    import base64
+    from io import BytesIO
+
+    import segno
+
+    from ..services import login_qr, login_tentativas
+
+    registro, texto, segredo = login_qr.novo_qr(login_qr.navegador_legivel(request.headers.get("User-Agent")),
+                                                login_tentativas.ip_do_cliente())
+    session["galint_qr"] = {"id": registro.id, "segredo": segredo}
+    buffer = BytesIO()
+    segno.make(texto, error="m").save(buffer, kind="png", scale=8, border=2)
+    imagem = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return jsonify({"imagem": "data:image/png;base64," + imagem, "numero": registro.numero,
+                    "segundos": int(login_qr.VALIDADE.total_seconds())})
+
+
+@blueprint.get("/qr/estado")
+def qr_estado():
+    from ..services import login_qr
+    from ..services.auth import login_web
+
+    dados = session.get("galint_qr") or {}
+    registro = login_qr.do_navegador(dados.get("id"), dados.get("segredo"))
+    if registro is None:
+        return jsonify({"status": "novo"})
+    if registro.status != "aprovado":
+        return jsonify({"status": registro.status})
+    usuario = login_qr.entrar(registro)
+    session.pop("galint_qr", None)
+    if usuario is None:
+        return jsonify({"status": "vencido"})
+    login_module = _normalize_login_module(request.args.get("modulo", ""))
+    is_management_login = login_module in _MANAGEMENT_LOGIN_MODULES
+    if is_management_login and not _is_management_user(usuario):
+        return jsonify({"status": "recusado", "mensagem": "Acesso restrito a gestores, gerentes e desenvolvedores."})
+    login_web(usuario)
+    if is_management_login:
+        _set_session_flags(usuario, management_access=True, management_module=login_module)
+        return jsonify({"status": "entrou", "destino": _management_landing_url(usuario, login_module=login_module)})
+    _set_session_flags(usuario)
+    return jsonify({"status": "entrou", "destino": url_for("dashboard.index")})
 
 
 @blueprint.post("/logout")

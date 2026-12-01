@@ -3445,6 +3445,35 @@ def mobile_com_quem_esta(current_user: Usuario):
     return jsonify({"success": True, "data": linhas}), 200
 
 
+@blueprint.post("/qr/ler")
+@token_required
+def mobile_qr_ler(current_user: Usuario):
+    """App 2.7.6, "💻 Entrar no computador": o QR da tela de login foi lido; devolve o computador e três números
+    (um é o da tela). Ver services/login_qr.py (01/12/2026, login web por QR como o Pipocas)."""
+    from ..services import login_qr
+
+    try:
+        dados = login_qr.ler_qr((request.get_json(silent=True) or {}).get("qr"), current_user)
+    except login_qr.QrInvalido as erro:
+        return jsonify({"success": False, "codigo": erro.codigo, "message": erro.mensagem}), erro.status
+    return jsonify({"success": True, "data": dados}), 200
+
+
+@blueprint.post("/qr/confirmar")
+@token_required
+def mobile_qr_confirmar(current_user: Usuario):
+    """O número tocado no app (depois da digital): o navegador que mostrou o QR entra com este usuário."""
+    from ..services import login_qr
+
+    corpo = request.get_json(silent=True) or {}
+    try:
+        registro = login_qr.confirmar_qr(corpo.get("qr"), current_user, corpo.get("numero"))
+    except login_qr.QrInvalido as erro:
+        return jsonify({"success": False, "codigo": erro.codigo, "message": erro.mensagem}), erro.status
+    logger.info("[QR] %s liberou a entrada no navegador %s (%s)", current_user.matricula, registro.navegador, registro.ip)
+    return jsonify({"success": True, "data": {"computador": registro.navegador or "Navegador"}}), 200
+
+
 @blueprint.get("/saidas/hoje")
 @token_required
 def mobile_saidas_de_hoje(current_user: Usuario):
