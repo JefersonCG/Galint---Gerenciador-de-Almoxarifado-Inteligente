@@ -2,6 +2,18 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.5] - 2026-12-01 (código 38)
+
+### Adicionado
+- **Devolução com as saídas de hoje.** Pedido do usuário: "quando dermos um comando de devolução de qualquer material, quero que apareça a lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução".
+  - A tela Devolução mostra "Saíram hoje" embaixo da busca. Cada linha tem foto, material, quantidade, quem retirou, local e hora; o que já voltou aparece apagado, com "✓ devolvido".
+  - O toque abre a devolução com o item e quem retirou já preenchidos.
+  - Comando de voz "Devolução …", na tela inicial, nesta tela ou na câmera: abre essa lista com o material dito (e a pessoa) marcado no topo, em vez de abrir a devolução direto. Material que não saiu hoje vai para a busca do estoque, para escolher.
+  - Texto digitado na busca também filtra a lista (material ou pessoa).
+  - Quem tem "App só de retirada" vê só as próprias saídas, porque devolve em nome próprio.
+  - Depende da rota `/api/mobile/saidas/hoje` do GALINT de 01/12/2026, que vale ao religar. Sem ela, a lista avisa.
+- **Servidor pelo endereço publicado.** Preparação para o GALINT na internet, como o Pipocas. Em ⚙ Servidor, o campo "Endereço" aceita o IP da rede (`10.0.0.245`, com a porta, em http) ou o endereço publicado (`galint.dominio.com.br` ou `https://…`, em https, sem porta). Ver `enderecoDoServidor` em `services/api.js`.
+
 ## [2.7.4] - 2026-12-01 (código 37, a78d057)
 
 ### Mudado

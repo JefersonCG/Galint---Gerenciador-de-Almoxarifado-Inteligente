@@ -466,6 +466,14 @@ export default function EstoqueScreen({ navigation, route }) {
             setSearch(pedido.acao ? pedido.material || frase : frase);
             return;
         }
+        // 2.7.5, pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que
+        // apareça a lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". A
+        // Devolução recebe a frase e mostra as saídas de hoje, com o que bate com o material dito em cima.
+        if (pedido.acao === 'devolucao') {
+            setComando(null);
+            go('Devolucao', { falaRecebida: frase, falaId: Date.now() });
+            return;
+        }
         // 2.6.2: "retirada por Gláucia … para local …": a lista de pessoas diz onde o nome acaba
         if (pedido.acao !== 'alterar') pedido = interpretarComando(frase, { pessoas: await pessoasParaVoz() });
         if (!pedido.material) {

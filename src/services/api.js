@@ -107,6 +107,16 @@ function normalizeEstoquePayload(payload) {
 // A fila gravava numa base que nunca abria: a retirada ou devolução se perdia sem aviso. Agora,
 // sem conexão, a operação não é feita e a tela diz isso.
 const OFFLINE_NOT_DONE_MESSAGE = 'Sem conexão com o servidor. A operação NÃO foi feita: tente de novo.';
+
+// 2.7.5 (01/12/2026): o GALINT vai ser publicado como o Pipocas (Cloudflare Tunnel, https). O servidor pode ser o IP
+// da rede ("10.0.0.245" + porta → http://10.0.0.245:5000) ou o endereço publicado ("galint.dominio.com.br" ou
+// "https://galint.dominio.com.br" → https, sem porta).
+export function enderecoDoServidor(servidor, porta) {
+    const texto = String(servidor || '').trim().replace(/\/+$/, '').toLowerCase();
+    if (/^https?:\/\//.test(texto)) return texto;
+    if (/[a-z]/.test(texto) && texto.includes('.')) return `https://${texto}`;
+    return `http://${texto}:${porta}`;
+}
 const TIMEOUT_UNKNOWN_MESSAGE = 'O servidor demorou a responder. Confira no histórico se a operação entrou antes de repetir.';
 
 function notDone(error) {
@@ -200,7 +210,7 @@ class ApiService {
     }
 
     async initialize(serverIP, serverPort) {
-        const nextBaseURL = `http://${serverIP}:${serverPort}`;
+        const nextBaseURL = enderecoDoServidor(serverIP, serverPort);
         const changedServer = this.baseURL && this.baseURL !== nextBaseURL;
         this.baseURL = nextBaseURL;
 
@@ -723,6 +733,23 @@ class ApiService {
             if (status === 404 && mensagem === 'Item não encontrado') return { success: false, status, message: 'Item não encontrado.' };
             // 404 sem mensagem: o GALINT ainda não tem a rota (falta religar depois da atualização)
             return { success: false, status, message: status === 404 ? 'Custódia indisponível agora.' : (mensagem || 'Sem resposta do servidor.') };
+        }
+    }
+
+    // 2.7.5: saídas de hoje para a lista da Devolução ([{ id, codigo, descricao, quantidade_texto, nome, matricula,
+    // local, hora, ferramenta, pendente, foto_url }], a mais recente primeiro).
+    async getSaidasHoje() {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) return { success: false, offline: true, message: 'Sem conexão com o servidor.' };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false, message: 'Faça login novamente.' };
+            const response = await this.client.get('/api/mobile/saidas/hoje', { headers: { Authorization: `Bearer ${token}` } });
+            return response.data;
+        } catch (error) {
+            const status = error?.response?.status;
+            // 404: o GALINT ainda não tem a rota (falta religar depois da atualização)
+            return { success: false, status, message: status === 404 ? 'Religue o GALINT para ver as saídas de hoje.' : (error?.response?.data?.message || 'Sem resposta do servidor.') };
         }
     }
 

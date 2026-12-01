@@ -6,8 +6,8 @@
 // e só é carregada quando ela está aberta (o servidor leva alguns segundos).
 // 2.4.0 (25/11/2026): "Vários itens" virou "Fila de saída" (FilaSaidaScreen), a fila do site por
 // colaborador, guardada no celular; o cartão mostra quantos itens esperam a saída.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Keyboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Keyboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 
@@ -19,8 +19,17 @@ import DailyCustodyPanel from '../components/DailyCustodyPanel';
 import { contarFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
 import { pessoasParaVoz } from '../services/pessoasVoz';
-import { buscarComNota, buscarMaterial, interpretarComando, vencedorClaro } from '../utils/buscaFalada';
+import { acharPessoa, buscarComNota, buscarMaterial, interpretarComando } from '../utils/buscaFalada';
+import { resolvePhotoUri } from '../components/StockCountPanel';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
+
+// ---------- Saídas de hoje na Devolução (2.7.5) ----------
+// Pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que apareça a
+// lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". A lista vem de
+// /api/mobile/saidas/hoje; o toque abre a Devolver com o item e quem retirou. A devolução falada não abre mais
+// direto: o que bate com o material (e com a pessoa) dito sobe na lista, marcado, e a pessoa escolhe.
+const bateMaterial = (linha, texto) => buscarComNota([{ codigo_barras: linha.codigo, descricao: linha.descricao }], texto, { limite: 1 }).length > 0;
+const batePessoa = (linha, texto) => Boolean(linha.nome) && acharPessoa([{ nome: linha.nome, matricula: linha.matricula }], texto).candidatos.length > 0;
 
 const TAB_KEY = 'galint_movimento_aba';
 const TABS = [
@@ -35,6 +44,8 @@ const EMPTY_SUMMARY = { employees: 0, tools: 0, overdue: 0 };
 // 2.6.2 (27/11/2026), pedido do usuário: "remove essas informações de custódia daqui, deixe limpo". A Devolução fica
 // com "Ler código" e "Código, nome ou 🎤" (a mesma busca da Retirada; "por Júlio furadeira" leva quem devolve).
 // Com quem está cada ferramenta: comando "custódia" (tela Custodia). A baixa em várias ferramentas segue no site.
+// 2.7.5 (01/12/2026): embaixo da busca, "Saíram hoje" (todas as saídas do dia); o toque abre a devolução com o item e
+// quem retirou, e a devolução falada (aqui, na tela inicial ou na câmera) mostra essa lista em vez de abrir direto.
 export default function MovimentoScreen({ navigation, route }) {
     const user = route?.params?.user || null;
     const fixo = route?.params?.fixo === true;
@@ -46,6 +57,35 @@ export default function MovimentoScreen({ navigation, route }) {
     const [sugestoes, setSugestoes] = useState([]);
     const [abrindo, setAbrindo] = useState(false);
     const fala = useRef(null); // quantidade e quem devolve ditos no 🎤, à espera do item tocado na lista
+    const [hoje, setHoje] = useState({ carregando: false, linhas: [], aviso: '' });
+    const [destaque, setDestaque] = useState(null); // { material, pessoa } da devolução falada
+
+    const carregarHoje = useCallback(async () => {
+        setHoje((atual) => ({ ...atual, carregando: true }));
+        const resultado = await ApiService.getSaidasHoje();
+        const linhas = resultado?.success && Array.isArray(resultado.data) ? resultado.data : [];
+        setHoje({ carregando: false, linhas, aviso: resultado?.success ? '' : (resultado?.message || '') });
+        return linhas;
+    }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            if (fixo) carregarHoje();
+            return undefined;
+        }, [carregarHoje, fixo])
+    );
+
+    // Com texto digitado, só as saídas que batem (material ou pessoa); com a fala, as que batem sobem.
+    const linhasHoje = useMemo(() => {
+        const texto = busca.trim();
+        if (texto.length >= 2) return hoje.linhas.filter((linha) => bateMaterial(linha, texto) || batePessoa(linha, texto)).map((linha) => ({ linha, marcada: false }));
+        const nota = (linha) => (destaque?.material && bateMaterial(linha, destaque.material) ? 2 : 0)
+            + (destaque?.pessoa && batePessoa(linha, destaque.pessoa) ? 1 : 0);
+        return hoje.linhas
+            .map((linha, ordem) => ({ linha, ordem, pontos: destaque ? nota(linha) : 0 }))
+            .sort((a, b) => b.pontos - a.pontos || a.ordem - b.ordem)
+            .map(({ linha, pontos }) => ({ linha, marcada: pontos > 0 }));
+    }, [busca, destaque, hoje.linhas]);
 
     useEffect(() => {
         if (route?.params?.tab) return;
@@ -144,7 +184,29 @@ export default function MovimentoScreen({ navigation, route }) {
         fala.current = null;
         setBusca('');
         setSugestoes([]);
+        setDestaque(null);
         open('Devolver', { item, ...dito });
+    }, [abrindo, open]);
+
+    // Toque numa saída de hoje: a Devolver abre com o item e quem retirou (ou quem foi dito no 🎤).
+    const abrirDaLista = useCallback(async (linha) => {
+        if (!linha?.codigo || abrindo) return;
+        InactivityService.recordActivity();
+        Keyboard.dismiss();
+        setAbrindo(true);
+        const item = await ApiService.buscarItemPorCodigo(String(linha.codigo)).catch(() => null);
+        setAbrindo(false);
+        if (!item) {
+            Alert.alert('Não encontrado', ApiService.lastItemLookupFailure === 'network' ? 'Sem conexão com o servidor.' : `O código ${linha.codigo} não está cadastrado.`);
+            return;
+        }
+        const dito = fala.current || {};
+        fala.current = null;
+        setBusca('');
+        setSugestoes([]);
+        setDestaque(null);
+        const pessoa = dito.pessoaFalada || linha.nome || null;
+        open('Devolver', { item, ...dito, ...(pessoa ? { pessoaFalada: pessoa } : {}) });
     }, [abrindo, open]);
 
     const ouvirNaDevolucao = useCallback(async (frase) => {
@@ -156,15 +218,13 @@ export default function MovimentoScreen({ navigation, route }) {
             ...(pedido.pessoa ? { pessoaFalada: pedido.pessoa } : {}),
         };
         const material = String(pedido.material || '').trim();
-        if (!material) return;
-        const lista = await listarTodosItens().catch(() => []);
-        const certo = vencedorClaro(buscarComNota(lista, material, { limite: 10 }));
-        if (certo) {
-            abrirDevolucao(certo);
-            return;
-        }
-        setBusca(material);
-    }, [abrirDevolucao]);
+        // 2.7.5: a lista das saídas de hoje aparece com o que bate em cima; a pessoa escolhe (sem abrir direto).
+        setBusca('');
+        setDestaque({ material, pessoa: pedido.pessoa || '' });
+        const linhas = await carregarHoje();
+        // O material não saiu hoje: a busca no estoque mostra as sugestões para escolher.
+        if (material && !linhas.some((linha) => bateMaterial(linha, material))) setBusca(material);
+    }, [carregarHoje]);
 
     // 2.7.1: fala dita no 🎤 da câmera ("Ler código" → Falar) volta para cá e segue o mesmo caminho.
     const falaRecebida = route?.params?.falaRecebida || '';
@@ -301,6 +361,40 @@ export default function MovimentoScreen({ navigation, route }) {
                                     ))}
                                 </View>
                             ) : null}
+                            {linhasHoje.length || hoje.carregando || hoje.aviso ? (
+                                <View style={styles.hoje}>
+                                    <View style={styles.hojeTopo}>
+                                        <Text style={styles.hojeTitulo}>Saíram hoje</Text>
+                                        {hoje.carregando ? <ActivityIndicator size="small" color={heroPalette.primary} /> : (
+                                            <Text style={styles.hojeTotal}>{linhasHoje.length}</Text>
+                                        )}
+                                    </View>
+                                    {hoje.aviso && !linhasHoje.length ? <Text style={styles.hojeAviso}>{hoje.aviso}</Text> : null}
+                                    {linhasHoje.map(({ linha, marcada }) => {
+                                        const foto = resolvePhotoUri(linha);
+                                        const voltou = linha.pendente === false;
+                                        return (
+                                            <TouchableOpacity
+                                                key={String(linha.id)}
+                                                style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, voltou && styles.hojeLinhaVoltou]}
+                                                onPress={() => abrirDaLista(linha)}
+                                                activeOpacity={0.8}
+                                            >
+                                                {foto ? <Image source={{ uri: foto }} style={styles.hojeFoto} /> : (
+                                                    <View style={[styles.hojeFoto, styles.hojeSemFoto]}><Text style={styles.hojeSemFotoIcone}>{linha.ferramenta ? '🔧' : '📦'}</Text></View>
+                                                )}
+                                                <View style={styles.hojeTexto}>
+                                                    <Text style={styles.listaNome} numberOfLines={2}>{linha.descricao}</Text>
+                                                    <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? '  ✓ devolvido' : ''}</Text>
+                                                    <Text style={styles.listaDetalhe} numberOfLines={1}>
+                                                        {[linha.nome, linha.local, linha.hora].filter(Boolean).join(' • ')}
+                                                    </Text>
+                                                </View>
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                            ) : null}
                         </>
                     ) : custody.visible ? (
                         <View style={styles.custody}>
@@ -350,4 +444,17 @@ const styles = StyleSheet.create({
     listaLinha: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: heroPalette.border },
     listaNome: { color: heroPalette.text, fontSize: 15, fontWeight: '800' },
     listaDetalhe: { color: heroPalette.textMuted, fontSize: 12, marginTop: 2 },
+    hoje: { marginTop: 16 },
+    hojeTopo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+    hojeTitulo: { color: heroPalette.text, fontSize: 16, fontWeight: '800' },
+    hojeTotal: { color: heroPalette.textMuted, fontSize: 14, fontWeight: '800' },
+    hojeAviso: { color: heroPalette.textMuted, fontSize: 13 },
+    hojeLinha: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: heroPalette.panel, borderRadius: 14, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: heroPalette.border },
+    hojeLinhaMarcada: { borderColor: heroPalette.primary, borderWidth: 2 },
+    hojeLinhaVoltou: { opacity: 0.5 },
+    hojeFoto: { width: 52, height: 52, borderRadius: 10, backgroundColor: '#fff' },
+    hojeSemFoto: { alignItems: 'center', justifyContent: 'center', backgroundColor: heroPalette.border },
+    hojeSemFotoIcone: { fontSize: 24 },
+    hojeTexto: { flex: 1 },
+    hojeQtd: { color: heroPalette.primary, fontSize: 14, fontWeight: '800', marginTop: 2 },
 });

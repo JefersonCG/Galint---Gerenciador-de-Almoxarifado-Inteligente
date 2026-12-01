@@ -23,7 +23,7 @@ import TextInput from '../components/UpperTextInput';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 
-import ApiService from '../services/api';
+import ApiService, { enderecoDoServidor } from '../services/api';
 import {
     biometricAvailability,
     clearBiometricLogin,
@@ -191,7 +191,7 @@ export default function LoginScreen({ navigation, route }) {
 
     const handleTest = useCallback(async () => {
         if (!serverIP || !serverPort) {
-            setTestResult({ ok: false, message: 'Preencha o IP e a porta.' });
+            setTestResult({ ok: false, message: 'Preencha o endereço e a porta.' });
             return;
         }
         setTesting(true);
@@ -201,7 +201,7 @@ export default function LoginScreen({ navigation, route }) {
             const result = await ApiService.testConnection();
             setTestResult({ ok: result.success, message: result.success ? 'Servidor respondeu.' : result.message });
         } catch (error) {
-            setTestResult({ ok: false, message: `Sem resposta de http://${serverIP}:${serverPort}` });
+            setTestResult({ ok: false, message: `Sem resposta de ${enderecoDoServidor(serverIP, serverPort)}` });
         } finally {
             setTesting(false);
         }
@@ -300,15 +300,16 @@ export default function LoginScreen({ navigation, route }) {
                     </TouchableOpacity>
                 </View>
 
-                <Text style={styles.footer}>GALINT{version ? ` ${version}` : ''} · {hasServer ? `${serverIP}:${serverPort}` : 'servidor não configurado'}</Text>
+                <Text style={styles.footer}>GALINT{version ? ` ${version}` : ''} · {hasServer ? enderecoDoServidor(serverIP, serverPort).replace(/^https?:\/\//, '') : 'servidor não configurado'}</Text>
             </ScrollView>
 
             <Modal visible={configOpen} transparent animationType="fade" onRequestClose={() => setConfigOpen(false)}>
                 <View style={styles.modalBackdrop}>
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Servidor do GALINT</Text>
-                        <Text style={styles.modalLabel}>IP</Text>
-                        <TextInput style={styles.input} value={serverIP} onChangeText={setServerIP} placeholder="ex.: 10.0.0.245" placeholderTextColor={heroPalette.textMuted} keyboardType="numeric" autoCapitalize="none" />
+                        <Text style={styles.modalLabel}>Endereço</Text>
+                        {/* 2.7.5: IP da rede ou o endereço publicado (https), ver enderecoDoServidor em services/api.js */}
+                        <TextInput style={styles.input} value={serverIP} onChangeText={setServerIP} placeholder="ex.: 10.0.0.245" placeholderTextColor={heroPalette.textMuted} keyboardType="url" autoCapitalize="none" autoCorrect={false} />
                         <Text style={styles.modalLabel}>Porta</Text>
                         <TextInput style={styles.input} value={serverPort} onChangeText={setServerPort} placeholder="ex.: 5000" placeholderTextColor={heroPalette.textMuted} keyboardType="numeric" />
                         {testResult ? (
