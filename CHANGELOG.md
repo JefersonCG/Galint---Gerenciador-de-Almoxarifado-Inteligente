@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.8] - 2026-12-01 (código 41)
+## [2.7.8] - 2026-12-01 (código 41, 019eab7)
 
 ### Mudado
 - **Busca por frase livre, sem IA.** Pedido do usuário: "queria usar o comando de voz para procurar qualquer coisa, sem precisar necessariamente de comandos exatos". Sobre usar IA (Llama 4), ele respondeu: "façamos sem IA, por enquanto". Vale para a voz e para o que se digita, em todas as buscas (`utils/buscaFalada.js`).
