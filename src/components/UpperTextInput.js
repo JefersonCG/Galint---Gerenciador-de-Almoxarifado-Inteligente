@@ -11,6 +11,11 @@ import { TextInput as NativeTextInput } from 'react-native';
 
 const KEEP_CASE_KEYBOARDS = new Set(['url', 'email-address', 'visible-password']);
 
+// 2.7.7, pedido do usuário em 01/12/2026: "preciso que todos os APK forcem o Android a chamar o teclado completo quando
+// abrir alguma coisa para digitar". Os teclados só de números (quantidade, código, porta...) viram o teclado completo;
+// a conta da tela continua lendo o número digitado.
+const TECLADOS_SO_NUMEROS = new Set(['numeric', 'number-pad', 'decimal-pad', 'phone-pad']);
+
 export function keepsCase({ keepCase, secureTextEntry, keyboardType } = {}) {
     return Boolean(keepCase || secureTextEntry || KEEP_CASE_KEYBOARDS.has(keyboardType));
 }
@@ -25,6 +30,7 @@ const UpperTextInput = forwardRef(function UpperTextInput({ keepCase, onChangeTe
         <NativeTextInput
             ref={ref}
             {...props}
+            keyboardType={TECLADOS_SO_NUMEROS.has(props.keyboardType) ? 'default' : props.keyboardType}
             autoCapitalize={keep ? autoCapitalize : 'characters'}
             onChangeText={onChangeText ? handleChangeText : undefined}
         />

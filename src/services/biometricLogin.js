@@ -42,9 +42,15 @@ async function readVault() {
 }
 
 // Há login guardado para este servidor? Devolve o usuário (sem a senha) para a tela mostrar.
+// 2.7.7: o login guardado vale para o GALINT em qualquer endereço (rede ou publicado; a porta pode mudar). A chave passou
+// de "ip:porta" para "galint"; o que foi guardado com a chave antiga continua valendo.
+function mesmoServidor(guardado, serverKey) {
+    return guardado === serverKey || serverKey === 'galint';
+}
+
 export async function savedBiometricUser(serverKey) {
     const vault = await readVault();
-    if (!vault || vault.servidor !== serverKey || !vault.usuario || !vault.senha) return null;
+    if (!vault || !mesmoServidor(vault.servidor, serverKey) || !vault.usuario || !vault.senha) return null;
     return vault.usuario;
 }
 
@@ -63,7 +69,7 @@ export async function clearBiometricLogin() {
 // Pede a digital ou o rosto e, se passar, devolve { usuario, senha } do cofre.
 export async function unlockWithBiometrics(serverKey, label = 'digital') {
     const vault = await readVault();
-    if (!vault || vault.servidor !== serverKey) {
+    if (!vault || !mesmoServidor(vault.servidor, serverKey)) {
         return { success: false, message: 'Entre com a senha uma vez para ligar o acesso por biometria.' };
     }
     const result = await LocalAuthentication.authenticateAsync({

@@ -2,6 +2,23 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.7] - 2026-12-01 (código 40)
+
+### Mudado
+- **Teclado completo em todo campo.** Pedido do usuário: "preciso que todos os APK forcem o Android a chamar o teclado completo quando abrir alguma coisa para digitar". Os campos que abriam o teclado só de números (quantidade, código, porta…) abrem o teclado completo. A mudança fica num lugar só: `components/UpperTextInput`, que todas as telas usam.
+- **Engrenagem com letras em MAIÚSCULAS.** Pedido do usuário: "que a engrenagem aceite digitar as letras em maiúsculo". O campo Endereço de ⚙ Servidor deixou de ser o teclado de link e virou um campo comum, em MAIÚSCULAS. O app converte o endereço para minúsculas ao usar.
+- **Troca automática e silenciosa entre a rede local e a internet.** Pedido do usuário: "quando o APK perder rede (internet móvel), ele vai acessar o servidor via Wi-Fi, que está na mesma rede: um mecanismo de troca automática assim que o serviço perder contato com o servidor (silenciosamente), em 10.0.0.245:5000".
+  - O mesmo GALINT tem dois endereços: o da rede local (10.0.0.245:5000, mais o que o servidor informar) e o publicado (https://galint-almoxarifado.com.br).
+  - Um pedido sem resposta faz o app procurar o outro endereço, trocar sem aviso e repetir o pedido. Gravação que estourou o tempo não se repete sozinha, porque pode ter entrado no servidor; a próxima já vai para o endereço novo.
+  - A troca também acontece quando o Wi-Fi está sem internet e quando a rede do celular muda. No Wi-Fi, a rede local tem preferência, porque é mais rápida.
+  - A troca fica salva para a próxima abertura (`ApiService.trocarServidorEmSilencio`, `services/descobrirServidor.js`).
+- **O app reencontra o servidor sozinho.** Pedido do usuário: "quando a porta do servidor mudar por algum motivo, já altere automático no APK".
+  - Ao abrir o app, ou ao entrar sem resposta do servidor, o app pergunta ao endereço publicado (https://galint-almoxarifado.com.br, sem porta) onde está o GALINT da rede agora (`/api/mobile/servidor`).
+  - Ele testa esse endereço, troca sozinho e salva. Se a rede não responder, fica no publicado (`services/descobrirServidor.js`).
+  - A troca não tira ninguém do login nem apaga a base do celular.
+  - A digital passou a valer para o GALINT em qualquer endereço. O que estava guardado continua valendo.
+- **Microfone como era.** Pedido do usuário: "retorna o microfone para o que era, como original". Sai a janela do Google que reabria quando a retirada chegava sem o local (2.7.4). Fica só a janela do Google, uma vez, e os comandos de voz continuam iguais.
+
 ## [2.7.6] - 2026-12-01 (código 39, ed2ad14)
 
 ### Adicionado

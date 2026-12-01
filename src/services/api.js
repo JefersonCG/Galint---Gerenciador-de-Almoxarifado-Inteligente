@@ -136,6 +136,8 @@ function isStockWrite(config) {
     return method !== 'get' && STOCK_WRITE_PATH.test(String(config?.url || ''));
 }
 
+import { eRedeLocal, guardarEnderecosDaRede, reencontrarServidor } from './descobrirServidor';
+
 class ApiService {
     constructor() {
         this.baseURL = null;
@@ -143,6 +145,60 @@ class ApiService {
         this.client = null;
         this.localReady = false;
         this.stockWriteListeners = [];
+        this.trocaEmAndamento = null; // 2.7.7: uma procura de servidor por vez
+        this.ultimaProcuraSemSucesso = 0;
+        this.ouvindoRede = false;
+    }
+
+    // ---------- Troca automática de servidor (2.7.7) ----------
+    // Pedido do usuário em 01/12/2026: "quando o APK perder rede (internet móvel), ele vai acessar o servidor via Wi-Fi,
+    // que está na mesma rede: um mecanismo de troca automática assim que o serviço perder contato com o servidor
+    // (silenciosamente), em 10.0.0.245:5000". O mesmo GALINT tem dois endereços: o da rede local e o publicado
+    // (services/descobrirServidor.js). Quando um pedido fica sem resposta, o app procura o outro, troca sem aviso (sem
+    // sair do login e sem apagar a base do celular) e repete o pedido; a troca fica salva para a próxima abertura.
+    async trocarServidorEmSilencio({ preferirRede = true } = {}) {
+        if (this.trocaEmAndamento) return this.trocaEmAndamento;
+        if (Date.now() - this.ultimaProcuraSemSucesso < 15000) return null; // sem rede nenhuma: não insiste a cada pedido
+        const atual = this.baseURL;
+        this.trocaEmAndamento = (async () => {
+            const novo = await reencontrarServidor(atual, { preferirRede });
+            if (!novo) {
+                this.ultimaProcuraSemSucesso = Date.now();
+                return null;
+            }
+            this.baseURL = novo;
+            if (this.client) this.client.defaults.baseURL = novo;
+            await AsyncStorage.setItem('serverIP', novo).catch(() => {});
+            console.log('[Servidor] troca automática:', atual, '->', novo);
+            return novo;
+        })();
+        try {
+            return await this.trocaEmAndamento;
+        } finally {
+            this.trocaEmAndamento = null;
+        }
+    }
+
+    // Mudou a rede do celular (saiu do Wi-Fi, a internet móvel caiu ou voltou): confere o servidor em uso; no Wi-Fi,
+    // prefere a rede local, que é mais rápida.
+    ouvirMudancasDeRede() {
+        if (this.ouvindoRede || !NetInfoModule?.addEventListener) return;
+        this.ouvindoRede = true;
+        NetInfoModule.addEventListener(async (estado) => {
+            if (!estado?.isConnected || !this.baseURL) return;
+            const noWifi = estado.type === 'wifi';
+            if (noWifi && !eRedeLocal(this.baseURL)) {
+                this.ultimaProcuraSemSucesso = 0;
+                await this.trocarServidorEmSilencio({ preferirRede: true });
+                return;
+            }
+            try {
+                await axios.get(`${this.baseURL}/api/mobile/health`, { timeout: eRedeLocal(this.baseURL) ? 2500 : 6000 });
+            } catch (erro) {
+                this.ultimaProcuraSemSucesso = 0;
+                await this.trocarServidorEmSilencio({ preferirRede: noWifi });
+            }
+        });
     }
 
     // Abre a base do celular. Um erro aqui fica no log (até a 2.1.1 ele era engolido).
@@ -182,7 +238,9 @@ class ApiService {
             if (!state?.isConnected) return false;
             if (state.isInternetReachable === false) {
                 // Allow LAN-only setups (server on local IP without internet).
-                return this.isLikelyLocalServer();
+                if (this.isLikelyLocalServer()) return true;
+                // 2.7.7: sem internet, mas com rede (o Wi-Fi da empresa): troca em silêncio para o GALINT da rede local.
+                return Boolean(await this.trocarServidorEmSilencio({ preferirRede: true }));
             }
             return true;
         } catch (error) {
@@ -209,9 +267,11 @@ class ApiService {
         return false;
     }
 
-    async initialize(serverIP, serverPort) {
+    // 2.7.7: `mesmoGalint` (o app reencontrou o mesmo GALINT em outro endereço, services/descobrirServidor.js) não sai do
+    // login nem apaga a base do celular.
+    async initialize(serverIP, serverPort, { mesmoGalint = false } = {}) {
         const nextBaseURL = enderecoDoServidor(serverIP, serverPort);
-        const changedServer = this.baseURL && this.baseURL !== nextBaseURL;
+        const changedServer = !mesmoGalint && this.baseURL && this.baseURL !== nextBaseURL;
         this.baseURL = nextBaseURL;
 
         if (changedServer) {
@@ -248,7 +308,20 @@ class ApiService {
                 this.notifyStockWrite(response?.config);
                 return response;
             },
-            (error) => {
+            async (error) => {
+                // 2.7.7: sem resposta nenhuma (perdeu a internet móvel, saiu do Wi-Fi, a porta mudou): troca em silêncio
+                // para o outro endereço do GALINT e repete. Gravação que estourou o tempo NÃO se repete sozinha (pode ter
+                // entrado no servidor); a próxima tentativa já vai para o endereço novo.
+                const pedido = error?.config;
+                if (pedido && !error?.response && !pedido.__trocouServidor) {
+                    const novo = await this.trocarServidorEmSilencio({ preferirRede: !eRedeLocal(this.baseURL) });
+                    const metodo = String(pedido.method || 'get').toLowerCase();
+                    if (novo && (metodo === 'get' || error?.code !== 'ECONNABORTED')) {
+                        pedido.__trocouServidor = true;
+                        pedido.baseURL = novo;
+                        return this.client.request(pedido);
+                    }
+                }
                 this.notifyStockWrite(error?.config);
                 // Rota que o servidor ainda não tem (servidor não religado depois de uma atualização):
                 // o Flask responde "The requested URL was not found on the server..." em inglês, e o
@@ -261,6 +334,10 @@ class ApiService {
                 return Promise.reject(error);
             }
         );
+
+        // 2.7.7: troca automática entre a rede local e o endereço publicado.
+        this.ouvirMudancasDeRede();
+        guardarEnderecosDaRede(this.baseURL);
 
         // Salvar configuração
         await AsyncStorage.setItem('serverIP', serverIP);
@@ -548,7 +625,8 @@ class ApiService {
                 message = `${message} (HTTP ${status})`;
             }
 
-            return { success: false, message };
+            // 2.7.7: sem resposta nenhuma (endereço ou porta mudou): a tela de entrada procura o GALINT de novo.
+            return { success: false, message, semResposta: !error?.response };
         }
     }
 

@@ -24,6 +24,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 
 import ApiService, { enderecoDoServidor } from '../services/api';
+import { reencontrarServidor, responde } from '../services/descobrirServidor';
 import {
     biometricAvailability,
     clearBiometricLogin,
@@ -40,8 +41,10 @@ const DEFAULT_IP = '10.0.0.245';
 const DEFAULT_PORT = '5000';
 const MARK_BARS = [3, 1, 2, 1, 3, 2, 1, 1, 3, 1, 2];
 
-function serverKeyOf(ip, port) {
-    return `${String(ip || '').trim()}:${String(port || '').trim()}`;
+// 2.7.7: o login guardado na digital vale para o GALINT em qualquer endereço (a porta ou o IP podem mudar e o app se
+// reencontra sozinho, services/descobrirServidor.js). Antes era "ip:porta".
+function serverKeyOf() {
+    return 'galint';
 }
 
 export default function LoginScreen({ navigation, route }) {
@@ -120,7 +123,17 @@ export default function LoginScreen({ navigation, route }) {
         setLoading(true);
         try {
             await ApiService.initialize(ip, port);
-            const result = await ApiService.login(user, typedPassword);
+            let result = await ApiService.login(user, typedPassword);
+            if (!result.success && result.semResposta) {
+                // 2.7.7: o endereço ou a porta mudaram: o app procura o GALINT e tenta de novo, sem mexer na engrenagem.
+                const achado = await reencontrarServidor(enderecoDoServidor(ip, port));
+                if (achado) {
+                    setServerIP(achado);
+                    await saveServerConfig(achado, port);
+                    await ApiService.initialize(achado, port, { mesmoGalint: true });
+                    result = await ApiService.login(user, typedPassword);
+                }
+            }
             if (!result.success) {
                 if (viaBiometric && /senha|credencia|inválid/i.test(result.message || '')) {
                     // A senha mudou no site: a guardada não vale mais.
@@ -167,7 +180,7 @@ export default function LoginScreen({ navigation, route }) {
     useEffect(() => {
         (async () => {
             const config = await loadServerConfig();
-            const ip = config?.serverIP || DEFAULT_IP;
+            let ip = config?.serverIP || DEFAULT_IP;
             const port = String(config?.serverPort || DEFAULT_PORT);
             setServerIP(ip);
             setServerPort(port);
@@ -178,6 +191,16 @@ export default function LoginScreen({ navigation, route }) {
             if (!config) {
                 setConfigOpen(true);
                 return;
+            }
+            // 2.7.7: "quando a porta do servidor mudar por algum motivo, já altere automático no APK".
+            if (!(await responde(enderecoDoServidor(ip, port)))) {
+                const achado = await reencontrarServidor(enderecoDoServidor(ip, port));
+                if (achado) {
+                    ip = achado;
+                    setServerIP(achado);
+                    await saveServerConfig(achado, port);
+                    await ApiService.initialize(achado, port, { mesmoGalint: true });
+                }
             }
             const { availability, saved } = await refreshBiometric(ip, port);
             // Na abertura do app a digital já é pedida; depois de "Sair", não.
@@ -308,8 +331,9 @@ export default function LoginScreen({ navigation, route }) {
                     <View style={styles.modalCard}>
                         <Text style={styles.modalTitle}>Servidor do GALINT</Text>
                         <Text style={styles.modalLabel}>Endereço</Text>
-                        {/* 2.7.5: IP da rede ou o endereço publicado (https), ver enderecoDoServidor em services/api.js */}
-                        <TextInput style={styles.input} value={serverIP} onChangeText={setServerIP} placeholder="ex.: 10.0.0.245" placeholderTextColor={heroPalette.textMuted} keyboardType="url" autoCapitalize="none" autoCorrect={false} />
+                        {/* 2.7.5: IP da rede ou o endereço publicado (https), ver enderecoDoServidor em services/api.js. 2.7.7: campo comum,
+                            em MAIÚSCULAS (pedido do usuário: "que a engrenagem aceite digitar as letras em maiúsculo") */}
+                        <TextInput style={styles.input} value={serverIP} onChangeText={setServerIP} placeholder="ex.: 10.0.0.245" placeholderTextColor={heroPalette.textMuted} autoCorrect={false} />
                         <Text style={styles.modalLabel}>Porta</Text>
                         <TextInput style={styles.input} value={serverPort} onChangeText={setServerPort} placeholder="ex.: 5000" placeholderTextColor={heroPalette.textMuted} keyboardType="numeric" />
                         {testResult ? (
