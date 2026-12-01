@@ -146,8 +146,10 @@ foreach ($nome in @($Dominio, "www.$Dominio")) {
 # 6a. Sem Administrador (-Tarefa): tarefa do Windows no logon, escondida, que reinicia se o cloudflared cair.
 if ($Tarefa) {
     $logTunel = Join-Path $logs 'tunel.log'
-    $comando = "& '$Cloudflared' tunnel --config '$config' --logfile '$logTunel' run $Tunel"
-    $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"$comando`""
+    # 01/12/2026: pelo toggle\GalintTunel.vbs, sem janela nenhuma. Pelo PowerShell -WindowStyle Hidden ficava uma janela,
+    # e o usuário a fechou sem querer ("fechei o túnel sem querer! tem como ele ficar aberto junto com os outros e oculto?").
+    $lancador = Join-Path $projeto 'toggle\GalintTunel.vbs'
+    $acao = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument ('"' + $lancador + '"')
     $gatilho = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
     $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew

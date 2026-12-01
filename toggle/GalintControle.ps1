@@ -84,11 +84,25 @@ function Get-GalintPublicoProcesses {
         Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('run_publico.py', [StringComparison]::OrdinalIgnoreCase) -ge 0 })
 }
 
+# O túnel da Cloudflare do GALINT publicado (tarefa "GALINT - tunel", toggle\GalintTunel.vbs, sem janela). Pedido do
+# usuário em 01/12/2026, depois de fechar o túnel sem querer: que fique aberto junto com os outros e oculto. Ligar o
+# GALINT também religa o túnel se ele estiver parado.
+function Start-GalintTunel {
+    $tarefa = Get-ScheduledTask -TaskName 'GALINT - tunel' -ErrorAction SilentlyContinue
+    if (-not $tarefa) { return }
+    $rodando = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='cloudflared.exe'" |
+        Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('galint.yml', [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    if ($rodando.Count -eq 0 -and $tarefa.State -ne 'Running') {
+        try { Start-ScheduledTask -TaskName 'GALINT - tunel' } catch { }
+    }
+}
+
 function Start-GalintPublico {
     # Devolve o texto para o aviso, ou $null quando o .env não tem GALINT_PUBLIC_URL.
     param([scriptblock]$Progresso = { param($texto) })
     $url = Get-GalintPublicUrl
     if (-not $url) { return $null }
+    Start-GalintTunel
     if (@(Get-GalintPublicoProcesses).Count -gt 0) { return "Publicado em $url." }
     $python = $script:pythonCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $python) { return 'Publicado: Python do ambiente virtual não encontrado.' }
