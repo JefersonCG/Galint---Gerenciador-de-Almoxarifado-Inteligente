@@ -2,6 +2,22 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.8] - 2026-12-01 (código 41)
+
+### Mudado
+- **Busca por frase livre, sem IA.** Pedido do usuário: "queria usar o comando de voz para procurar qualquer coisa, sem precisar necessariamente de comandos exatos". Sobre usar IA (Llama 4), ele respondeu: "façamos sem IA, por enquanto". Vale para a voz e para o que se digita, em todas as buscas (`utils/buscaFalada.js`).
+  - **Palavras soltas não contam:** "eu queria", "tem aí", "me vê", "por favor", "aquela", "no estoque"…
+  - **Sinônimos da manutenção:**
+    - "cano" acha TUBO;
+    - "fio" acha CABO;
+    - "fita de isolar" acha FITA ISOLANTE;
+    - "enforca gato" acha ABRAÇADEIRA;
+    - "água sanitária" acha o HIPOCLORITO;
+    - também trincha/pincel, registro/válvula, interruptor/tecla, joelho/cotovelo, silicone/selante e outros.
+  - **Quando nenhum item tem todas as palavras,** aparecem os que têm a maior parte delas, sem abrir direto: a pessoa escolhe.
+  - **O comando pode vir depois de palavras soltas:** "eu queria fazer uma retirada de massa corrida".
+  - **Testes:** feitos com o catálogo real (1070 itens). Os comandos da 2.6.x e da 2.7.4 continuam iguais.
+
 ## [2.7.7] - 2026-12-01 (código 40, fc6859b)
 
 ### Mudado

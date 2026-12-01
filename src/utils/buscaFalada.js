@@ -40,6 +40,57 @@ const NUMEROS = {
 
 const PARADAS = new Set(['de', 'da', 'do', 'das', 'dos', 'com', 'para', 'pra', 'p', 'e', 'o', 'os', 'as', 'um', 'uma', 'em', 'no', 'na', 'nos', 'nas', 'ou', 'a', 'x', 'tem', 'temos', 'quero', 'procura', 'procurar', 'acha', 'achar']);
 
+// ---------- Busca por frase livre, sem IA (2.7.8) ----------
+// Pedido do usuário em 01/12/2026: "queria usar o comando de voz para procurar qualquer coisa, sem precisar
+// necessariamente de comandos exatos" — e, sobre usar IA (Llama 4): "façamos sem IA, por enquanto". Três ajudas:
+// - palavras soltas da fala ("eu queria", "tem aí", "me vê", "por favor") não contam na busca;
+// - sinônimos da manutenção ("cano" acha TUBO, "fita de isolar" acha FITA ISOLANTE, "água sanitária" acha o HIPOCLORITO);
+// - nenhum item com todas as palavras: aparecem os que têm a maior parte delas (sem abrir direto).
+const FALA_SOLTA = new Set([
+    'eu', 'voce', 'vc', 'nos', 'queria', 'quero', 'gostaria', 'preciso', 'precisa', 'precisava', 'favor', 'por',
+    'me', 'mim', 've', 'pega', 'pegar', 'pegue', 'manda', 'mandar', 'busca', 'buscar', 'procura', 'procurar',
+    'procure', 'acha', 'achar', 'ache', 'tem', 'temos', 'tinha', 'ter', 'existe', 'ha', 'ai', 'la', 'aqui', 'ali',
+    'aquele', 'aquela', 'aqueles', 'aquelas', 'esse', 'essa', 'esses', 'essas', 'este', 'esta', 'isso', 'isto',
+    'uns', 'umas', 'algum', 'alguma', 'alguns', 'algumas', 'pouco', 'pode', 'poderia', 'consegue', 'sera', 'que',
+    'qual', 'quais', 'onde', 'estoque', 'almoxarifado', 'item', 'itens', 'coisa', 'coisas', 'ver', 'olha', 'olhar',
+    'sobrou', 'sobra', 'ainda', 'tipo', 'negocio', 'trem', 'oi', 'ola', 'obrigado', 'obrigada', 'so', 'fazer',
+    'faz', 'fazendo', 'dar', 'dá', 'vou', 'vai', 'tambem',
+]);
+// Frases da fala que o cadastro escreve de outro jeito (sem acento e em minúsculas, como semAcento).
+const FRASES = [
+    [/\benforca[ -]?gatos?\b/g, 'abracadeira'],
+    [/\bagua sanitaria\b/g, 'hipoclorito'], // o cadastro: BUTTERFLY HIPOCLORITO DE SÓDIO
+    [/\bsilver[ -]?tape\b/g, 'fita silver'],
+    [/\bpapel de enxugar( as)?( maos?)?\b/g, 'papel toalha'],
+    [/\bpapel higienico\b/g, 'papel higienico'],
+];
+// Grupos de palavras que valem uma pela outra.
+const GRUPOS_DE_SINONIMOS = [
+    ['cano', 'tubo'],
+    ['fio', 'cabo'],
+    ['isolar', 'isolante', 'isolamento'],
+    ['tiner', 'thinner'],
+    ['trincha', 'pincel'],
+    ['cola', 'adesivo', 'adesiva'],
+    ['silicone', 'selante'],
+    ['registro', 'valvula'],
+    ['interruptor', 'tecla'],
+    ['disjuntor', 'breaker'],
+    ['joelho', 'cotovelo'],
+    ['desinfetante', 'pinho'],
+    ['desengripante', 'wd'],
+    ['plug', 'plugue'],
+    ['lampada', 'lamp'],
+];
+const SINONIMOS = new Map();
+GRUPOS_DE_SINONIMOS.forEach((grupo) => grupo.forEach((palavra) => SINONIMOS.set(palavra, grupo.filter((outra) => outra !== palavra))));
+
+function trocarFrases(texto) {
+    let saida = semAcento(texto);
+    FRASES.forEach(([padrao, troca]) => { saida = saida.replace(padrao, troca); });
+    return saida;
+}
+
 export function semAcento(texto) {
     return String(texto ?? '').normalize('NFD').replace(SEM_ACENTO, '').toLowerCase();
 }
@@ -209,8 +260,9 @@ export function pontuar(item, consulta, digitos) {
     let faltaram = 0;
     for (const falada of consulta.palavras) {
         let melhor = 0;
+        const formas = [falada, ...(SINONIMOS.get(falada) || [])]; // 2.7.8: "cano" também acha TUBO
         for (const palavra of doItem.palavras) {
-            melhor = Math.max(melhor, palavraBate(falada, palavra));
+            for (const forma of formas) melhor = Math.max(melhor, palavraBate(forma, palavra));
             if (melhor === 3) break;
         }
         if (!melhor) {
@@ -412,6 +464,9 @@ function pessoaSemPreposicao(ws, pessoas, limite) {
 export function interpretarComando(texto, { pessoas = [], acaoPadrao = null } = {}) {
     let ws = palavrasDitas(texto);
     let acao = null;
+    // 2.7.8: o comando pode vir depois de palavras soltas ("eu queria fazer uma retirada de…", "me vê uma devolução…").
+    const inicio = ws.findIndex((x, k) => COMANDOS.some((c) => c.palavras.some((p) => p.split(' ').every((parte, j) => ws[k + j]?.n === parte))));
+    if (inicio > 0 && ws.slice(0, inicio).every((x) => FALA_SOLTA.has(x.n) || PARADAS.has(x.n))) ws = ws.slice(inicio);
     for (const comando of COMANDOS) {
         const achada = comando.palavras.find((palavra) => palavra.split(' ').every((parte, k) => ws[k]?.n === parte));
         if (achada) {
@@ -568,14 +623,50 @@ export function buscarMaterial(itens, texto, opcoes = {}) {
 // abrir direto, sem a pessoa escolher na lista.
 export function vencedorClaro(achados) {
     if (!Array.isArray(achados) || !achados.length) return null;
+    if (achados[0].solto) return null; // 2.7.8: achado pela maior parte das palavras: a pessoa escolhe na lista
     if (achados.length === 1 || achados[0].nota >= achados[1].nota + 3) return achados[0].item;
     return null;
 }
 
 // [{ item, nota }], do mais para o menos parecido.
+// A consulta da busca: frases trocadas ("durex" → fita adesiva) e sem as palavras soltas da fala (2.7.8).
+function consultaDe(texto) {
+    const consulta = termos(trocarFrases(texto), { falado: true });
+    const palavras = consulta.palavras.filter((palavra) => !FALA_SOLTA.has(palavra));
+    return { ...consulta, palavras: palavras.length ? palavras : consulta.palavras };
+}
+
+// Nenhum item com as palavras todas (2.7.8): os que têm a maior parte delas (pelo menos a metade, e no mínimo uma),
+// os que têm mais primeiro. Marcados `solto`: a lista aparece, sem abrir direto.
+function buscaSolta(itens, consulta, limite) {
+    const minimo = Math.max(1, Math.ceil(consulta.palavras.length / 2));
+    const achados = [];
+    for (const item of Array.isArray(itens) ? itens : []) {
+        const doItem = termosDoItem(item);
+        let bateram = 0;
+        let nota = 0;
+        for (const falada of consulta.palavras) {
+            let melhor = 0;
+            const formas = [falada, ...(SINONIMOS.get(falada) || [])];
+            for (const palavra of doItem.palavras) {
+                for (const forma of formas) melhor = Math.max(melhor, palavraBate(forma, palavra));
+                if (melhor === 3) break;
+            }
+            if (melhor) {
+                bateram += 1;
+                nota += melhor;
+            }
+        }
+        if (bateram >= minimo) achados.push({ item, nota: nota + bateram * 3, solto: true, temSaldo: saldoDe(item) > 0 });
+    }
+    achados.sort((a, b) => (b.nota - a.nota) || (Number(b.temSaldo) - Number(a.temSaldo))
+        || String(a.item?.descricao ?? '').localeCompare(String(b.item?.descricao ?? ''), 'pt-BR'));
+    return achados.slice(0, limite).map(({ item, nota, solto }) => ({ item, nota, solto }));
+}
+
 export function buscarComNota(itens, texto, { limite = 60 } = {}) {
     // A consulta entende números por extenso mesmo digitada ("dois e meio"); o item é lido como está escrito.
-    const consulta = termos(texto, { falado: true });
+    const consulta = consultaDe(texto);
     const soDigitos = semAcento(texto).replace(/[\s.-]/g, '');
     const digitos = /^\d{3,}$/.test(soDigitos) ? soDigitos : ''; // "0265" e "0 2 6 5" (sem os espaços)
     if (!consulta.palavras.length && !consulta.numeros.length && !digitos) return [];
@@ -587,5 +678,6 @@ export function buscarComNota(itens, texto, { limite = 60 } = {}) {
     achados.sort((a, b) => (b.nota - a.nota)
         || (Number(b.temSaldo) - Number(a.temSaldo))
         || String(a.item?.descricao ?? '').localeCompare(String(b.item?.descricao ?? ''), 'pt-BR'));
+    if (!achados.length && consulta.palavras.length >= 2) return buscaSolta(itens, consulta, limite);
     return achados.slice(0, limite).map(({ item, nota }) => ({ item, nota }));
 }
