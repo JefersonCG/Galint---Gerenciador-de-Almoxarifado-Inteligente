@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.7] - 2026-12-01 (código 40)
+## [2.7.7] - 2026-12-01 (código 40, fc6859b)
 
 ### Mudado
 - **Teclado completo em todo campo.** Pedido do usuário: "preciso que todos os APK forcem o Android a chamar o teclado completo quando abrir alguma coisa para digitar". Os campos que abriam o teclado só de números (quantidade, código, porta…) abrem o teclado completo. A mudança fica num lugar só: `components/UpperTextInput`, que todas as telas usam.
