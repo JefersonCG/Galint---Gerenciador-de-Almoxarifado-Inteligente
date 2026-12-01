@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.9] - 2026-12-01 (código 42)
+## [2.7.9] - 2026-12-01 (código 42, 8d8fc40)
 
 ### Removido
 - **Tela Configurações do aparelho** (Painel → ⚙️ Configurações). Pedido do usuário, com o print dela: "se essa página não é mais necessária, pode remover".
