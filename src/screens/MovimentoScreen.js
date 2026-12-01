@@ -149,7 +149,8 @@ export default function MovimentoScreen({ navigation, route }) {
 
     const ouvirNaDevolucao = useCallback(async (frase) => {
         InactivityService.recordActivity();
-        const pedido = interpretarComando(frase, { pessoas: await pessoasParaVoz() });
+        // 2.7.4: "furadeira Felipe" (material e depois quem devolve, sem "por") também vale nesta tela
+        const pedido = interpretarComando(frase, { pessoas: await pessoasParaVoz(), acaoPadrao: 'devolucao' });
         fala.current = {
             ...(pedido.quantidade != null ? { quantidadeFalada: pedido.quantidade, modoFalado: pedido.modo } : {}),
             ...(pedido.pessoa ? { pessoaFalada: pedido.pessoa } : {}),

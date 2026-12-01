@@ -44,7 +44,7 @@ import { resolvePhotoUri } from '../components/StockCountPanel';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { unitLabel } from '../utils/provaReal';
 import { baseQty, baseQtyAccepted, fmt, isTool, onlyWholePackages, qtyText, quantidadeDaFala, snapshot, stockWarning } from '../utils/filaSaidaConta';
-import { withdrawalMessage } from '../utils/shareWhatsApp';
+import { saidaMessage } from '../utils/shareWhatsApp';
 import { apagarFila, gravarFila, lerFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
 import { acharPessoa, buscarComNota, buscarMaterial, interpretarComando, vencedorClaro } from '../utils/buscaFalada';
@@ -304,9 +304,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
     // 🎤 nesta tela: "lâmpada bolbo 9w kian 6 unidades" (com ou sem "retirada" na frente). Um item claramente à
     // frente abre direto com a quantidade; senão a lista aparece e a quantidade vai para o item tocado.
     // 2.6.2: "por Gláucia … para local …" preenche quem retira e o local.
+    // 2.7.4: "PU40 Branco Lorran bloco 3 1003" (material, quem e o local, sem "por"/"para"/"local").
     const ouvirNaRetirada = useCallback(async (frase) => {
         InactivityService.recordActivity();
-        const pedido = interpretarComando(frase, { pessoas: canChoose ? usuarios : (eu ? [eu] : []) });
+        const pedido = interpretarComando(frase, { pessoas: canChoose ? usuarios : (eu ? [eu] : []), acaoPadrao: 'retirada' });
         if (pedido.pessoa || pedido.local) setDadosFalados({ pessoa: pedido.pessoa, local: pedido.local });
         const material = String(pedido.material || '').trim();
         if (!material) return;
@@ -471,12 +472,15 @@ export default function FilaSaidaScreen({ navigation, route }) {
             return;
         }
         const totalSaiu = saiu.reduce((total, parte) => total + parte.linhas.length, 0);
-        const mensagem = saiu.map(({ grupo, linhas }) => withdrawalMessage({
-            items: linhas.map((l) => ({ descricao: l.descricao, quantidade: qtyText(l), ferramenta: Boolean(l.tipo_custodia) })),
-            retiradoPor: grupo.nome,
-            local: grupo.local,
+        // 2.7.4: uma mensagem só, com um bloco por colaborador e a data no fim (utils/shareWhatsApp.js).
+        const mensagem = saidaMessage({
+            grupos: saiu.map(({ grupo, linhas }) => ({
+                retiradoPor: grupo.nome,
+                local: grupo.local,
+                items: linhas.map((l) => ({ descricao: l.descricao, quantidade: qtyText(l), ferramenta: Boolean(l.tipo_custodia) })),
+            })),
             registradoPor: user?.nome,
-        })).join('\n\n');
+        });
         // Uma mensagem só no WhatsApp, com a foto de cada item que saiu (2.5.0).
         const fotos = [...new Set(saiu.flatMap((parte) => parte.linhas).map((l) => resolvePhotoUri(l)).filter(Boolean))];
         const primeira = saiu[0].linhas[0];
@@ -699,7 +703,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
                                 returnKeyType="search"
                                 onSubmitEditing={buscarCodigo}
                             />
-                            <BotaoVoz tamanho={54} onFala={ouvirNaRetirada} />
+                            <BotaoVoz tamanho={54} onFala={ouvirNaRetirada} continuar={!localNorm} acaoPadrao="retirada" />
                             <TouchableOpacity style={styles.buscarBtn} onPress={() => buscarCodigo()} disabled={buscando} activeOpacity={0.85}>
                                 {buscando ? <ActivityIndicator color={heroPalette.bg} /> : <Text style={styles.buscarTexto}>Buscar</Text>}
                             </TouchableOpacity>

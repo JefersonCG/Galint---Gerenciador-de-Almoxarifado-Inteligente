@@ -2,16 +2,35 @@
 // as saídas com a opção de compartilhar para o WhatsApp"). Desde a 2.2.2 vai a FOTO do item com o
 // texto como legenda, pelo módulo nativo GalintShare (android/.../GalintShareModule.kt); sem o
 // módulo, sem foto ou sem WhatsApp, cai no texto pelo link do WhatsApp ou no compartilhar do Android.
+//
+// 2.7.4, formato do texto. Pedido do usuário em 01/12/2026: "quero que a formatação das informações das saídas seja mais
+// organizada; as informações mais importantes, como Colaborador, Local e Material/Ferramenta, fiquem em negrito; ao ler
+// no WhatsApp, não pode ser cansativo, e sim agradável de se ler". Formato escolhido por ele ("com rótulos"):
+//   📤 *SAÍDA DE MATERIAL*
+//
+//   👤 Colaborador: *LORRAN*
+//   📍 Local: *BLOCO 3 - 1003*
+//
+//   📦 *MASSA CORRIDA 25KG*
+//         1 lata = 25 quilos
+//
+//   🗓️ 01/12/2026 às 08:57
+//   ✍️ Registrado por: JEFERSON
+// O site monta o mesmo texto (galint_flask/templates_mako/movements/saida.mako, montarMensagemSaida).
 import { Linking, NativeModules, Share } from 'react-native';
 
+const RECUO = '      '; // a quantidade fica embaixo do nome do material
+
 function nowLabel() {
-    try {
-        return new Date().toLocaleString('pt-BR', {
-            day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-        });
-    } catch (error) {
-        return new Date().toISOString().slice(0, 16).replace('T', ' ');
-    }
+    const agora = new Date();
+    const dois = (numero) => String(numero).padStart(2, '0');
+    return `${dois(agora.getDate())}/${dois(agora.getMonth() + 1)}/${agora.getFullYear()} às ${dois(agora.getHours())}:${dois(agora.getMinutes())}`;
+}
+
+// *texto* do WhatsApp: sem sinais de formatação dentro e sem espaço nas pontas (senão o negrito não pega).
+export function negrito(texto) {
+    const limpo = String(texto ?? '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+    return limpo ? `*${limpo}*` : '';
 }
 
 export function unitLabel(quantity, unit) {
@@ -21,34 +40,53 @@ export function unitLabel(quantity, unit) {
     return base;
 }
 
-// items: [{ descricao, codigo, quantidade (texto pronto) }]
+function linhasDoItem(entry) {
+    const detalhe = [String(entry?.quantidade ?? '').trim(), entry?.custodia ? `custódia ${entry.custodia}` : '']
+        .filter(Boolean).join(' · ');
+    const linhas = [`${entry?.ferramenta ? '🔧' : '📦'} ${negrito(entry?.descricao || 'Item')}`];
+    if (detalhe) linhas.push(`${RECUO}${detalhe}`);
+    return linhas;
+}
+
+function rodape(linhas, registradoPor) {
+    linhas.push('', `🗓️ ${nowLabel()}`);
+    const quem = String(registradoPor || '').trim();
+    if (quem) linhas.push(`✍️ Registrado por: ${quem}`);
+}
+
+// Uma mensagem para a saída inteira: um bloco por colaborador + local, a data e quem registrou uma vez só no fim.
+// grupos: [{ retiradoPor, local, items: [{ descricao, quantidade (texto pronto), ferramenta, custodia }] }]
+export function saidaMessage({ grupos, registradoPor }) {
+    const lista = (Array.isArray(grupos) ? grupos : []).filter((grupo) => Array.isArray(grupo?.items) && grupo.items.length);
+    const todos = lista.flatMap((grupo) => grupo.items);
+    const soFerramentas = todos.length > 0 && todos.every((entry) => entry?.ferramenta);
+    const linhas = [soFerramentas ? `🔧 *RETIRADA DE ${todos.length === 1 ? 'FERRAMENTA' : 'FERRAMENTAS'}*` : '📤 *SAÍDA DE MATERIAL*'];
+    lista.forEach((grupo) => {
+        linhas.push('');
+        if (grupo.retiradoPor) linhas.push(`👤 Colaborador: ${negrito(grupo.retiradoPor)}`);
+        if (grupo.local) linhas.push(`📍 Local: ${negrito(grupo.local)}`);
+        if (grupo.retiradoPor || grupo.local) linhas.push('');
+        grupo.items.forEach((entry) => linhas.push(...linhasDoItem(entry)));
+    });
+    rodape(linhas, registradoPor);
+    return linhas.join('\n');
+}
+
+// Retirada de um colaborador (tela antiga de Retirada). `custodia` vale para as ferramentas.
 export function withdrawalMessage({ items, retiradoPor, local, custodia, registradoPor }) {
-    const list = Array.isArray(items) ? items : [];
-    const tools = list.some((entry) => entry?.ferramenta);
-    const lines = [tools && list.length === 1 ? '🔧 *Retirada de ferramenta*' : '📤 *Saída de material*'];
-    if (list.length === 1) {
-        lines.push(`Item: ${list[0].descricao}`);
-        lines.push(`Quantidade: ${list[0].quantidade}`);
-    } else {
-        lines.push(`Itens (${list.length}):`);
-        list.forEach((entry) => lines.push(`• ${entry.descricao} — ${entry.quantidade}`));
-    }
-    if (retiradoPor) lines.push(`Retirado por: ${retiradoPor}`);
-    if (local) lines.push(`Local: ${local}`);
-    if (custodia) lines.push(`Custódia: ${custodia}`);
-    lines.push(`Data: ${nowLabel()}`);
-    if (registradoPor) lines.push(`Registrado por: ${registradoPor}`);
-    return lines.join('\n');
+    const lista = (Array.isArray(items) ? items : []).map((entry) => ({
+        ...entry,
+        custodia: entry?.custodia ?? (entry?.ferramenta ? custodia : null),
+    }));
+    return saidaMessage({ grupos: [{ retiradoPor, local, items: lista }], registradoPor });
 }
 
 export function returnMessage({ descricao, quantidade, devolvidoPor, ferramenta, registradoPor }) {
-    const lines = [ferramenta ? '🔧 *Devolução de ferramenta*' : '📥 *Devolução de material*'];
-    lines.push(`Item: ${descricao}`);
-    lines.push(`Quantidade: ${quantidade}`);
-    if (devolvidoPor) lines.push(`Devolvido por: ${devolvidoPor}`);
-    lines.push(`Data: ${nowLabel()}`);
-    if (registradoPor) lines.push(`Registrado por: ${registradoPor}`);
-    return lines.join('\n');
+    const linhas = [ferramenta ? '🔧 *DEVOLUÇÃO DE FERRAMENTA*' : '📥 *DEVOLUÇÃO DE MATERIAL*', ''];
+    if (devolvidoPor) linhas.push(`👤 Colaborador: ${negrito(devolvidoPor)}`, '');
+    linhas.push(...linhasDoItem({ descricao, quantidade, ferramenta }));
+    rodape(linhas, registradoPor);
+    return linhas.join('\n');
 }
 
 // photoUrl: endereço completo da foto do item (http://servidor/static/...), ou vazio.

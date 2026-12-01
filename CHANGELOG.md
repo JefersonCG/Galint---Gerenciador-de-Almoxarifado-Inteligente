@@ -2,6 +2,24 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.4] - 2026-12-01 (código 37)
+
+### Mudado
+- **Mensagem do WhatsApp mais organizada.** Pedido do usuário: "quero que a formatação das informações das saídas seja mais organizada; as informações mais importantes, como Colaborador, Local e Material/Ferramenta, fiquem em negrito; ao ler no WhatsApp, não pode ser cansativo, e sim agradável de se ler".
+  - Formato escolhido por ele, "com rótulos": título, 👤 Colaborador e 📍 Local em negrito, um 📦 material (ou 🔧 ferramenta) por linha em negrito com a quantidade embaixo, e no fim 🗓️ a data e ✍️ quem registrou.
+  - A Fila de saída manda uma mensagem só, com um bloco por colaborador e a data uma vez no fim (antes, a mensagem repetia título e data por colaborador).
+  - Vale para saída, retirada de ferramenta e devolução (`utils/shareWhatsApp.js`, `saidaMessage`). O site usa o mesmo texto.
+- **Comando de voz na ordem material → pessoa → local.** Pedido do usuário: "o comando de retirada e devoluções podem seguir esse padrão: Retirada PU40 Branco Lorran bloco 3 1003".
+  - Sem "por", "para" ou "local". O nome de alguém do cadastro depois do material separa o material do local.
+  - "bloco 3 1003", "bloco três apartamento 1003" e "bloco 3-1003" viram "BLOCO 3 - 1003", o formato dos locais já gravados.
+  - O nome sem preposição vale só pelo 1º nome da pessoa e ignora o que está entre parênteses no cadastro. Assim, "cloro piscina" não vira EDSON (PISCINA) e "disjuntor 30 kva" não vira a pessoa KVA.
+  - Também vale na tela de Retirada e na de Devolução sem dizer a palavra "retirada" ou "devolução".
+  - Os comandos da 2.6.2 ("retirada por Gláucia … para local …") continuam iguais.
+- **A janela do Google reabre quando a retirada chega pela metade.** Pedido do usuário: "o tempo do microfone do Google é muito curto, fico 2 segundos sem falar e ele já transcreve o texto; tem como aumentar para 3 ou 4 segundos sem mudar como daquela última vez?".
+  - A janela do Google não deixa o app escolher a pausa: o pedido de 3,5 s da 2.7.2 é ignorado.
+  - Escolha do usuário: se a retirada chega com o material e sem o local ("Retirada PU40 Branco"), a mesma janela do Google abre de novo com "Continue" e o app junta as partes. Isso acontece até 2 vezes; tocar fora da janela segue com o que já foi dito.
+  - Não reabre na câmera, nem na Retirada com o local já preenchido (`utils/ouvirVoz.js`).
+
 ## [2.7.3] - 2026-11-30 (código 36, b4183c6)
 
 ### Mudado

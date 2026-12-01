@@ -2,22 +2,23 @@
 // (utils/buscaFalada.js). Pedido do usuário em 27/11/2026: retirada e pesquisa de materiais por voz ("aperto no
 // microfone e falo 0265 e ele acha a parafusadeira"). 2.6.1: a frase também pode ser um comando ("retirada lâmpada
 // kian 6 unidades"); quem recebe decide (utils/buscaFalada.js, interpretarComando). 2.7.2: de volta à janela do
-// Google (utils/ouvirVoz.js), a pedido do usuário.
+// Google (utils/ouvirVoz.js), a pedido do usuário. 2.7.4: `continuar` (padrão: sim) reabre a janela do Google quando a
+// retirada chega sem o local.
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity } from 'react-native';
 
 import { ouvirVoz } from '../utils/ouvirVoz';
 import { heroPalette } from '../theme/heroTheme';
 
-export default function BotaoVoz({ onFala, estilo, tamanho = 44 }) {
+export default function BotaoVoz({ onFala, estilo, tamanho = 44, continuar = true, acaoPadrao = null }) {
     const [ouvindo, setOuvindo] = useState(false);
 
     const ouvir = useCallback(async () => {
         setOuvindo(true);
-        const frase = await ouvirVoz();
+        const frase = await ouvirVoz({ continuar, acaoPadrao });
         setOuvindo(false);
         if (frase) onFala?.(frase);
-    }, [onFala]);
+    }, [acaoPadrao, continuar, onFala]);
 
     return (
         <TouchableOpacity

@@ -342,12 +342,74 @@ function comecaQuantidade(ws, k) {
     return DE.has(n) && (ehNumeroDito(seguinte) || ((seguinte === 'um' || seguinte === 'uma') && ehQtd(ws[k + 2]?.n)));
 }
 
+// ---------- Comando na ordem material → pessoa → local (2.7.4) ----------
+// Pedido do usuário em 01/12/2026: "o comando de retirada e devoluções podem seguir esse padrão: Retirada PU40 Branco
+// Lorran bloco 3 1003". Sem "por"/"para" e sem "local": o nome de alguém do cadastro depois do material diz onde o
+// material acaba, e o que vem depois do nome é o local. "bloco <número>" no fim também é local, mesmo sem o nome.
+// Os locais da casa são escritos "BLOCO 3 - 1003", "BLOCO 3 - REFEITÓRIO" (tabela saidas), e a fala vira esse formato.
+const PALAVRA_DO_BLOCO = new Set(['bloco', 'blocos', 'bl', 'torre']);
+const PALAVRA_DO_APTO = new Set(['apto', 'apartamento', 'ap', 'apt', 'unidade']);
+
+// "3" → "3"; "três" → "3"; "um" → "1"; senão null.
+function numeroDoLocal(n) {
+    if (/^\d+$/.test(n || '')) return n;
+    if (temChave(NUMEROS, n || '')) return String(NUMEROS[n]);
+    return null;
+}
+
+// Onde começa o "bloco <número>" (nunca na 1ª palavra: antes dele vem o material), ou -1.
+function inicioDoBloco(ws) {
+    for (let k = 1; k < ws.length - 1; k += 1) {
+        if (PALAVRA_DO_BLOCO.has(ws[k].n) && (numeroDoLocal(ws[k + 1].n) !== null || /^\d+[-/]\d+$/.test(ws[k + 1].n))) return k;
+    }
+    return -1;
+}
+
+// "bloco 3 1003" / "bloco três apartamento 1003" / "bloco 3-1003" → "bloco 3 - 1003"; "bloco 3 refeitório" →
+// "bloco 3 - refeitório"; outro local fica como foi dito ("piscina").
+export function formatarLocalFalado(partes) {
+    const ws = Array.isArray(partes) ? partes : palavrasDitas(partes);
+    if (ws.length >= 2 && PALAVRA_DO_BLOCO.has(ws[0].n)) {
+        const junto = /^(\d+)[-/](\d+)$/.exec(ws[1].n);
+        const numero = junto ? junto[1] : numeroDoLocal(ws[1].n);
+        if (numero !== null) {
+            let resto = ws.slice(2).map((x) => ({ ...x }));
+            if (junto) resto = [{ w: junto[2], n: junto[2] }, ...resto];
+            if (resto.length >= 2 && PALAVRA_DO_APTO.has(resto[0].n)) resto = resto.slice(1);
+            const nome = ws[0].n === 'torre' ? 'torre' : 'bloco';
+            const fim = resto.map((x) => numeroDoLocal(x.n) ?? x.w).join(' ');
+            return fim ? `${nome} ${numero} - ${fim}` : `${nome} ${numero}`;
+        }
+    }
+    return ws.map((x) => x.w).join(' ');
+}
+
+// Nome de alguém do cadastro depois do material, sem preposição: { k, tam } (palavras ws[k .. k+tam-1]) ou null.
+// Fica com o nome encostado no local ou no fim da frase ("Tinta rosa Lorran bloco 3": ROSA é cor, LORRAN é a pessoa);
+// sem isso, o último nome achado. Na 1ª palavra, só quando a frase toda (até o local) é o nome ("Retirada Lorran
+// bloco 3": abre a Retirada com a pessoa e o local, sem material).
+// Sem a preposição, o nome começa pelo 1º nome da pessoa e não usa o que está entre parênteses: o cadastro tem
+// "EDSON (PISCINA)", "IRAN (JARDIM)" e "KVA", e "cloro piscina" ou "disjuntor 30 kva" não são pessoas.
+function pessoaSemPreposicao(ws, pessoas, limite) {
+    const semEtiqueta = pessoas.map((p) => ({ ...p, nome: String(p?.nome || '').replace(/\([^)]*\)/g, ' ') }));
+    const primeiros = new Set(semEtiqueta.map((p) => tokensDoNome(p.nome)[0]).filter(Boolean));
+    const achados = [];
+    for (let k = 0; k < limite; k += 1) {
+        if (!/[a-z]/.test(ws[k].n) || !primeiros.has(fonetico(ws[k].n))) continue;
+        if (k > 0 && temChave(UNIDADES, ws[k].n) && ehNumeroDito(ws[k - 1].n)) continue; // "30 kva" é unidade
+        const tam = tamanhoDoNome(ws.slice(k, limite), semEtiqueta, true);
+        if (tam && (k > 0 || tam === limite)) achados.push({ k, tam });
+    }
+    return achados.find((achado) => achado.k + achado.tam === limite) || achados[achados.length - 1] || null;
+}
+
 // { acao: 'retirada' | 'devolucao' | 'alterar' | 'custodia' | null, material, quantidade: número | null,
 //   modo: 'base' | 'embalagem' | null, unidade: a palavra dita ("unidades", "rolos") | null,
 //   pessoa: o nome como foi dito | null, local: como foi dito | null }
 // `pessoas` (a lista de /api/mobile/usuarios) diz onde o nome acaba; sem ela, o nome logo depois da ação vai até a
-// quantidade.
-export function interpretarComando(texto, { pessoas = [] } = {}) {
+// quantidade. `acaoPadrao`: a ação de quem chama quando a frase não diz nenhuma (a tela de Retirada entende
+// "PU40 Branco Lorran bloco 3 1003" sem o "retirada" na frente).
+export function interpretarComando(texto, { pessoas = [], acaoPadrao = null } = {}) {
     let ws = palavrasDitas(texto);
     let acao = null;
     for (const comando of COMANDOS) {
@@ -358,6 +420,7 @@ export function interpretarComando(texto, { pessoas = [] } = {}) {
             break;
         }
     }
+    if (!acao && acaoPadrao) acao = acaoPadrao;
     const temPessoas = Array.isArray(pessoas) && pessoas.length > 0;
 
     // Local: "para (o) local (das) áreas comuns e banheiros" vai até o fim, ou até "por/para <pessoa>" depois dele.
@@ -406,6 +469,33 @@ export function interpretarComando(texto, { pessoas = [] } = {}) {
                 ws = [...ws.slice(0, k), ...ws.slice(k + 1 + tam)];
                 break;
             }
+        }
+    }
+
+    // 2.7.4: "Retirada PU40 Branco Lorran bloco 3 1003" (material, pessoa e local sem "por", "para" e "local").
+    if (acao === 'retirada' || acao === 'devolucao') {
+        const bloco = local ? -1 : inicioDoBloco(ws);
+        let limite = bloco >= 0 ? bloco : ws.length;
+        let depoisDoNome = [];
+        if (!pessoa && temPessoas) {
+            const achado = pessoaSemPreposicao(ws, pessoas, limite);
+            if (achado) {
+                pessoa = ws.slice(achado.k, achado.k + achado.tam).map((x) => x.w).join(' ');
+                depoisDoNome = ws.slice(achado.k + achado.tam, limite);
+                ws = [...ws.slice(0, achado.k), ...ws.slice(limite)];
+                limite = achado.k;
+                // "Lorran 2 latas bloco 3": a quantidade dita depois do nome volta para o material
+                if (depoisDoNome.length && comecaQuantidade(depoisDoNome, 0)) {
+                    ws = [...ws.slice(0, limite), ...depoisDoNome, ...ws.slice(limite)];
+                    limite += depoisDoNome.length;
+                    depoisDoNome = [];
+                }
+            }
+        }
+        if (!local) {
+            const doLocal = [...depoisDoNome, ...ws.slice(limite)];
+            if (doLocal.length) local = formatarLocalFalado(doLocal) || null;
+            ws = ws.slice(0, limite);
         }
     }
 

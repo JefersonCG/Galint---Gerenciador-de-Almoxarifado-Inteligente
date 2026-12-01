@@ -55,7 +55,7 @@ export default function ScannerScreen({ navigation, route }) {
         : (mode === 'return' ? 'Devolucao' : null);
     const falar = async () => {
         setOuvindo(true);
-        const frase = await ouvirVoz();
+        const frase = await ouvirVoz({ continuar: false }); // 2.7.4: sem a janela de continuação na câmera
         setOuvindo(false);
         if (frase) navigation.navigate(destinoDaFala, { user, falaRecebida: frase, falaId: Date.now() });
     };
