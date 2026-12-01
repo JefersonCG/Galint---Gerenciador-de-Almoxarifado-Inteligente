@@ -2,6 +2,16 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.6] - 2026-12-01 (código 39)
+
+### Adicionado
+- **Entrar no computador pelo QR, como o Pipocas.** Pedido do usuário: "quero que o GALINT faça login via web igual ao Pipocas, por QR Code".
+  - A tela de login do site mostra um QR e um número. No app, ☰ → "💻 Entrar no computador" lê o QR.
+  - A pessoa toca no mesmo número da tela, entre três, e confirma com a digital (ou a senha do celular). O navegador que mostrou o QR entra com o usuário do app.
+  - O QR vale 2 minutos e uma vez. Número errado cancela o QR, e outro celular não consegue usar um QR já lido.
+  - Escolha do usuário: pelo endereço publicado (galint-almoxarifado.com.br), o site só entra pelo QR. Na rede local, entra pelo QR ou com matrícula e senha.
+  - Tela nova `screens/EntrarComputadorScreen.js`. Rotas `/api/mobile/qr/ler` e `/qr/confirmar` do GALINT de 01/12/2026, que valem ao religar.
+
 ## [2.7.5] - 2026-12-01 (código 38, 77992ab)
 
 ### Adicionado

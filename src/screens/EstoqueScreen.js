@@ -607,6 +607,8 @@ export default function EstoqueScreen({ navigation, route }) {
                         {podeMovimentar ? menuEntry('📥', 'Devolução', () => go('Devolucao')) : null}
                         {menuEntry('🔎', 'Será que temos!?', () => go('SeraQueTemos'), 0, true)}
                         {menuEntry('🔔', 'Avisos', openNotifications, inbox.unread)}
+                        {/* 2.7.6: login do site pelo QR, como o Pipocas (EntrarComputadorScreen) */}
+                        {menuEntry('💻', 'Entrar no computador', () => go('EntrarComputador'))}
                         {ENTRADAS_FISCAIS_NO_APP && !soRetirada ? menuEntry('🧾', 'Entradas fiscais', () => go('DocumentosFiscais')) : null}
                         {canLaunchEntry && !soRetirada ? menuEntry('📊', 'Relatórios', () => go('Reports')) : null}
                         {soRetirada ? null : menuEntry('🗂️', 'Painel e configurações', () => go('Menu'))}

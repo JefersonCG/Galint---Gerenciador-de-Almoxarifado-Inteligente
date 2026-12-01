@@ -753,6 +753,24 @@ class ApiService {
         }
     }
 
+    // 2.7.6: entrar no GALINT do computador pelo QR da tela de login (como o Pipocas). ler: { computador, ip, opcoes,
+    // expira_em }; confirmar: o número tocado, depois da digital.
+    async qrLogin(acao, corpo) {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) return { success: false, offline: true, message: 'Sem conexão com o servidor.' };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false, message: 'Faça login novamente.' };
+            const response = await this.client.post(`/api/mobile/qr/${acao}`, corpo, { headers: { Authorization: `Bearer ${token}` } });
+            return response.data;
+        } catch (error) {
+            const status = error?.response?.status;
+            const dados = error?.response?.data || {};
+            if (status === 404 && !dados.message) return { success: false, status, message: 'Religue o GALINT para entrar pelo QR.' };
+            return { success: false, status, codigo: dados.codigo, message: dados.message || 'Sem resposta do servidor.' };
+        }
+    }
+
     async returnDailyCustodyTool(data) {
         try {
             await this.ensureLocalReady();
