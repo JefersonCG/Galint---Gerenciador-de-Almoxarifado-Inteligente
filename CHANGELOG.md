@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.7.4] - 2026-12-01 (código 37)
+## [2.7.4] - 2026-12-01 (código 37, a78d057)
 
 ### Mudado
 - **Mensagem do WhatsApp mais organizada.** Pedido do usuário: "quero que a formatação das informações das saídas seja mais organizada; as informações mais importantes, como Colaborador, Local e Material/Ferramenta, fiquem em negrito; ao ler no WhatsApp, não pode ser cansativo, e sim agradável de se ler".
