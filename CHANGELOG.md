@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.7.9] - 2026-12-01 (código 42)
+
+### Removido
+- **Tela Configurações do aparelho** (Painel → ⚙️ Configurações). Pedido do usuário, com o print dela: "se essa página não é mais necessária, pode remover".
+  - O "Buscar atualização" era a atualização OTA da Expo, que não é usada: o app se atualiza sozinho pelo APK publicado no GALINT.
+  - O "Sair do aplicativo" já existe no ☰ (Sair).
+  - Saíram `screens/ConfigScreen.js`, a rota `Config` e o item do Painel.
+
 ## [2.7.8] - 2026-12-01 (código 41, 019eab7)
 
 ### Mudado

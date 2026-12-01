@@ -63,7 +63,8 @@ export default function MenuScreen({ navigation }) {
             </View>
 
             {entry('👤', 'Perfil', 'Profile')}
-            {entry('⚙️', 'Configurações', 'Config')}
+            {/* 2.7.9: a tela Configurações (busca de atualização OTA e sair) saiu. Pedido do usuário em 01/12/2026: "se essa
+                página não é mais necessária, pode remover". O app se atualiza pelo APK publicado; sair fica no ☰. */}
 
             <Text style={styles.section}>Últimas movimentações</Text>
             {loading && !overview ? <ActivityIndicator color={heroPalette.primary} style={styles.loading} /> : null}

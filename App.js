@@ -42,7 +42,6 @@ function loadScreens() {
             CustodiaScreen: require('./src/screens/CustodiaScreen').default,
             DevolverScreen: require('./src/screens/DevolverScreen').default,
             DocumentosFiscaisScreen: require('./src/screens/DocumentosFiscaisScreen').default,
-            ConfigScreen: require('./src/screens/ConfigScreen').default,
             MenuScreen: require('./src/screens/MenuScreen').default,
             ProfileScreen: require('./src/screens/ProfileScreen').default,
             NotificationsScreen: require('./src/screens/NotificationsScreen').default,
@@ -288,7 +287,6 @@ function AppNavigator() {
                     <Stack.Screen name="EntrarComputador" component={S.EntrarComputadorScreen} options={{ title: 'Entrar no computador' }} />
                     <Stack.Screen name="Custodia" component={S.CustodiaScreen} options={{ title: 'Custódia' }} />
                     <Stack.Screen name="Devolver" component={S.DevolverScreen} options={{ title: 'Devolução' }} />
-                    <Stack.Screen name="Config" component={S.ConfigScreen} options={{ title: 'Configurações' }} />
                     <Stack.Screen name="Menu" component={S.MenuScreen} options={{ title: 'Painel' }} />
                     <Stack.Screen name="Profile" component={S.ProfileScreen} options={{ title: 'Perfil do Usuário' }} />
                     <Stack.Screen name="Notifications" component={S.NotificationsScreen} options={{ title: 'Avisos' }} />
