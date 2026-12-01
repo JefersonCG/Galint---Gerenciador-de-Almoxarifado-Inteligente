@@ -12,6 +12,10 @@
   Uso, na pasta do GALINT:
     .\scripts\instalar-tunel.ps1 -Dominio galint-almoxarifado.com.br -Conferir   (só confere, não muda nada)
     .\scripts\instalar-tunel.ps1 -Dominio galint-almoxarifado.com.br
+    .\scripts\instalar-tunel.ps1 -Dominio galint-almoxarifado.com.br -Tarefa   (sem Administrador: tarefa do Windows no logon)
+
+  -Tarefa (01/12/2026): em vez do serviço do Windows (NSSM, pede Administrador), registra a tarefa "GALINT - tunel" no logon
+  do usuário, como o túnel de staging da Central (CentralStagingTunnel), que reinicia sozinha se o cloudflared cair.
 
   Na primeira vez abre o navegador para autorizar o domínio na Cloudflare (escolha o domínio do GALINT).
   O cert.pem do CentralPublishGit e o cert-pipocas.pem ficam intactos: o do GALINT é guardado em cert-galint.pem.
@@ -23,6 +27,8 @@ param(
     [int]$Porta = 5010,
     [string]$Tunel = 'galint',
     [string]$Servico = 'CloudflaredGalint',
+    [string]$NomeTarefa = 'GALINT - tunel',
+    [switch]$Tarefa,
     [switch]$Conferir
 )
 $ErrorActionPreference = 'Stop'
@@ -46,7 +52,7 @@ function Executar {
 $Dominio = $Dominio.Trim().ToLowerInvariant()
 if ($Dominio -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') { Falhar "Domínio inválido: '$Dominio'. Informe só o nome, como galint-almoxarifado.com.br." }
 if (-not (Test-Path -LiteralPath $Cloudflared)) { Falhar "cloudflared não encontrado em $Cloudflared. Informe -Cloudflared com o caminho." }
-if (-not $Conferir -and -not (Test-Path -LiteralPath $Nssm)) { Falhar "NSSM não encontrado em $Nssm. Informe -Nssm com o caminho." }
+if (-not $Conferir -and -not $Tarefa -and -not (Test-Path -LiteralPath $Nssm)) { Falhar "NSSM não encontrado em $Nssm. Informe -Nssm com o caminho." }
 
 $envFile = Join-Path $projeto '.env'
 $atual = $null
@@ -71,13 +77,13 @@ else {
 }
 
 Write-Output "Domínio:        $Dominio e www.$Dominio -> GALINT publicado (http://127.0.0.1:$Porta)"
-Write-Output "Túnel:          $Tunel (serviço do Windows $Servico)"
+Write-Output "Túnel:          $Tunel ($(if ($Tarefa) { "tarefa do Windows '$NomeTarefa' no logon" } else { "serviço do Windows $Servico" }))"
 Write-Output "Configuração:   $config"
 Write-Output "Certificado:    $cert $(if (Test-Path -LiteralPath $cert) { '(já existe)' } else { '(será criado no login)' })"
 if ($Conferir) { Write-Output 'Conferência feita; nada foi alterado.'; exit 0 }
 
 $identidade = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-if (-not $identidade.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Falhar 'Rode num PowerShell aberto como Administrador.' }
+if (-not $Tarefa -and -not $identidade.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Falhar 'Rode num PowerShell aberto como Administrador (ou use -Tarefa).' }
 New-Item -ItemType Directory -Force -Path $cfDir, $logs | Out-Null
 
 # 2. Login na Cloudflare só para o domínio do GALINT, sem mexer no cert.pem do CentralPublishGit.
@@ -135,6 +141,28 @@ Executar $Cloudflared @('tunnel', '--config', $config, 'ingress', 'validate') | 
 # ignorando o túnel do comando. Por isso, a configuração do GALINT e o id do túnel, não o nome.
 foreach ($nome in @($Dominio, "www.$Dominio")) {
     Executar $Cloudflared @('tunnel', '--config', $config, '--origincert', $cert, 'route', 'dns', '--overwrite-dns', $existente.id, $nome) | Out-Null
+}
+
+# 6a. Sem Administrador (-Tarefa): tarefa do Windows no logon, escondida, que reinicia se o cloudflared cair.
+if ($Tarefa) {
+    $logTunel = Join-Path $logs 'tunel.log'
+    $comando = "& '$Cloudflared' tunnel --config '$config' --logfile '$logTunel' run $Tunel"
+    $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"$comando`""
+    $gatilho = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+        -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Settings $ajustes `
+        -Description "Publica o GALINT em https://$Dominio (porta $Porta). scripts\instalar-tunel.ps1 -Tarefa" -Force | Out-Null
+    Start-ScheduledTask -TaskName $NomeTarefa
+    Start-Sleep -Seconds 8
+    Write-Output "Tarefa '$NomeTarefa': $((Get-ScheduledTask -TaskName $NomeTarefa).State). Registro: $logTunel"
+    try {
+        $saude = Invoke-RestMethod -Uri "https://$Dominio/api/health" -TimeoutSec 20
+        Write-Output "https://$Dominio/api/health respondeu: $($saude | ConvertTo-Json -Compress)"
+    } catch {
+        Write-Output "AVISO: https://$Dominio ainda não respondeu. Aguarde o DNS e confira $logTunel e o processo publicado (porta $Porta)."
+    }
+    exit 0
 }
 
 # 6. Serviço do Windows: sobe sozinho no boot e reinicia se cair.
