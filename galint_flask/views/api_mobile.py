@@ -3557,6 +3557,11 @@ def mobile_saidas_de_hoje(current_user: Usuario):
     ferramentas (tabela saidas). `pendente` diz se ainda há o que devolver daquele item por aquela pessoa (material:
     get_material_return_pending; ferramenta: custódia em uso), para o app marcar o que já voltou. Quem tem "App só
     de retirada" devolve em nome próprio, então vê só as saídas dele. Só leitura.
+
+    App 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): `pendente_quantidade`
+    diz quanto ainda falta devolver daquele item por aquela pessoa, na unidade base (a mesma da devolução de material;
+    ferramenta: unidades em uso), para a devolução de vários itens já vir preenchida. A `quantidade` da saída é a que
+    foi digitada (3 pacotes = 3) e não serve para isso.
     """
     if not _pode_devolver_pelo_app(current_user):
         return jsonify({"success": False, "message": "Acesso negado"}), 403
@@ -3571,7 +3576,7 @@ def mobile_saidas_de_hoje(current_user: Usuario):
     if not _is_admin_or_manager(current_user):
         consulta = consulta.filter(Saida.matricula == current_user.matricula)
 
-    pendencias: dict[tuple[str, str], bool | None] = {}
+    pendencias: dict[tuple[str, str], float | None] = {}
     linhas: list[dict[str, Any]] = []
     for saida in consulta.limit(400).all():
         item = saida.item
@@ -3586,12 +3591,12 @@ def mobile_saidas_de_hoje(current_user: Usuario):
                         RetiradaFerramenta.codigo_item == chave[0],
                         RetiradaFerramenta.matricula == chave[1],
                         RetiradaFerramenta.status == "em_uso",
-                    ).count()
-                    pendencias[chave] = em_uso > 0
+                    ).all()
+                    pendencias[chave] = float(sum(int(r.quantidade or 1) for r in em_uso))
                 else:
-                    pendencias[chave] = inventory_service.get_material_return_pending(
+                    pendencias[chave] = max(0.0, float(inventory_service.get_material_return_pending(
                         codigo=chave[0], matricula=chave[1]
-                    ) > 1e-9
+                    ) or 0.0))
             except Exception:
                 logger.exception("Saídas de hoje: pendência de %s/%s", chave[0], chave[1])
                 pendencias[chave] = None
@@ -3611,7 +3616,8 @@ def mobile_saidas_de_hoje(current_user: Usuario):
             "local": str(saida.local_servico or "").strip(),
             "hora": saida.data_saida.strftime("%H:%M") if saida.data_saida else "",
             "ferramenta": ferramenta,
-            "pendente": pendencias[chave],
+            "pendente": None if pendencias[chave] is None else pendencias[chave] > 1e-9,
+            "pendente_quantidade": None if pendencias[chave] is None else round(pendencias[chave], 3),
             "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
         })
     return jsonify({"success": True, "data": linhas}), 200

@@ -85,6 +85,9 @@ def test_admin_sees_every_exit_of_today_newest_first(client):
     trena, papel, pu40 = linhas
     assert trena["ferramenta"] is True and trena["pendente"] is True
     assert pu40["ferramenta"] is False and pu40["quantidade"] == 2.0 and pu40["quantidade_texto"]
+    # App 2.8.2 (devolução de vários itens): quanto ainda falta devolver, para vir preenchido.
+    assert trena["pendente_quantidade"] == 1.0
+    assert pu40["pendente_quantidade"] == 2.0 and pu40["pendente"] is True
 
 
 def test_app_so_retirada_sees_only_own_exits(client):
