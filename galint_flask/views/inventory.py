@@ -5343,6 +5343,21 @@ def get_item_api(codigo: str):
     return jsonify({"success": True, "item": item})
 
 
+@blueprint.get("/api/<path:codigo>/ficha")
+@login_required
+def get_item_ficha_api(codigo: str):
+    """Ficha do item no modal da categoria (02/12/2026): NFs com chave e valores à esquerda; locais onde foi instalado e
+    quem retirou à direita. Valores em R$ só para o administrador."""
+    from ..services import item_ficha
+
+    if not (_is_admin(current_user) or _is_supervisor(current_user)):
+        return jsonify({"success": False, "message": "Acesso negado."}), 403
+    dados = item_ficha.ficha(codigo, incluir_valores=_is_admin(current_user))
+    if dados is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+    return jsonify({"success": True, **dados})
+
+
 @blueprint.get("/api/<codigo>/history")
 @login_required
 def get_item_history_api(codigo: str):

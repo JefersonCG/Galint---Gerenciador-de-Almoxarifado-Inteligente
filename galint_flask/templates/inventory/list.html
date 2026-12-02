@@ -807,6 +807,31 @@
         flex: 1 1 auto;
     }
 
+    /* 02/12/2026: ficha do item no mesmo modal (clique no item). */
+    #categoryModal .category-modal-list [data-item-card] { cursor: pointer; }
+    #categoryModal .item-ficha { color: #1f2937; }
+    #categoryModal .item-ficha :is(strong, h6, td, th, span) { color: inherit; }
+    #categoryModal .ficha-topo { display: flex; align-items: center; gap: .75rem; margin-bottom: .6rem; }
+    #categoryModal .ficha-foto { width: 64px; height: 64px; object-fit: contain; border: 1px solid #dfe4ea; border-radius: 6px; background: #fff; flex: none; }
+    #categoryModal .ficha-sem-foto { display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 1.4rem; }
+    #categoryModal .ficha-nome { font-weight: 700; font-size: 1.05rem; line-height: 1.2; }
+    #categoryModal .ficha-sub { color: #6b7280 !important; font-size: .82rem; }
+    #categoryModal .ficha-stats { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+    #categoryModal .ficha-stat { border: 1px solid #dfe4ea; border-radius: 6px; padding: .25rem .6rem; background: #f8fafc; min-width: 6.5rem; }
+    #categoryModal .ficha-stat span { display: block; font-size: .7rem; color: #6b7280 !important; text-transform: uppercase; }
+    #categoryModal .ficha-stat strong { font-size: .95rem; }
+    #categoryModal .ficha-metade { border: 1px solid #dfe4ea; border-radius: 8px; background: #fff; padding: .6rem .7rem; height: 100%; }
+    #categoryModal .ficha-titulo { font-size: .72rem; font-weight: 700; letter-spacing: .04em; color: #4b5563 !important; text-transform: uppercase; margin: .2rem 0 .4rem; }
+    #categoryModal .ficha-nf { border-top: 1px solid #eef1f4; padding: .35rem 0; font-size: .82rem; }
+    #categoryModal .ficha-nf:first-of-type { border-top: 0; }
+    #categoryModal .ficha-nf-linha { display: flex; flex-wrap: wrap; gap: .15rem .6rem; align-items: baseline; }
+    #categoryModal .ficha-chave { font-family: ui-monospace, Consolas, monospace; font-size: .74rem; color: #0e7490 !important; cursor: copy; word-break: break-all; }
+    #categoryModal .ficha-chave.is-copiada { color: #16a34a !important; }
+    #categoryModal .ficha-tabela { width: 100%; font-size: .8rem; margin-bottom: .5rem; }
+    #categoryModal .ficha-tabela th { font-size: .7rem; text-transform: uppercase; color: #6b7280 !important; font-weight: 600; border-bottom: 1px solid #dfe4ea; padding: .2rem .3rem; }
+    #categoryModal .ficha-tabela td { border-bottom: 1px solid #f1f3f6; padding: .25rem .3rem; vertical-align: top; }
+    #categoryModal .ficha-chip { display: inline-block; font-size: .68rem; border-radius: 4px; padding: 0 .35rem; background: #fef3c7; color: #92400e !important; }
+
     .pre-registered-card-head {
         display: flex;
         justify-content: space-between;
@@ -9286,13 +9311,204 @@
                 }
             });
         });
+
+        // 02/12/2026: clicar no item (fora dos botões) abre a ficha no mesmo modal.
+        root.querySelectorAll('[data-item-card]').forEach((card) => {
+            card.addEventListener('click', (event) => {
+                if (event.target.closest('a, button, form, input, select, textarea, label')) {
+                    return;
+                }
+                abrirFichaItem(card.getAttribute('data-item-codigo'));
+            });
+        });
     };
+
+    // Ficha do item no modal da categoria (02/12/2026). Pedido do usuário: "AO CLICAR NO ITEM ABRA NESSE MESMO MODAL AS
+    // INFORMAÇÕES DO ITEM, VALOR, NFS, CHAVE DE ACESSO, E NA OUTRA METADE DA TELA DO MODAL, EXIBIRÁ TODOS OS LUGARES ONDE
+    // FOI INSTALADO E POR QUEM FOI". Dados de /itens/api/<codigo>/ficha (services/item_ficha.py).
+    const fichaMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const fichaNumero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+    const moedaFicha = (valor) => (valor === null || valor === undefined || valor === '') ? '—' : fichaMoeda.format(Number(valor) || 0);
+    const qtdFicha = (valor, unidade) => fichaNumero.format(Number(valor) || 0) + (unidade ? ' ' + unidade : '');
+    const botoesDaCategoria = [reportPdfBtn, categoryPriceBatchBtn, deleteCategoryBtn].filter(Boolean);
+    const FICHA_MAX_MOVIMENTOS = 300;
+    let posicaoDaLista = 0;
+
+    const modoFicha = (ativo) => {
+        botoesDaCategoria.forEach((botao) => botao.classList.toggle('d-none', ativo));
+    };
+
+    const copiarChave = (elemento) => {
+        const texto = elemento.getAttribute('data-copiar') || '';
+        const marcar = () => {
+            elemento.classList.add('is-copiada');
+            setTimeout(() => elemento.classList.remove('is-copiada'), 1200);
+        };
+        if (window.isSecureContext && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(texto).then(marcar).catch(() => null);
+            return;
+        }
+        const campo = document.createElement('textarea');
+        campo.value = texto;
+        campo.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+        document.body.appendChild(campo);
+        campo.select();
+        try { document.execCommand('copy'); marcar(); } catch (erro) { /* sem cópia */ }
+        campo.remove();
+    };
+
+    const voltarParaCategoria = () => {
+        if (!currentCategory) {
+            return;
+        }
+        modoFicha(false);
+        modalTitle.textContent = currentCategory;
+        modalBody.innerHTML = renderCategoryModalContent(currentCategory);
+        bindCategoryModalActions(modalBody);
+        formatLastEdit(modalBody);
+        modalBody.scrollTop = posicaoDaLista;
+    };
+
+    const renderFichaItem = (base, dados) => {
+        const it = dados.item || {};
+        const nfsResumo = dados.resumo_nfs || {};
+        const locaisResumo = dados.resumo_locais || {};
+        const foto = buildStableStaticPhotoUrl(base?.foto_path, base?.ultima_edicao_em || it.codigo);
+        const fotoHtml = foto
+            ? `<img src="${escapeHtml(foto)}" alt="" class="ficha-foto">`
+            : '<div class="ficha-foto ficha-sem-foto"><i class="bi bi-image"></i></div>';
+        const stat = (rotulo, valor, titulo) => `<div class="ficha-stat"${titulo ? ` title="${escapeHtml(titulo)}"` : ''}><span>${escapeHtml(rotulo)}</span><strong>${escapeHtml(valor)}</strong></div>`;
+
+        let estatisticas = stat('Saldo', it.saldo_txt || qtdFicha(it.saldo, it.unidade));
+        if (dados.valores) {
+            estatisticas += stat(it.preco_estimado ? 'Preço un. *' : 'Preço un.', moedaFicha(it.preco), it.preco_estimado ? 'Preço de reposição (sem NF)' : '');
+            estatisticas += stat('Em estoque', moedaFicha(it.valor_estoque));
+            estatisticas += stat('Comprado', moedaFicha(nfsResumo.total_comprado));
+        }
+        estatisticas += stat('NFs', String(nfsResumo.nfs ?? 0));
+
+        const nfsHtml = (dados.nfs || []).map((nf) => {
+            const valores = dados.valores
+                ? `<span class="ms-auto text-nowrap">${escapeHtml(qtdFicha(nf.quantidade, nf.unidade))} × ${escapeHtml(moedaFicha(nf.valor_unitario))} = <strong>${escapeHtml(moedaFicha(nf.valor_total))}</strong></span>`
+                : `<span class="ms-auto text-nowrap">${escapeHtml(qtdFicha(nf.quantidade, nf.unidade))}</span>`;
+            return `
+                <div class="ficha-nf">
+                    <div class="ficha-nf-linha">
+                        <strong>${escapeHtml(nf.tipo)} ${escapeHtml(nf.numero)}</strong>
+                        <span>${escapeHtml(nf.emissao || '—')}</span>
+                        <span>${escapeHtml(nf.fornecedor || '—')}</span>
+                        ${nf.comprovado ? '' : '<span class="ficha-chip">sem comprovação</span>'}
+                        ${valores}
+                    </div>
+                    ${nf.chave ? `<div class="ficha-chave" data-copiar="${escapeHtml(nf.chave)}" role="button" tabindex="0" title="Copiar">${escapeHtml(nf.chave)}</div>` : ''}
+                </div>`;
+        }).join('') || '<div class="text-muted small">Nenhuma NF lançada.</div>';
+
+        const locaisHtml = (dados.locais || []).length ? `
+            <table class="ficha-tabela">
+                <thead><tr><th>Local</th><th class="text-end">Qtd</th><th>Por</th><th>Última</th></tr></thead>
+                <tbody>${dados.locais.map((l) => `
+                    <tr>
+                        <td><strong>${escapeHtml(l.local)}</strong></td>
+                        <td class="text-end text-nowrap">${escapeHtml(l.quantidade_txt || qtdFicha(l.quantidade))}</td>
+                        <td>${escapeHtml((l.colaboradores || []).join(', '))}</td>
+                        <td class="text-nowrap">${escapeHtml((l.ultima || '').slice(0, 10))}</td>
+                    </tr>`).join('')}</tbody>
+            </table>` : '<div class="text-muted small">Nenhuma saída registrada.</div>';
+
+        const movimentos = dados.instalacoes || [];
+        const movimentosHtml = movimentos.length ? `
+            <div class="ficha-titulo">Movimentos</div>
+            <table class="ficha-tabela">
+                <thead><tr><th>Data</th><th>Local</th><th>Colaborador</th><th class="text-end">Qtd</th></tr></thead>
+                <tbody>${movimentos.slice(0, FICHA_MAX_MOVIMENTOS).map((m) => `
+                    <tr>
+                        <td class="text-nowrap">${escapeHtml(m.data || '—')}</td>
+                        <td>${escapeHtml(m.local)}</td>
+                        <td>${escapeHtml(m.colaborador)}</td>
+                        <td class="text-end text-nowrap">${escapeHtml(m.quantidade_txt || qtdFicha(m.quantidade))}</td>
+                    </tr>`).join('')}</tbody>
+            </table>
+            ${movimentos.length > FICHA_MAX_MOVIMENTOS ? `<div class="text-muted small">${FICHA_MAX_MOVIMENTOS} de ${movimentos.length}</div>` : ''}` : '';
+
+        let resumoLocais = stat('Saiu', locaisResumo.saiu_txt || qtdFicha(locaisResumo.saiu));
+        if (Number(locaisResumo.devolvido) > 0) {
+            resumoLocais += stat('Devolvido', locaisResumo.devolvido_txt || qtdFicha(locaisResumo.devolvido));
+        }
+        resumoLocais += stat('Locais', String(locaisResumo.locais ?? 0));
+        resumoLocais += stat('Colaboradores', String(locaisResumo.colaboradores ?? 0));
+
+        return `
+            <div class="item-ficha">
+                <div class="ficha-topo">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-ficha-voltar title="Voltar"><i class="bi bi-arrow-left"></i></button>
+                    ${fotoHtml}
+                    <div>
+                        <div class="ficha-nome">${escapeHtml(it.descricao || it.codigo || '')}</div>
+                        <div class="ficha-sub">${escapeHtml([it.codigo, it.marca, it.categoria].filter(Boolean).join(' · '))}</div>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-lg-6">
+                        <div class="ficha-metade">
+                            <div class="ficha-stats">${estatisticas}</div>
+                            <div class="ficha-titulo">Notas fiscais</div>
+                            ${nfsHtml}
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="ficha-metade">
+                            <div class="ficha-stats">${resumoLocais}</div>
+                            <div class="ficha-titulo">Onde foi instalado</div>
+                            ${locaisHtml}
+                            ${movimentosHtml}
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+    };
+
+    async function abrirFichaItem(codigo) {
+        codigo = String(codigo || '').trim();
+        if (!codigo || !modalBody) {
+            return;
+        }
+        posicaoDaLista = modalBody.scrollTop;
+        modoFicha(true);
+        modalBody.innerHTML = '<div class="item-ficha text-center py-5"><div class="spinner-border spinner-border-sm text-secondary" role="status"></div></div>';
+        modalBody.scrollTop = 0;
+        let dados = null;
+        try {
+            const resposta = await fetch(`/itens/api/${encodeURIComponent(codigo)}/ficha`, {
+                credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+            });
+            dados = await resposta.json();
+            if (!resposta.ok || !dados?.success) {
+                throw new Error(dados?.message || 'Falha ao abrir a ficha.');
+            }
+        } catch (erro) {
+            modalBody.innerHTML = `<div class="item-ficha py-3"><button type="button" class="btn btn-outline-secondary btn-sm me-2" data-ficha-voltar><i class="bi bi-arrow-left"></i></button>${escapeHtml(erro?.message || 'Falha ao abrir a ficha.')}</div>`;
+            modalBody.querySelector('[data-ficha-voltar]')?.addEventListener('click', voltarParaCategoria);
+            return;
+        }
+        modalBody.innerHTML = renderFichaItem(itemsByCode.get(codigo), dados);
+        modalBody.querySelector('[data-ficha-voltar]')?.addEventListener('click', voltarParaCategoria);
+        modalBody.querySelectorAll('[data-copiar]').forEach((chave) => {
+            chave.addEventListener('click', () => copiarChave(chave));
+            chave.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') copiarChave(chave);
+            });
+        });
+    }
+
+    modalElement.addEventListener('hidden.bs.modal', () => modoFicha(false));
 
     function openCategoryModal(card) {
         const category = card.getAttribute('data-category');
         if (!category || !modalTitle || !modalBody) {
             return;
         }
+        modoFicha(false);
         currentCategory = category;
         modalTitle.textContent = category;
         modalBody.innerHTML = renderCategoryModalContent(category);
