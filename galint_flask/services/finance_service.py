@@ -3727,6 +3727,14 @@ class FinanceService:
             "top_fornecedor_total": 0.0,
         })
 
+        # Retirada típica de cada item (mediana das saídas do exercício), para a Conferência de valores.
+        quantidades_por_item: dict[str, list[float]] = defaultdict(list)
+        for saida in saidas:
+            try:
+                quantidades_por_item[str(saida.codigo_item or "").strip()].append(abs(float(saida.quantidade or 0.0)))
+            except (TypeError, ValueError):
+                continue
+
         total_consumido = 0.0
         for item in items:
             code = str(item.get("codigo") or "")
@@ -3735,8 +3743,23 @@ class FinanceService:
             consumed_qty = float(consumed_by_item.get(code, 0.0) or 0.0)
             avg_unit = FinanceService._resolve_consumption_unit_price(item, purchase)
             consumed_value = round(consumed_qty * float(avg_unit or 0.0), 2)
+            # 02/12/2026: ferramenta não é consumo (README: "ativo em custódia com retorno ao estoque"). A saída da
+            # ferramenta voltava como devolução e não era descontada: 2026 somava R$ 412 mil de "consumo" em
+            # Ferramentas (ex.: parafusadeira Wesco, 120 retiradas = R$ 72.132). O Consumo (consumo_analitico) já
+            # tirava as ferramentas; agora o total, as categorias e o item também.
+            item["retiradas_ferramenta_exercicio"] = 0.0
+            if FinanceService._is_tool_consumption_category(category):
+                item["retiradas_ferramenta_exercicio"] = consumed_qty
+                consumed_qty = 0.0
+                consumed_value = 0.0
             total_consumido += consumed_value
 
+            quantidades = sorted(quantidades_por_item.get(code) or [])
+            item["retirada_tipica"] = quantidades[len(quantidades) // 2] if quantidades else 0.0
+            item["saidas_exercicio"] = len(quantidades)
+            item["compra_quantidade_exercicio"] = round(float(purchase.get("quantidade") or 0.0), 3)
+            item["preco_nf_medio"] = float(purchase.get("avg_unit")) if purchase.get("avg_unit") else None
+            item["preco_consumo_unitario"] = float(avg_unit or 0.0) or None
             item["investido_exercicio"] = round(float(purchase.get("investido") or 0.0), 2)
             item["consumo_quantidade_exercicio"] = consumed_qty
             item["consumo_valor_exercicio"] = consumed_value
@@ -3811,6 +3834,9 @@ class FinanceService:
             "fracionado_linhas_ignoradas": int(fracionado_linhas_ignoradas),
             "consumo_analitico": consumo_analitico,
         }
+        from .conferencia_valores import itens_com_discrepancia
+
+        report["conferencia"] = itens_com_discrepancia(items)
         if use_cache:
             return FinanceService._set_cached(cache_key, dict(report), ttl_seconds=10.0)
         return report

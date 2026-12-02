@@ -2813,6 +2813,7 @@ def valor_estoque():
     return render_template(
         "inventory/stock_value.html",
         itens=report["items"],
+        conferencia=report.get("conferencia"),
         category_cards=report["category_cards"],
         finance_category_kpis=report.get("category_kpis") or [],
         category_visual_catalog=report.get("category_visual_catalog") or [],
