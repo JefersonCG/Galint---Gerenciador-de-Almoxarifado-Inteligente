@@ -7,10 +7,11 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.uimanager.ViewManager
 
 /** Registra os módulos do próprio app: GalintShare (foto + texto no WhatsApp), GalintUpdate
- * (atualização sozinha do APK) e GalintVoz (busca de material por voz, 2.6.0). Ver MainApplication.kt. */
+ * (atualização sozinha do APK), GalintVoz (busca de material por voz, 2.6.0) e GalintDocumento (PDF/foto da NF:
+ * escolher, digitalizar e receber compartilhado, 2.9.0). Ver MainApplication.kt. */
 class GalintSharePackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(GalintShareModule(reactContext), GalintUpdateModule(reactContext), GalintVozModule(reactContext))
+        listOf(GalintShareModule(reactContext), GalintUpdateModule(reactContext), GalintVozModule(reactContext), GalintDocumentoModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> = emptyList()
 }

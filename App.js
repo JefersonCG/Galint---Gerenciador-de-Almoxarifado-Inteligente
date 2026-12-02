@@ -43,6 +43,8 @@ function loadScreens() {
             CustodiaScreen: require('./src/screens/CustodiaScreen').default,
             DevolverScreen: require('./src/screens/DevolverScreen').default,
             DevolverVariosScreen: require('./src/screens/DevolverVariosScreen').default,
+            LerNFScreen: require('./src/screens/LerNFScreen').default,
+            PreCadastradosScreen: require('./src/screens/PreCadastradosScreen').default,
             DocumentosFiscaisScreen: require('./src/screens/DocumentosFiscaisScreen').default,
             MenuScreen: require('./src/screens/MenuScreen').default,
             ProfileScreen: require('./src/screens/ProfileScreen').default,
@@ -294,6 +296,9 @@ function AppNavigator() {
                     <Stack.Screen name="Devolver" component={S.DevolverScreen} options={{ title: 'Devolução' }} />
                     {/* 2.8.2: várias saídas de "Saíram hoje" devolvidas de uma vez. */}
                     <Stack.Screen name="DevolverVarios" component={S.DevolverVariosScreen} options={{ title: 'Devolução' }} />
+                    {/* 2.9.0: NF pela chave, PDF (escolhido, digitalizado ou compartilhado) e fotos dos pré-cadastrados. */}
+                    <Stack.Screen name="LerNF" component={S.LerNFScreen} options={{ title: 'Ler NF' }} />
+                    <Stack.Screen name="PreCadastrados" component={S.PreCadastradosScreen} options={{ title: 'Pré-cadastrados' }} />
                     <Stack.Screen name="Menu" component={S.MenuScreen} options={{ title: 'Painel' }} />
                     <Stack.Screen name="Profile" component={S.ProfileScreen} options={{ title: 'Perfil do Usuário' }} />
                     <Stack.Screen name="Notifications" component={S.NotificationsScreen} options={{ title: 'Avisos' }} />

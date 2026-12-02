@@ -2,6 +2,25 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.0] - 2026-12-02 (código 46)
+
+### Novo
+- **Ler NF pelo app.** Pedido do usuário: "que a conferência do apk possa ler, identificar e cadastrar NF via chave de
+  acesso ... pegar o pdf no android e enviar para LER NF e o LER NF já rode e confira e retorne os itens contidos na NF
+  e pelo APK mesmo após o cadastro dos itens ... em pré-cadastrados colocar a foto ... usarmos o mesmo mecanismo dos app
+  que transformam imagens em pdf e digitaliza-os". Para administrador e quem tem "Pode alterar o estoque".
+  - **Chave na conferência:** o círculo lê o código de barras do DANFE ou o QR da NFC-e; a chave é conferida pelo dígito
+    verificador (utils/chaveNF.js, a mesma conta do servidor) e abre o **Ler NF** com fornecedor (pelo CNPJ), número,
+    série e mês, avisando se a NF **já consta** ou se o Ler NF já tem a leitura dela (abre direto).
+  - **PDF ou foto da NF:** 📷 **Digitalizar a NF** (scanner de documentos do Google / ML Kit, o mesmo do "Digitalizar"
+    do Drive: bordas, corte, várias páginas, PDF) ou 📄 **Escolher PDF ou foto**; também **Compartilhar → GALINT** do
+    WhatsApp, e-mail ou Arquivos (e "Abrir com" para PDF). Módulo nativo GalintDocumento.
+  - O arquivo vai para o Ler NF do servidor, que lê e devolve os itens: na tela, cada item com ✓, quantidade × valor e o
+    destino (item do GALINT sugerido ou ＋ Novo no pré-cadastro); **Cadastrar** faz o mesmo lançamento do site.
+  - **Pré-cadastrados** (menu ☰ e "Fotos dos novos" depois do cadastro): toque no item → Câmera ou Galeria; a foto vai
+    direto para o item, sem link.
+  - Menu ☰: **🧾 Ler NF** e **🖼️ Pré-cadastrados**.
+
 ## [2.8.2] - 2026-12-02 (código 45)
 
 ### Novo

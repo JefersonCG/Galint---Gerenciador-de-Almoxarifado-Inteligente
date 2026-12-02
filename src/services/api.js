@@ -1089,6 +1089,63 @@ class ApiService {
         }
     }
 
+    // ---------- Ler NF pelo app (2.9.0, 02/12/2026) ----------
+    // Chave lida na conferência, PDF/foto da NF para o Ler NF, conferência e lançamento, pré-cadastrados com foto.
+    // Rotas em /api/mobile/nf/* (galint_flask/services/nf_mobile.py). 404 sem mensagem = GALINT ainda sem as rotas.
+    async nfPedido(metodo, caminho, corpo = undefined, extra = {}) {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) return { success: false, offline: true, message: 'Sem conexão com o servidor.' };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false, message: 'Faça login novamente.' };
+            const headers = { Authorization: `Bearer ${token}`, ...(extra.headers || {}) };
+            const config = { headers, timeout: extra.timeout || 30000 };
+            const response = metodo === 'get'
+                ? await this.client.get(caminho, config)
+                : await this.client.post(caminho, corpo ?? {}, config);
+            return response.data || { success: false };
+        } catch (error) {
+            const status = error?.response?.status;
+            const dados = error?.response?.data || {};
+            if (status === 404 && !dados.message) return { success: false, status, message: 'Religue o GALINT para usar o Ler NF pelo app.' };
+            return { success: false, status, message: dados.message || 'Sem resposta do servidor.' };
+        }
+    }
+
+    nfChave(chave) {
+        return this.nfPedido('post', '/api/mobile/nf/chave', { chave });
+    }
+
+    // arquivo: { uri: 'file://...', nome, tipo } (GalintDocumento: escolhido, digitalizado ou compartilhado)
+    nfEnviar(arquivo) {
+        const form = new FormData();
+        form.append('arquivo', { uri: arquivo.uri, name: arquivo.nome || 'nf.pdf', type: arquivo.tipo || 'application/pdf' });
+        return this.nfPedido('post', '/api/mobile/nf/ler', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+    }
+
+    nfLeitura(id) {
+        return this.nfPedido('get', `/api/mobile/nf/leituras/${id}`);
+    }
+
+    nfLancar(id, dados) {
+        return this.nfPedido('post', `/api/mobile/nf/leituras/${id}/lancar`, dados, { timeout: 120000 });
+    }
+
+    nfDescartar(id) {
+        return this.nfPedido('post', `/api/mobile/nf/leituras/${id}/descartar`, {});
+    }
+
+    preCadastrados(codigos = null) {
+        const filtro = Array.isArray(codigos) && codigos.length ? `?codigos=${encodeURIComponent(codigos.join(','))}` : '';
+        return this.nfPedido('get', `/api/mobile/pre-cadastrados${filtro}`);
+    }
+
+    fotoDoItem(codigo, fotoUri) {
+        const form = new FormData();
+        form.append('foto', { uri: fotoUri, name: 'foto.jpg', type: 'image/jpeg' });
+        return this.nfPedido('post', `/api/mobile/itens/${encodeURIComponent(codigo)}/foto`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 });
+    }
+
     // "Será que temos!?" (2.5.0): foto → itens parecidos do estoque. Enquanto o serviço de visão liga no
     // servidor, a resposta vem com pronto: false e a tela pergunta de novo pela consulta.
     async seraQueTemos(fotoUri) {

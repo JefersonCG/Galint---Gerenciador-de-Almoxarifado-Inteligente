@@ -92,8 +92,8 @@ android {
         applicationId 'com.galint.mobile'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 45
-        versionName "2.8.2"
+        versionCode 46
+        versionName "2.9.0"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -155,6 +155,8 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // 2.9.0: scanner de documentos do Google (ML Kit) para digitalizar a NF em PDF (GalintDocumentoModule).
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
     def isGifEnabled = (findProperty('expo.gif.enabled') ?: "") == "true";
     def isWebpEnabled = (findProperty('expo.webp.enabled') ?: "") == "true";

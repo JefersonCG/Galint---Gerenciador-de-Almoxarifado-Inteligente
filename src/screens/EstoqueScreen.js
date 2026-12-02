@@ -76,6 +76,8 @@ import StockCountPanel from '../components/StockCountPanel';
 import ItemPhotoLinkModal from '../components/ItemPhotoLinkModal';
 import { ENTRADAS_FISCAIS_NO_APP } from '../config/features';
 import { isRegistrableCode } from '../utils/itemCode';
+import { extrairChave, podeLerNF } from '../utils/chaveNF';
+import { documentoCompartilhado } from '../services/documento';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -157,6 +159,8 @@ export default function EstoqueScreen({ navigation, route }) {
     const canLaunchEntry = user?.is_admin === true || user?.is_admin === 1 || String(user?.is_admin || '') === '1';
     // Alteração = a conferência do item (o painel de contagem); o app só de retirada não tem.
     const podeAlterar = !soRetirada;
+    // 2.9.0: Ler NF pelo app (chave na conferência, PDF, pré-cadastrados): administrador ou "Pode alterar o estoque".
+    const podeNF = podeLerNF(user);
     const firstName = String(user?.nome || user?.username || '').trim().split(/\s+/)[0] || '';
     const cameraActive = Boolean(permission?.granted) && isFocused && appActive && !menuOpen && !panel && !search && !soRetirada;
 
@@ -274,6 +278,15 @@ export default function EstoqueScreen({ navigation, route }) {
         setSearch('');
         setResults([]);
 
+        // 2.9.0: chave de acesso (código de barras do DANFE ou QR da NFC-e) abre o Ler NF com a NF identificada.
+        const chaveNF = extrairChave(code);
+        if (chaveNF) {
+            setPanel(null);
+            if (podeNF) navigation.navigate('LerNF', { user, chave: chaveNF });
+            else setNotice({ tone: 'error', text: 'Chave de NF: só administrador ou quem pode alterar o estoque.' });
+            return;
+        }
+
         const local = await getItemByCodigo(code).catch(() => null);
         const localItem = local ? { ...local, codigo: local.codigo_barras || local.id || code } : null;
         if (requestId !== lookupId.current) return;
@@ -309,7 +322,7 @@ export default function EstoqueScreen({ navigation, route }) {
         }
         setPanel(null);
         setNotice({ tone: 'error', text: result.message || 'Não foi possível buscar o item.' });
-    }, [canLaunchEntry]);
+    }, [canLaunchEntry, navigation, podeNF, user]);
 
     // Voltou de outra tela com um item aberto: o saldo dele se atualiza sozinho.
     // 2.7.3: voltou de um registro de entrada concluído (item novo ou que já existia): a tela abre limpa, sem o
@@ -407,6 +420,28 @@ export default function EstoqueScreen({ navigation, route }) {
         setMenuOpen(false);
         navigation.navigate(screen, { user, ...params });
     }, [navigation, user]);
+
+    // 2.9.0: PDF ou foto da NF que chegou por "Compartilhar → GALINT" (ou "Abrir com"): abre o Ler NF com ele.
+    useEffect(() => {
+        let vivo = true;
+        const conferirCompartilhado = async () => {
+            const arquivo = await documentoCompartilhado();
+            if (!vivo || !arquivo) return;
+            if (!podeNF) {
+                Alert.alert('Ler NF', 'Só administrador ou quem pode alterar o estoque.');
+                return;
+            }
+            navigation.navigate('LerNF', { user, arquivo });
+        };
+        conferirCompartilhado();
+        const sub = AppState.addEventListener('change', (estado) => {
+            if (estado === 'active') conferirCompartilhado();
+        });
+        return () => {
+            vivo = false;
+            sub.remove();
+        };
+    }, [navigation, podeNF, user]);
 
     // ---------- comandos de voz (2.6.1) ----------
     // Pedido do usuário em 27/11/2026: "eu falo 'Retirada lâmpada bolbo 9w kian 6 unidades' e ele abre a retirada com
@@ -606,6 +641,8 @@ export default function EstoqueScreen({ navigation, route }) {
                         {podeMovimentar ? menuEntry('📤', 'Retirada', () => go('FilaSaida'), naFila) : null}
                         {podeMovimentar ? menuEntry('📥', 'Devolução', () => go('Devolucao')) : null}
                         {menuEntry('🔎', 'Será que temos!?', () => go('SeraQueTemos'), 0, true)}
+                        {podeNF ? menuEntry('🧾', 'Ler NF', () => go('LerNF')) : null}
+                        {podeNF ? menuEntry('🖼️', 'Pré-cadastrados', () => go('PreCadastrados')) : null}
                         {menuEntry('🔔', 'Avisos', openNotifications, inbox.unread)}
                         {/* 2.7.6: login do site pelo QR, como o Pipocas (EntrarComputadorScreen) */}
                         {menuEntry('💻', 'Entrar no computador', () => go('EntrarComputador'))}
