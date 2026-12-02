@@ -266,14 +266,16 @@ def create_app(config_name: str | None = None) -> Flask:
     except Exception:
         pass
 
-    # Saudação no startup via Telegram (não bloquear init)
+    # Saudação no startup via Telegram (não bloquear init).
+    # 02/12/2026: desligada por padrão. Pedido do usuário: "sempre que o sistema for reiniciado por algum motivo ele não
+    # enviará notificação alguma"; o bom dia agora sai às 07:50 nos Avisos (services/avisos_diarios.py).
     try:
         if (
             (not _background_services_disabled())
             and not telegram_em_espera()
             and _should_run_startup_side_effects()
             and os.environ.get(
-            "GALINT_TELEGRAM_STARTUP_GREETING", "true"
+            "GALINT_TELEGRAM_STARTUP_GREETING", "false"
             ).strip().lower()
             in ("1", "true", "yes")
         ):
@@ -670,9 +672,17 @@ def _initialize_scheduler(app: Flask) -> None:
         except Exception:
             pass
         
-        # Agendar mensagem de fim de expediente às 17h
+        # Bom dia (07:50) e fim de expediente (17:00) nos Avisos, todos os dias (02/12/2026, services/avisos_diarios.py).
+        # O fim de expediente pelo Telegram só quando o Telegram estiver ativo, para não sair em dobro.
         try:
-            scheduler.schedule_end_of_workday_message(app)
+            scheduler.schedule_avisos_diarios(app)
+        except Exception:
+            app.logger.exception("Falha ao agendar os avisos diários")
+        try:
+            from .services.telegram_standby import telegram_em_espera
+
+            if not telegram_em_espera():
+                scheduler.schedule_end_of_workday_message(app)
         except Exception:
             pass
         

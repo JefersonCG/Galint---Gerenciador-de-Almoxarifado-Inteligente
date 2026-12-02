@@ -39,19 +39,22 @@ class SchedulerService:
                 logger.info("Alertas Telegram desabilitados")
                 return
 
-            # ALERTA DE DEVOLUÇÃO: a cada 4h (custódia diária)
+            # ALERTA DE DEVOLUÇÃO (custódia diária) às 8h, 12h e 16h.
+            # 02/12/2026: era a cada 4h contadas da partida e rodava 30 s depois de religar. Com o Telegram em espera,
+            # cada religada virava 6 avisos novos (01/12: 13:53, 14:23, 15:25 e 16:11). Pedido do usuário: "sempre que o
+            # sistema for reiniciado por algum motivo ele não enviará notificação alguma". Hora fixa, uma em cada janela
+            # de 4h da chave de idempotência (return_alert_4h:<janela>), e nada na partida.
             try:
                 self.scheduler.add_job(
                     func=lambda: self._run_alert_job(app),
-                    trigger=IntervalTrigger(hours=4),
+                    trigger=CronTrigger(hour="8,12,16", minute=0),
                     id="telegram_alert_4h",
-                    name="Alerta Telegram Devolução (4h)",
+                    name="Alerta de devolução (8h, 12h e 16h)",
                     replace_existing=True,
-                    # Sem next_run_time, o APScheduler pode esperar até 4h após reinício.
-                    # Rodar rapidamente após iniciar para não "perder" o ciclo.
-                    next_run_time=datetime.now() + timedelta(seconds=30),
+                    coalesce=True,
+                    max_instances=1,
                 )
-                logger.info("Alerta de devolução (custódia diária) agendado a cada 4h")
+                logger.info("Alerta de devolução (custódia diária) agendado para 8h, 12h e 16h")
             except Exception as e:
                 logger.error(f"Erro ao agendar alerta 4h: {e}")
 
@@ -379,8 +382,41 @@ class SchedulerService:
             except Exception as e:
                 logger.error(f"Erro ao executar low-stock job: {e}", exc_info=True)
 
+    def schedule_avisos_diarios(self, app):
+        """Bom dia (07:50) e fim de expediente (17:00) nos Avisos, ver services/avisos_diarios.py.
+
+        Confere a cada minuto: só envia dentro do horário e se o daquele dia ainda não saiu, então religar não envia nada
+        de novo.
+        """
+        self.scheduler.add_job(
+            func=lambda: self._run_avisos_diarios(app),
+            trigger=CronTrigger(minute="*"),
+            id="avisos_diarios",
+            name="Bom dia e fim de expediente nos Avisos",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+        logger.info("Avisos diários agendados (bom dia 07:50, fim de expediente 17:00)")
+
+    def _run_avisos_diarios(self, app) -> None:
+        from ..extensions import db
+        from .avisos_diarios import enviar_avisos_do_horario
+
+        with app.app_context():
+            try:
+                enviar_avisos_do_horario()
+            except Exception as e:
+                db.session.rollback()
+                logger.error(f"Erro nos avisos diários: {e}", exc_info=True)
+            finally:
+                db.session.remove()
+
     def schedule_end_of_workday_message(self, app):
-        """Agenda mensagem motivacional de fim de expediente às 17h todos os dias."""
+        """Agenda mensagem motivacional de fim de expediente às 17h todos os dias (pelo Telegram, quando ativo).
+
+        Com o Telegram em espera, o fim de expediente vai pelos Avisos (schedule_avisos_diarios).
+        """
         try:
             self.scheduler.add_job(
                 func=lambda: self._run_end_of_workday_job(app),
