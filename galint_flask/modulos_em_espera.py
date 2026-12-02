@@ -11,6 +11,12 @@ O código desses módulos fica inteiro, mas parado:
 - o login não aceita mais os módulos em espera (vai para o Almoxarifado).
 
 Para religar um módulo: GALINT_MODULOS_ATIVOS=mensageria,administracao,morador (só os desejados) no .env e religar.
+
+Configurações que saíram (01/12/2026, pedido do usuário: "em configurações você vai remover rede e Telegram,
+porque obviamente não precisam mais"), do mesmo jeito (rota 404, link some):
+- Rede: o app pega o endereço da rede e o publicado em /api/mobile/servidor; a tela não volta.
+- Telegram (configuração, histórico e preferências): enquanto o Telegram estiver em espera
+  (services/telegram_standby.py). Com GALINT_TELEGRAM_ATIVO=true as telas voltam junto com ele.
 """
 from __future__ import annotations
 
@@ -30,6 +36,16 @@ _MODULOS = {
 # à Administração: fica em espera enquanto as duas estiverem.
 _COMPARTILHADOS = {"condominium": {"mensageria", "administracao"}}
 
+# Telas de configuração aposentadas (sempre fora) e as do Telegram (fora enquanto ele estiver em espera).
+_TELAS_APOSENTADAS = {"pages.config_rede", "pages.update_rede"}
+_BLUEPRINT_TELEGRAM = "telegram_config"
+
+
+def _telegram_em_espera() -> bool:
+    from .services.telegram_standby import telegram_em_espera
+
+    return telegram_em_espera()
+
 
 def modulos_ativos() -> set[str]:
     valor = os.environ.get("GALINT_MODULOS_ATIVOS", "")
@@ -44,6 +60,10 @@ def endpoint_em_espera(endpoint: str | None) -> bool:
     if not endpoint:
         return False
     blueprint = endpoint.split(".", 1)[0] if "." in endpoint else ""
+    if endpoint in _TELAS_APOSENTADAS:
+        return True
+    if blueprint == _BLUEPRINT_TELEGRAM and _telegram_em_espera():
+        return True
     for nome, rotas in _MODULOS.items():
         if em_espera(nome) and (blueprint in rotas["blueprints"] or endpoint in rotas["endpoints"]):
             return True

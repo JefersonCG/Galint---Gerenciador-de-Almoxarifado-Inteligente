@@ -92,9 +92,8 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "bi-tools",
             "enterpriseFerramentasMenu",
             [
-                _item("Central de Kits", _optional_url("central_kits.index"), "bi-briefcase-fill", "FER-001", "Kits", "cyan"),
-                _item("Em Custódia", _optional_url("tool_custody.index"), "bi-person-workspace", "FER-002", "Custódia", "green"),
-                _item("Em reparo", _optional_url("reparo.listar_reparos"), "bi-wrench-adjustable", "FER-003", "Reparo", "amber"),
+                # Kits, custódia e reparo numa página só, com abas (01/12/2026).
+                _item("Ferramentas", _optional_url("ferramentas.index"), "bi-tools", "FER-001", "Kits · Custódia · Reparo", "cyan"),
             ],
         ),
         _section(
@@ -115,7 +114,6 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseSistemaMenu",
             [
                 _item("Configurações", _optional_url("pages.config"), "bi-gear-fill", "SYS-000", "Sistema", "cyan"),
-                _item("Rede", _optional_url("pages.config_rede"), "bi-wifi", "SYS-004", "Core", "amber"),
                 _item("Checklist Final", _optional_url("pages.backup_final_checklist"), "bi-clipboard2-check", "SYS-005", "Core", "green"),
             ],
         ),
@@ -125,10 +123,8 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "bi-terminal",
             "enterpriseOperacaoMenu",
             [
-                _item("Telegram", _optional_url("telegram_config.index"), "bi-telegram", "OPS-002", "Integração", "cyan"),
-                _item("Histórico Telegram", _optional_url("telegram_config.historico"), "bi-clock-history", "OPS-003", "Integração", "cyan"),
-                _item("Backup", _optional_url("pages.config_backup"), "bi-database", "OPS-004", "Infra", "amber"),
-                _item("ConversionEngine", _optional_url("pages.config_conversionengine"), "bi-cpu", "OPS-005", "Infra", "violet"),
+                # Rede e Telegram saíram das configurações; Backup e ConversionEngine viraram abas da mesma página (01/12/2026).
+                _item("Backup e ConversionEngine", _optional_url("pages.config_backup"), "bi-database", "OPS-004", "Infra", "amber"),
             ],
         ),
         _section(

@@ -1,1170 +1,166 @@
 {% extends "base.html" %}
+{# Sobre enxuto (01/12/2026): pedido do usuário "diminuir a verbosidade, o máximo lúcida e direta, no padrão da
+   página de Documentos Fiscais". Antes eram 1.170 linhas em tema escuro; agora cinco abas curtas em galint-form.css.
+   O dossiê da Central de Kits e as ajudas longas continuam na aba Documentação. #}
 {% block title %}Sobre{% endblock %}
-{% block body_class %}about-dark-hero-page{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
 <style>
-    @import url("{{ url_for('static', filename='css/category-visual-system.css') }}");
-
-    .about-dark-hero-page .content-panel {
-        background:
-            radial-gradient(circle at 14% 14%, rgba(56, 189, 248, 0.1), transparent 24%),
-            radial-gradient(circle at 86% 12%, rgba(251, 191, 36, 0.08), transparent 18%),
-            linear-gradient(180deg, var(--galint-noite-900, #07111f) 0%, var(--galint-noite-850, #0b1729) 100%);
-        color: var(--galint-neutro-200, #e2e8f0);
-    }
-
-    .about-hero {
-        background: radial-gradient(circle at top right, rgba(56, 189, 248, 0.18), transparent 42%), radial-gradient(circle at bottom left, rgba(245, 158, 11, 0.14), transparent 30%), linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(30, 41, 59, 0.88) 55%, rgba(14, 165, 233, 0.36) 100%);
-        color: var(--galint-neutro-050, #f8fafc);
-        border-radius: 26px;
-        padding: 2.25rem 2.5rem;
-        box-shadow: 0 25px 52px rgba(15, 23, 42, 0.24);
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        position: relative;
-        overflow: hidden;
-        margin-bottom: 2rem;
-    }
-
-    .about-hero::after {
-        content: "";
-        position: absolute;
-        width: 240px;
-        height: 240px;
-        right: -80px;
-        bottom: -100px;
-        background: radial-gradient(circle, rgba(251, 191, 36, 0.25), transparent 65%);
-    }
-
-    .about-hero h2 {
-        font-weight: 800;
-        font-size: 2rem;
-        margin-bottom: 0.4rem;
-    }
-
-    .about-hero p {
-        opacity: 0.8;
-        font-size: 1rem;
-        max-width: 760px;
-    }
-
-    .about-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.5rem;
-        padding: 0.35rem 0.9rem;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.12);
-        color: var(--galint-neutro-050, #f8fafc);
-        font-size: 0.8rem;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-        margin-top: 0.8rem;
-    }
-
-    .about-tabs.nav-pills {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        margin-bottom: 1.5rem;
-    }
-
-    .about-tabs .nav-link {
-        border-radius: 999px;
-        padding: 0.72rem 1.05rem;
-        background: rgba(15, 23, 42, 0.72);
-        color: rgba(226, 232, 240, 0.78);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        font-weight: 800;
-        letter-spacing: 0.02em;
-    }
-
-    .about-tabs .nav-link.active {
-        background: linear-gradient(135deg, rgba(37, 99, 235, 0.28), rgba(14, 165, 233, 0.22));
-        color: var(--galint-branco, #ffffff);
-        border-color: rgba(125, 211, 252, 0.34);
-        box-shadow: 0 16px 30px rgba(15, 23, 42, 0.18);
-    }
-
-    .about-tab-pane {
-        animation: aboutTabFade 0.22s ease;
-    }
-
-    @keyframes aboutTabFade {
-        from {
-            opacity: 0;
-            transform: translateY(8px);
-        }
-
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    .about-grid,
-    .about-stat-strip,
-    .about-steps,
-    .about-illustration,
-    .about-process-grid,
-    .about-flow-ribbon,
-    .about-rule-grid,
-    .about-doc-link-grid,
-    .about-category-reference-grid {
-        display: grid;
-        gap: 1rem;
-    }
-
-    .about-grid {
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        margin-bottom: 2rem;
-    }
-
-    .about-stat-strip {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        margin-bottom: 2rem;
-    }
-
-    .about-card,
-    .about-stat-card,
-    .about-section,
-    .about-process-card,
-    .about-flow-node,
-    .about-rule-card,
-    .about-doc-link,
-    .about-category-reference-card,
-    .about-taxonomy-panel {
-        border-radius: 22px;
-        background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(15, 23, 42, 0.78) 100%);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        box-shadow: 0 18px 38px rgba(15, 23, 42, 0.16);
-        color: var(--galint-neutro-200, #e2e8f0);
-    }
-
-    .about-card,
-    .about-stat-card,
-    .about-process-card,
-    .about-flow-node,
-    .about-rule-card,
-    .about-doc-link,
-    .about-category-reference-card,
-    .about-taxonomy-panel {
-        padding: 1.2rem 1.3rem;
-    }
-
-    .about-section {
-        padding: 1.75rem 2rem;
-        margin-bottom: 2rem;
-    }
-
-    .about-card h5,
-    .about-process-card h5,
-    .about-flow-node h5,
-    .about-rule-card h5,
-    .about-doc-link h5,
-    .about-category-reference-card h5,
-    .about-taxonomy-panel h5,
-    .about-group-head h4 {
-        color: var(--galint-neutro-050, #f8fafc);
-        font-weight: 800;
-    }
-
-    .about-card h5 {
-        margin-top: 0.75rem;
-        margin-bottom: 0.5rem;
-    }
-
-    .about-icon,
-    .about-flow-icon,
-    .about-category-reference-icon {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        color: var(--galint-branco, #ffffff);
-    }
-
-    .about-icon {
-        width: 48px;
-        height: 48px;
-        border-radius: 16px;
-        background: rgba(59, 130, 246, 0.14);
-        color: var(--galint-ciano-300, #7dd3fc);
-        font-size: 1.4rem;
-    }
-
-    .about-stat-label,
-    .about-section-eyebrow {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        font-size: 0.72rem;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-
-    .about-stat-label {
-        color: rgba(148, 163, 184, 0.88);
-        margin-bottom: 0.55rem;
-    }
-
-    .about-section-eyebrow {
-        padding: 0.38rem 0.78rem;
-        border-radius: 999px;
-        background: rgba(37, 99, 235, 0.16);
-        border: 1px solid rgba(96, 165, 250, 0.18);
-        color: var(--galint-azul-200, #93c5fd);
-        margin-bottom: 0.65rem;
-    }
-
-    .about-stat-value {
-        font-size: 1.8rem;
-        font-weight: 900;
-        line-height: 1;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .about-stat-note,
-    .about-section-copy,
-    .about-card p,
-    .about-process-card p,
-    .about-flow-node p,
-    .about-rule-card p,
-    .about-doc-link p,
-    .about-category-reference-card p,
-    .about-taxonomy-panel p {
-        color: rgba(203, 213, 225, 0.76);
-        line-height: 1.65;
-    }
-
-    .about-section-header-row,
-    .about-group-head,
-    .about-highlight {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 1rem;
-        flex-wrap: wrap;
-    }
-
-    .about-process-grid,
-    .about-flow-ribbon,
-    .about-rule-grid,
-    .about-doc-link-grid,
-    .about-category-reference-grid {
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    }
-
-    .about-steps {
-        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    }
-
-    .about-step {
-        background: rgba(19, 28, 38, 0.82);
-        border-radius: 16px;
-        padding: 1.25rem;
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        display: flex;
-        gap: 0.8rem;
-        align-items: flex-start;
-    }
-
-    .about-step span {
-        font-weight: 700;
-    }
-
-    .about-process-step {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 48px;
-        min-height: 48px;
-        border-radius: 16px;
-        background: rgba(37, 99, 235, 0.16);
-        color: var(--galint-azul-200, #93c5fd);
-        font-size: 0.95rem;
-        font-weight: 900;
-        margin-bottom: 0.9rem;
-    }
-
-    .about-flow-node {
-        position: relative;
-        overflow: hidden;
-    }
-
-    .about-flow-node::before {
-        content: "";
-        position: absolute;
-        inset: auto 1.2rem 1rem 1.2rem;
-        height: 2px;
-        background: linear-gradient(90deg, rgba(56, 189, 248, 0.42), transparent);
-    }
-
-    .about-flow-icon {
-        width: 42px;
-        height: 42px;
-        border-radius: 14px;
-        background: rgba(56, 189, 248, 0.14);
-        color: var(--galint-ciano-300, #7dd3fc);
-        font-size: 1.1rem;
-        margin-bottom: 0.8rem;
-    }
-
-    .about-highlight {
-        background: linear-gradient(135deg, rgba(37, 99, 235, 0.18), rgba(30, 41, 59, 0.72));
-        border: 1px solid rgba(96, 165, 250, 0.2);
-        border-radius: 24px;
-        padding: 1.6rem 1.8rem;
-    }
-
-    .about-highlight h4 {
-        margin: 0;
-    }
-
-    .about-highlight p {
-        margin: 0.25rem 0 0;
-        color: rgba(226, 232, 240, 0.82);
-    }
-
-    .about-cta {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.6rem;
-        padding: 0.55rem 1.2rem;
-        border-radius: 999px;
-        background: var(--galint-azul-500, #2563eb);
-        color: var(--galint-branco, #ffffff);
-        text-decoration: none;
-        font-weight: 600;
-        box-shadow: 0 12px 22px rgba(37, 99, 235, 0.2);
-    }
-
-    .about-cta:hover,
-    .about-doc-link:hover {
-        color: var(--galint-branco, #ffffff);
-    }
-
-    .about-illustration {
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    }
-
-    .about-figure {
-        border-radius: 18px;
-        padding: 1rem;
-        background: rgba(19, 28, 38, 0.82);
-        border: 1px dashed rgba(125, 211, 252, 0.18);
-        text-align: center;
-    }
-
-    .about-figure i {
-        font-size: 2rem;
-        color: var(--galint-ciano-300, #7dd3fc);
-    }
-
-    .about-figure strong {
-        display: block;
-        margin-top: 0.5rem;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .about-figure p {
-        margin: 0.5rem 0 0;
-        font-size: 0.85rem;
-        color: rgba(203, 213, 225, 0.72);
-    }
-
-    .about-taxonomy-summary {
-        display: grid;
-        grid-template-columns: 1.2fr 0.8fr;
-        gap: 1rem;
-        margin-top: 1rem;
-    }
-
-    .about-group-grid {
-        display: grid;
-        gap: 1rem;
-    }
-
-    .about-group-card {
-        --group-accent: var(--galint-ciano-400, #38bdf8);
-        border-radius: 22px;
-        padding: 1.4rem;
-        background: linear-gradient(180deg, rgba(15, 23, 42, 0.92) 0%, rgba(15, 23, 42, 0.78) 100%);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        box-shadow: 0 18px 38px rgba(15, 23, 42, 0.16);
-    }
-
-    .about-group-head {
-        margin-bottom: 1rem;
-    }
-
-    .about-group-head p {
-        margin: 0;
-        color: rgba(203, 213, 225, 0.76);
-        line-height: 1.6;
-        max-width: 56rem;
-    }
-
-    .about-group-badge {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 34px;
-        padding: 0.38rem 0.78rem;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        color: var(--galint-neutro-050, #f8fafc);
-        font-size: 0.78rem;
-        font-weight: 800;
-    }
-
-    .about-group-progress {
-        height: 10px;
-        border-radius: 999px;
-        background: rgba(51, 65, 85, 0.72);
-        overflow: hidden;
-        margin-bottom: 1rem;
-    }
-
-    .about-group-progress span {
-        display: block;
-        height: 100%;
-        border-radius: 999px;
-        background: linear-gradient(90deg, var(--group-accent), rgba(255, 255, 255, 0.24));
-    }
-
-    .about-category-reference-head {
-        display: flex;
-        align-items: center;
-        gap: 0.65rem;
-        margin-bottom: 0.65rem;
-    }
-
-    .about-category-reference-icon {
-        width: 42px;
-        height: 42px;
-        border-radius: 14px;
-        font-size: 1.1rem;
-        flex-shrink: 0;
-    }
-
-    .about-category-usage {
-        margin-top: 0.7rem;
-        padding-top: 0.7rem;
-        border-top: 1px solid rgba(148, 163, 184, 0.12);
-        color: rgba(226, 232, 240, 0.82);
-        font-size: 0.84rem;
-        line-height: 1.55;
-    }
-
-    .about-mini-list {
-        margin: 1rem 0 0;
-        padding-left: 1.1rem;
-        color: rgba(203, 213, 225, 0.74);
-    }
-
-    .about-mini-list li + li {
-        margin-top: 0.45rem;
-    }
-
-    .about-page .text-muted {
-        color: rgba(203, 213, 225, 0.7) !important;
-    }
-
-    .about-doc-link {
-        text-decoration: none;
-        transition: transform 0.18s ease, border-color 0.18s ease;
-    }
-
-    .about-doc-link:hover {
-        transform: translateY(-2px);
-        border-color: rgba(125, 211, 252, 0.28);
-    }
-
-    .about-doc-shell {
-        margin-top: 1.25rem;
-        border-radius: 24px;
-        padding: 1.5rem;
-        background: rgba(12, 18, 24, 0.56);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-    }
-
-    .about-doc-content h1,
-    .about-doc-content h2,
-    .about-doc-content h3 {
-        color: var(--galint-neutro-050, #f8fafc);
-        font-weight: 800;
-        margin-top: 1.5rem;
-    }
-
-    .about-doc-content h1 { font-size: 1.9rem; }
-    .about-doc-content h2 { font-size: 1.4rem; }
-    .about-doc-content h3 { font-size: 1.08rem; }
-
-    .about-doc-content p,
-    .about-doc-content li {
-        color: rgba(226, 232, 240, 0.78);
-        line-height: 1.72;
-    }
-
-    .about-doc-content strong {
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .about-doc-content .doc-list {
-        padding-left: 1.2rem;
-    }
-
-    .about-doc-content hr {
-        border: 0;
-        border-top: 1px solid rgba(148, 163, 184, 0.14);
-        margin: 1.45rem 0;
-    }
-
-    .about-doc-content code {
-        background: rgba(30, 41, 59, 0.72);
-        color: var(--galint-neutro-050, #f8fafc);
-        padding: 0.12rem 0.38rem;
-        border-radius: 6px;
-    }
-
-    .about-doc-content .doc-code {
-        background: #0c1117;
-        color: var(--galint-neutro-200, #e2e8f0);
-        border: 1px solid rgba(148, 163, 184, 0.1);
-        border-radius: 16px;
-        padding: 1rem 1.1rem;
-        overflow-x: auto;
-    }
-
-    @media (max-width: 1200px) {
-        .about-stat-strip,
-        .about-taxonomy-summary {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-    }
-
-    @media (max-width: 768px) {
-        .about-hero {
-            padding: 1.5rem;
-        }
-
-        .about-stat-strip,
-        .about-taxonomy-summary {
-            grid-template-columns: 1fr;
-        }
-
-        .about-section {
-            padding: 1.3rem;
-        }
-
-        .about-tabs.nav-pills {
-            flex-direction: column;
-        }
-    }
+    .sobre-cor { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 4px; font-size: 0.9rem; }
+    .sobre-formula { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.8rem; background: var(--gf-soft); border: 1px solid var(--gf-panel-line); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+    .sobre-modulo-icone { color: var(--gf-accent); width: 1.4rem; display: inline-block; }
 </style>
 {% endblock %}
 
-{% block page_header %}
-<div class="about-hero">
-    <h2>Sobre o GALINT</h2>
-    <p>O GALINT fica mais legível quando cada tipo de conteúdo tem seu lugar. O painel principal foca no operacional e esta página concentra visão geral, fluxo, cadastro documental, taxonomia e documentação em abas separadas.</p>
-    <div class="about-pill"><i class="bi bi-stars"></i> Menos ruído visual, mais clareza operacional</div>
-</div>
-{% endblock %}
-
+{% block page_header %}{% endblock %}
 {% block content %}
-<div class="about-page">
-    <ul class="nav nav-pills about-tabs" role="tablist">
-        <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#about-overview" type="button" role="tab">Visão geral</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-flow" type="button" role="tab">Fluxo operacional</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-projection" type="button" role="tab">Projeção de compras</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-documents" type="button" role="tab">Cadastro documental</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-condominium-registry" type="button" role="tab">Cadastro condominial</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-typologies" type="button" role="tab">Tipologias e padrões</button></li>
-        <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#about-docs" type="button" role="tab">Documentação</button></li>
-    </ul>
+{% set categorias = about_category_reference.groups or [] %}
+{% set formulas = about_purchase_projection_guide.formulas or [] %}
+{% set modos = about_document_guide.modes or [] %}
+<div class="gf-page gf">
+    <nav class="gf-tabs" aria-label="Sobre" data-gf-tabs>
+        <a class="active" href="#galint" data-gf-tab="galint"><i class="bi bi-info-circle me-1"></i>O GALINT</a>
+        <a href="#categorias" data-gf-tab="categorias"><i class="bi bi-tags me-1"></i>Categorias</a>
+        <a href="#projecao" data-gf-tab="projecao"><i class="bi bi-graph-up-arrow me-1"></i>Projeção</a>
+        <a href="#documentos" data-gf-tab="documentos"><i class="bi bi-receipt me-1"></i>Documentos</a>
+        <a href="#documentacao" data-gf-tab="documentacao"><i class="bi bi-book me-1"></i>Documentação</a>
+    </nav>
 
-    <div class="tab-content">
-        <section class="tab-pane fade show active about-tab-pane" id="about-overview" role="tabpanel">
-            <div class="about-stat-strip">
-                <article class="about-stat-card">
-                    <span class="about-stat-label">Tipologias oficiais</span>
-                    <div class="about-stat-value">{{ about_category_reference.total_categories }}</div>
-                    <div class="about-stat-note">Catálogo principal organizado em grupos de leitura e apoio.</div>
-                </article>
-                <article class="about-stat-card">
-                    <span class="about-stat-label">Macrogrupos</span>
-                    <div class="about-stat-value">{{ about_category_reference.group_count }}</div>
-                    <div class="about-stat-note">Divisão pensada para explicar a taxonomia sem poluir o fluxo do dashboard.</div>
-                </article>
-                <article class="about-stat-card">
-                    <span class="about-stat-label">Superfícies compartilhadas</span>
-                    <div class="about-stat-value">{{ about_category_reference.surface_count }}</div>
-                    <div class="about-stat-note">Cadastro, filtros, painéis e relatórios usam a mesma base semântica.</div>
-                </article>
-                <article class="about-stat-card">
-                    <span class="about-stat-label">Regras de governança</span>
-                    <div class="about-stat-value">{{ about_category_reference.rule_count }}</div>
-                    <div class="about-stat-note">Diretrizes para manter cor, tipologia e documentação sincronizadas.</div>
-                </article>
-            </div>
-
-            <div class="about-grid">
-                <div class="about-card">
-                    <div class="about-icon"><i class="bi bi-boxes"></i></div>
-                    <h5>Estoque sempre em ordem</h5>
-                    <p class="text-muted mb-0">Veja rapidamente o que tem, o que falta e o que precisa de atenção sem caçar informação espalhada pela tela.</p>
-                </div>
-                <div class="about-card">
-                    <div class="about-icon"><i class="bi bi-arrow-left-right"></i></div>
-                    <h5>Movimentos com contexto</h5>
-                    <p class="text-muted mb-0">Entradas e saídas preservam a mesma lógica visual e semântica do cadastro até os relatórios.</p>
-                </div>
-                <div class="about-card">
-                    <div class="about-icon"><i class="bi bi-tools"></i></div>
-                    <h5>Dashboard menos poluído</h5>
-                    <p class="text-muted mb-0">O painel principal volta a destacar o que é operacional, como a custódia de ferramentas, sem laboratório visual competindo por atenção.</p>
-                </div>
-                <div class="about-card">
-                    <div class="about-icon"><i class="bi bi-journal-check"></i></div>
-                    <h5>Explicação fora da operação</h5>
-                    <p class="text-muted mb-0">A taxonomia continua documentada, mas agora concentrada aqui no Sobre com navegação por abas.</p>
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-lightning-charge"></i> Leitura rápida</div>
-                        <h4 class="mb-2">Como o GALINT facilita o dia a dia</h4>
-                        <p class="about-section-copy mb-0">A página Sobre agora separa explicação institucional, fluxo operacional, tipologias e documentação técnica. Isso reduz mistura entre conteúdo de apoio e o que realmente precisa ficar no painel diário.</p>
-                    </div>
-                </div>
-                <div class="about-steps">
-                    <div class="about-step">
-                        <i class="bi bi-check2-circle text-success"></i>
-                        <div>
-                            <span>Veja o essencial</span>
-                            <p class="small text-muted mb-0">Os blocos do dashboard ficam mais limpos e voltados ao que precisa de ação imediata.</p>
-                        </div>
-                    </div>
-                    <div class="about-step">
-                        <i class="bi bi-clipboard-check text-primary"></i>
-                        <div>
-                            <span>Registre com segurança</span>
-                            <p class="small text-muted mb-0">Cada item nasce classificado e com uma identidade visual consistente desde a origem.</p>
-                        </div>
-                    </div>
-                    <div class="about-step">
-                        <i class="bi bi-people text-info"></i>
-                        <div>
-                            <span>Trabalho em equipe</span>
-                            <p class="small text-muted mb-0">Operação, gestão e financeiro passam a falar da mesma categoria com a mesma leitura.</p>
-                        </div>
-                    </div>
-                    <div class="about-step">
-                        <i class="bi bi-shield-check text-success"></i>
-                        <div>
-                            <span>Menos ruído visual</span>
-                            <p class="small text-muted mb-0">A documentação pesada sai do painel principal e fica organizada em abas de consulta.</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-brush"></i> Figuras rápidas</div>
-                        <h4 class="mb-2">Elementos que o sistema repete de forma consistente</h4>
-                    </div>
-                </div>
-                <div class="about-illustration">
-                    <div class="about-figure">
-                        <i class="bi bi-pie-chart"></i>
-                        <strong>Percentuais claros</strong>
-                        <p>KPIs e relatórios usam a mesma lógica visual para reduzir leitura ambígua.</p>
-                    </div>
-                    <div class="about-figure">
-                        <i class="bi bi-calendar-check"></i>
-                        <strong>Histórico simples</strong>
-                        <p>Movimentos e documentação ficam fáceis de localizar sem esconder o contexto operacional.</p>
-                    </div>
-                    <div class="about-figure">
-                        <i class="bi bi-clipboard-data"></i>
-                        <strong>Leitura por camadas</strong>
-                        <p>O que é resumo fica no painel. O que é explicação profunda vai para abas específicas.</p>
-                    </div>
-                    <div class="about-figure">
-                        <i class="bi bi-broadcast"></i>
-                        <strong>Alertas no tempo certo</strong>
-                        <p>Interface operacional mais seca ajuda o usuário a perceber o que realmente exige ação.</p>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <section class="tab-pane fade about-tab-pane" id="about-flow" role="tabpanel">
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-diagram-3"></i> Fluxo oficial</div>
-                        <h4 class="mb-2">Como a classificação viaja pelo produto</h4>
-                        <p class="about-section-copy mb-0">A tipologia não é um enfeite. Ela entra no cadastro, governa filtros, conversa com dashboards e chega nos relatórios. A diferença agora é que a explicação detalhada desse fluxo fica aqui, não no painel inicial.</p>
-                    </div>
-                </div>
-                <div class="about-process-grid">
-                    {% for step in about_category_reference.flow %}
-                    <article class="about-process-card">
-                        <div class="about-process-step">{{ step.step }}</div>
-                        <h5><i class="bi {{ step.icon }} me-2"></i>{{ step.title }}</h5>
-                        <p>{{ step.text }}</p>
-                    </article>
+    <section class="gf-pane" data-gf-pane="galint">
+        <div class="gf-stats">
+            <div class="gf-stat"><span>Sistema</span><strong>GALINT · Almoxarifado</strong></div>
+            <div class="gf-stat"><span>App no ar</span><strong>{% if app_release %}{{ app_release.version_name }} · código {{ app_release.version_code }}{% else %}—{% endif %}</strong></div>
+            <div class="gf-stat"><span>Categorias</span><strong>{{ about_category_reference.total_categories }}</strong></div>
+            <div class="gf-stat"><span>Usuário</span><strong>{{ current_user.nome if current_user.is_authenticated else '—' }}</strong></div>
+        </div>
+        <div class="gf-panel p-0">
+            <table class="gf-table table align-middle mb-0">
+                <thead><tr><th>Módulo</th><th>Para que serve</th></tr></thead>
+                <tbody>
+                    {% for modulo in modulos %}
+                    <tr>
+                        <td class="text-nowrap">
+                            <i class="bi {{ modulo.icon }} sobre-modulo-icone"></i>
+                            {% if modulo.href %}<a href="{{ modulo.href }}">{{ modulo.label }}</a>{% else %}{{ modulo.label }}{% endif %}
+                        </td>
+                        <td>{{ modulo.text }}</td>
+                    </tr>
                     {% endfor %}
-                </div>
-            </div>
+                </tbody>
+            </table>
+        </div>
+    </section>
 
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-columns-gap"></i> Superfícies</div>
-                        <h4 class="mb-2">Onde a taxonomia precisa aparecer</h4>
-                    </div>
-                </div>
-                <div class="about-flow-ribbon">
-                    {% for surface in about_category_reference.surfaces %}
-                    <article class="about-flow-node">
-                        <div class="about-flow-icon"><i class="bi {{ surface.icon }}"></i></div>
-                        <h5>{{ surface.title }}</h5>
-                        <p>{{ surface.text }}</p>
-                    </article>
+    <section class="gf-pane" data-gf-pane="categorias" hidden>
+        <div class="gf-panel p-0">
+            <table class="gf-table table align-middle mb-0">
+                <thead><tr><th style="width: 2.5rem"></th><th>Categoria</th><th>Grupo</th><th>Uso</th></tr></thead>
+                <tbody>
+                    {% for grupo in categorias %}
+                    {% for item in grupo['items'] %}
+                    <tr>
+                        <td><span class="sobre-cor" style="background: {{ item.soft }}; border: 1px solid {{ item.color }};">{{ item.icon }}</span></td>
+                        <td class="text-nowrap"><strong>{{ item.label }}</strong></td>
+                        <td class="text-nowrap gf-muted">{{ grupo['title'] }}</td>
+                        <td>{{ item.usage }}</td>
+                    </tr>
                     {% endfor %}
-                </div>
-            </div>
+                    {% else %}
+                    <tr><td colspan="4" class="text-center text-muted py-4">Sem categorias.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="gf-note mt-2">"Sem categoria" é provisório: o item precisa de uma categoria antes de entrar no fluxo.</div>
+    </section>
 
-            {% if endpoint_exists('pages.config_conversionengine') %}
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-cpu"></i> Conversão e restore</div>
-                        <h4 class="mb-2">ConversionEngine no fluxo oficial</h4>
-                        <p class="about-section-copy mb-0">O GALINT concentra a restauração oficial da base no ConversionEngine, com staging por job, acompanhamento visual e proteção operacional durante a implantação.</p>
-                    </div>
-                </div>
-                <div class="about-steps">
-                    <div class="about-step">
-                        <i class="bi bi-window-stack text-primary"></i>
-                        <div>
-                            <span>Página feita para operação real</span>
-                            <p class="small text-muted mb-0">Telemetria, documentação embutida e ações separadas para análise, download e deploy.</p>
-                        </div>
-                    </div>
-                    <div class="about-step">
-                        <i class="bi bi-shield-lock text-success"></i>
-                        <div>
-                            <span>Restore oficial protegido</span>
-                            <p class="small text-muted mb-0">A implantação entra em manutenção e reduz disputa no PostgreSQL.</p>
-                        </div>
-                    </div>
-                    <div class="about-step">
-                        <i class="bi bi-tools text-warning"></i>
-                        <div>
-                            <span>Bugs tratados no caminho</span>
-                            <p class="small text-muted mb-0">Timeouts de lock, colunas críticas ausentes e comunicação fraca com o operador já foram endereçados.</p>
-                        </div>
-                    </div>
-                </div>
-                <ul class="about-mini-list">
-                    <li>Aceita SQL, ZIP com SQL ou SQLite para análise em staging isolado.</li>
-                    <li>Libera implantação direta apenas quando a origem é compatível com o pipeline PostgreSQL do GALINT.</li>
-                    <li>Mantém pacote técnico disponível para homologação quando o restore ainda não pode ser concluído com segurança.</li>
-                </ul>
-            </div>
+    <section class="gf-pane" data-gf-pane="projecao" hidden>
+        <div class="gf-panel p-0">
+            <table class="gf-table table align-middle mb-0">
+                <thead><tr><th>Conta</th><th>Fórmula</th><th>O que diz</th></tr></thead>
+                <tbody>
+                    {% for formula in formulas %}
+                    <tr>
+                        <td class="text-nowrap"><strong>{{ formula.title }}</strong></td>
+                        <td><span class="sobre-formula">{{ formula.formula }}</span></td>
+                        <td>{{ formula.text }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="gf-toolbar mt-2">
+            <div class="gf-note flex-grow-1">A projeção é um alerta: confira o saldo físico antes de pedir.</div>
+            {% if endpoint_exists('inventory.purchase_projection_page') %}
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('inventory.purchase_projection_page') }}">Abrir a Projeção</a>
             {% endif %}
-        </section>
+        </div>
+    </section>
 
-        <section class="tab-pane fade about-tab-pane" id="about-projection" role="tabpanel">
-            <div class="about-section">
-                <div class="about-highlight mb-4">
-                    <div>
-                        <h4><i class="bi bi-cart-check text-success me-2"></i>Como ler a Projeção de Compras</h4>
-                        <p>O racional técnico saiu do topo da tela operacional para não ficar exposto o tempo todo. A página prática agora mostra um card expansível e a explicação completa mora aqui no Sobre.</p>
-                    </div>
-                    {% if endpoint_exists('inventory.purchase_projection_page') %}
-                    <a class="about-cta" href="{{ url_for('inventory.purchase_projection_page') }}">
-                        <i class="bi bi-box-arrow-up-right"></i>
-                        Abrir Projeção de Compras
-                    </a>
+    <section class="gf-pane" data-gf-pane="documentos" hidden>
+        <div class="gf-panel p-0">
+            <table class="gf-table table align-middle mb-0">
+                <thead><tr><th>Modo</th><th>Quando usar</th><th>O que preencher</th></tr></thead>
+                <tbody>
+                    {% for modo in modos %}
+                    <tr>
+                        <td class="text-nowrap"><i class="bi {{ modo['icon'] }} sobre-modulo-icone"></i><strong>{{ modo['title'] }}</strong></td>
+                        <td>{{ modo['summary'] }}</td>
+                        <td class="gf-muted">{{ (modo['items'] or [])|join(' · ') }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if endpoint_exists('nf.nf_index') %}
+        <div class="gf-toolbar justify-content-end mt-2">
+            {% if endpoint_exists('nf_leitura.index') and current_user.is_admin %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.index') }}">Ler NF</a>{% endif %}
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('nf.nf_index') }}">Abrir Documentos Fiscais</a>
+        </div>
+        {% endif %}
+    </section>
+
+    <section class="gf-pane" data-gf-pane="documentacao" hidden>
+        <div class="gf-panel p-0">
+            <table class="gf-table table align-middle mb-0">
+                <tbody>
+                    {% if endpoint_exists('pages.documentacao') %}
+                    <tr><td class="text-nowrap"><i class="bi bi-book sobre-modulo-icone"></i><a href="{{ url_for('pages.documentacao') }}">Documentação geral</a></td><td class="gf-muted">Regras e fluxos do sistema.</td></tr>
                     {% endif %}
-                </div>
-
-                <div class="about-process-grid">
-                    {% for formula in about_purchase_projection_guide.formulas %}
-                    <article class="about-process-card">
-                        <div class="about-process-step"><i class="bi {{ formula.icon }}"></i></div>
-                        <h5>{{ formula.title }}</h5>
-                        <p><strong>{{ formula.formula }}</strong></p>
-                        <p>{{ formula.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-funnel"></i> Filtros guiados</div>
-                        <h4 class="mb-2">O que mudou na leitura operacional</h4>
-                        <p class="about-section-copy mb-0">Categoria e marca passaram a entrar por seletores dedicados, no mesmo espírito do status, enquanto a busca livre fica focada em código e descrição.</p>
-                    </div>
-                </div>
-                <div class="about-grid">
-                    {% for item in about_purchase_projection_guide.filters %}
-                    <article class="about-card">
-                        <div class="about-icon"><i class="bi {{ item.icon }}"></i></div>
-                        <h5>{{ item.title }}</h5>
-                        <p class="text-muted mb-0">{{ item.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-shield-check"></i> Compatibilidade obrigatória</div>
-                        <h4 class="mb-2">Resposta arquitetural e limites operacionais</h4>
-                        <p class="about-section-copy mb-0">Tudo o que aparecia nos cards expostos da projeção foi consolidado aqui para consulta detalhada sem poluir a tela principal.</p>
-                    </div>
-                </div>
-                <div class="about-rule-grid">
-                    {% for card in about_purchase_projection_guide.compatibility_cards %}
-                    <article class="about-rule-card">
-                        <h5>{{ card.title }}</h5>
-                        <p>{{ card.text }}</p>
-                        {% if card['items'] %}
-                        <ul class="about-mini-list mb-0">
-                            {% for item in card['items'] %}
-                            <li>{{ item }}</li>
-                            {% endfor %}
-                        </ul>
-                        {% endif %}
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-kanban"></i> Uso operacional</div>
-                        <h4 class="mb-2">Como operar a projeção sem transformar alerta em pedido cego</h4>
-                    </div>
-                </div>
-                <div class="about-process-grid">
-                    {% for step in about_purchase_projection_guide.steps %}
-                    <article class="about-process-card">
-                        <div class="about-process-step">{{ step.step }}</div>
-                        <h5><i class="bi {{ step.icon }} me-2"></i>{{ step.title }}</h5>
-                        <p>{{ step.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-        </section>
-
-        <section class="tab-pane fade about-tab-pane" id="about-documents" role="tabpanel">
-            <div class="about-section">
-                <div class="about-highlight mb-4">
-                    <div>
-                        <h4><i class="bi bi-receipt-cutoff text-info me-2"></i>Como cadastrar documentos fiscais</h4>
-                        <p>As explicações de NF, cupom e lançamento sem comprovação fiscal saíram da tela prática de registro para liberar espaço operacional. A aba Registro agora foca só no preenchimento.</p>
-                    </div>
-                    <a class="about-cta" href="{{ url_for('nf.nf_index', aba='registro') }}">
-                        <i class="bi bi-box-arrow-up-right"></i>
-                        Abrir tela de cadastro
-                    </a>
-                </div>
-
-                <div class="about-process-grid">
-                    {% for step in about_document_guide.steps %}
-                    <article class="about-process-card">
-                        <div class="about-process-step">{{ step.step }}</div>
-                        <h5><i class="bi {{ step.icon }} me-2"></i>{{ step.title }}</h5>
-                        <p>{{ step.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-ui-radios-grid"></i> Modos de cadastro</div>
-                        <h4 class="mb-2">Quando usar NF, cupom ou lançamento sem comprovação fiscal</h4>
-                        <p class="about-section-copy mb-0">A regra agora fica documentada aqui: a tela operacional permanece compacta e o critério de uso de cada modo fica separado para consulta.</p>
-                    </div>
-                </div>
-                <div class="about-grid">
-                    {% for mode in about_document_guide.modes %}
-                    <article class="about-card">
-                        <span class="about-section-eyebrow"><i class="bi {{ mode['icon'] }}"></i> {{ mode['badge'] }}</span>
-                        <h5>{{ mode['title'] }}</h5>
-                        <p class="text-muted">{{ mode['summary'] }}</p>
-                        <ul class="about-mini-list mb-0">
-                            {% for item in mode['items'] %}
-                            <li>{{ item }}</li>
-                            {% endfor %}
-                        </ul>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-shield-check"></i> Regras rápidas</div>
-                        <h4 class="mb-2">Critérios para não travar o cadastro nem perder rastreabilidade</h4>
-                    </div>
-                </div>
-                <div class="about-rule-grid">
-                    {% for rule in about_document_guide.rules %}
-                    <article class="about-rule-card">
-                        <h5>{{ rule.title }}</h5>
-                        <p>{{ rule.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-        </section>
-
-        <section class="tab-pane fade about-tab-pane" id="about-condominium-registry" role="tabpanel">
-            <div class="about-section">
-                <div class="about-highlight mb-4">
-                    <div>
-                        <h4><i class="bi bi-person-vcard text-info me-2"></i>Cadastro de Morador do condomínio</h4>
-                        <p>O cadastro prático fica na Administração; aqui mora a regra de negócio: unidade, titular, locatário, visitantes, veículos, condutores, LGPD e histórico precisam nascer em torno do mesmo vínculo.</p>
-                    </div>
-                    {% if endpoint_exists('condominium.admin_condominium_registry') %}
-                    <a class="about-cta" href="{{ url_for('condominium.admin_condominium_registry') }}">
-                        <i class="bi bi-box-arrow-up-right"></i>
-                        Abrir Cadastro de Morador
-                    </a>
-                    {% endif %}
-                </div>
-
-                <div class="about-process-grid">
-                    <article class="about-process-card">
-                        <div class="about-process-step">01</div>
-                        <h5><i class="bi bi-building me-2"></i>Unidade como centro</h5>
-                        <p>O cadastro começa escolhendo bloco e apartamento. Depois entram titular, proprietário, locatário, moradores vinculados e responsáveis.</p>
-                    </article>
-                    <article class="about-process-card">
-                        <div class="about-process-step">02</div>
-                        <h5><i class="bi bi-people me-2"></i>Pessoas e acessos</h5>
-                        <p>Visitantes autorizados, condutores, prestadores recorrentes e contatos de emergência ficam vinculados ao cadastro principal da unidade.</p>
-                    </article>
-                    <article class="about-process-card">
-                        <div class="about-process-step">03</div>
-                        <h5><i class="bi bi-car-front me-2"></i>Veículos e placas</h5>
-                        <p>Placa, modelo, cor, vaga e condutores autorizados passam a ser informação pesquisável pela Administração e pela portaria no futuro.</p>
-                    </article>
-                    <article class="about-process-card">
-                        <div class="about-process-step">04</div>
-                        <h5><i class="bi bi-shield-lock me-2"></i>LGPD e revelação</h5>
-                        <p>Documentos sensíveis aparecem mascarados por padrão. A revelação completa deve exigir uma segunda confirmação e deixar trilha auditável.</p>
-                    </article>
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-clock-history"></i> Histórico da unidade</div>
-                        <h4 class="mb-2">O que fica preparado para as próximas camadas</h4>
-                        <p class="about-section-copy mb-0">Entrada no condomínio, reservas, multas, pendências, ocorrências e audiências judiciais devem apontar para o mesmo cadastro, sem criar fichas soltas.</p>
-                    </div>
-                </div>
-                <div class="about-rule-grid">
-                    <article class="about-rule-card"><h5>Primeiro dia e mudança</h5><p>Registrar quando a pessoa entrou na unidade permite rastrear histórico sem depender de memória operacional.</p></article>
-                    <article class="about-rule-card"><h5>Reservas e agenda</h5><p>Reservas de espaço e compromissos administrativos devem aparecer na lateral do cadastro da pessoa ou unidade.</p></article>
-                    <article class="about-rule-card"><h5>Pendências e multas</h5><p>A tela principal prepara o vínculo; a gestão detalhada de multas e pendências pode nascer em módulo próprio sem duplicar cadastro.</p></article>
-                    <article class="about-rule-card"><h5>Pesquisa Administração</h5><p>Morador, placa, unidade, documento mascarado e compromisso administrativo passam a conversar com a mesma base.</p></article>
-                </div>
-            </div>
-        </section>
-
-        <section class="tab-pane fade about-tab-pane" id="about-typologies" role="tabpanel">
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-palette"></i> Aba dedicada</div>
-                        <h4 class="mb-2">Tipologias, cores oficiais e padrão visual</h4>
-                        <p class="about-section-copy mb-0">O bloco que antes poluía o dashboard foi movido para cá. Esta aba concentra o porquê de cada tipologia existir, onde ela aparece e como o padrão visual precisa ser mantido do cadastro até o financeiro.</p>
-                    </div>
-                </div>
-
-                {% set legend_items = category_visual_catalog %}
-                {% set legend_kicker = 'Padrao oficial' %}
-                {% set legend_title = 'Mapa visual oficial das categorias' %}
-                {% set legend_note = 'A mesma paleta governa chips, filtros, cards, relatórios e leituras de apoio. A explicação fica aqui para não poluir o dashboard.' %}
-                {% set legend_badge = 'Taxonomia central' %}
-                {% include 'partials/category_visual_legend.html' %}
-
-                <div class="about-taxonomy-summary">
-                    <div class="about-taxonomy-panel">
-                        <h5>Por que esta aba existe</h5>
-                        <p>O dashboard principal precisa mostrar o que aciona decisão imediata. A taxonomia continua importante, mas o lugar certo da explicação detalhada é uma aba própria, com separação por grupos, regras e superfícies de uso.</p>
-                    </div>
-                    <div class="about-taxonomy-panel">
-                        <h5>O que você encontra aqui</h5>
-                        <p>Mapa oficial de cores, macrogrupos, desenho de propagação, regras de governança e documentação de cada tipologia com linguagem operacional.</p>
-                    </div>
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-bar-chart"></i> Leitura resumida</div>
-                        <h4 class="mb-2">Grupos e peso dentro da taxonomia oficial</h4>
-                    </div>
-                </div>
-                <div class="about-group-grid">
-                    {% for group in about_category_reference.groups %}
-                    <article class="about-group-card" style="--group-accent: {{ group['accent'] }};">
-                        <div class="about-group-head">
-                            <div>
-                                <h4>{{ group['title'] }}</h4>
-                                <p>{{ group['summary'] }}</p>
-                            </div>
-                            <span class="about-group-badge">{{ group['count'] }} tipologia{% if group['count'] != 1 %}s{% endif %}</span>
-                        </div>
-                        <div class="about-group-progress" aria-hidden="true"><span style="width: {{ group['share_pct'] }}%;"></span></div>
-                        <div class="about-category-reference-grid">
-                            {% for item in group['items'] %}
-                            <article class="about-category-reference-card">
-                                <div class="about-category-reference-head">
-                                    <span class="about-category-reference-icon" style="background: {{ item.soft }}; border: 1px solid {{ item.color }};">{{ item.icon }}</span>
-                                    <div>
-                                        <h5>{{ item.label }}</h5>
-                                        <p>{{ item.description }}</p>
-                                    </div>
-                                </div>
-                                <div class="about-category-usage"><strong>Uso no sistema:</strong> {{ item.usage }}</div>
-                            </article>
-                            {% endfor %}
-                        </div>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-shield-check"></i> Governança</div>
-                        <h4 class="mb-2">Regras para manter cor, tipologia e semântica alinhadas</h4>
-                    </div>
-                </div>
-                <div class="about-rule-grid">
-                    {% for rule in about_category_reference.rules %}
-                    <article class="about-rule-card">
-                        <h5>{{ rule.title }}</h5>
-                        <p>{{ rule.text }}</p>
-                    </article>
-                    {% endfor %}
-                </div>
-            </div>
-        </section>
-
-        <section class="tab-pane fade about-tab-pane" id="about-docs" role="tabpanel">
-            <div class="about-section">
-                <div class="about-section-header-row">
-                    <div>
-                        <div class="about-section-eyebrow"><i class="bi bi-book"></i> Dossiês e apoio</div>
-                        <h4 class="mb-2">Documentação separada por frente</h4>
-                        <p class="about-section-copy mb-0">A ideia aqui é deixar o Sobre navegável: visão geral em uma aba, fluxo em outra, taxonomia em outra e os dossiês técnicos separados nesta última camada.</p>
-                    </div>
-                </div>
-                <div class="about-doc-link-grid">
-                    <a class="about-doc-link" href="{{ url_for('pages.documentacao') }}">
-                        <h5><i class="bi bi-book me-2"></i>Documentação geral</h5>
-                        <p>Entrada para a base geral de documentação do GALINT, incluindo restore, operações e frentes recentes.</p>
-                    </a>
                     {% if endpoint_exists('pages.documentacao_percentual_movimentos') %}
-                    <a class="about-doc-link" href="{{ url_for('pages.documentacao_percentual_movimentos') }}">
-                        <h5><i class="bi bi-pie-chart-fill me-2"></i>Ajuda do Percentual</h5>
-                        <p>Página simples para interpretar gráficos, percentuais e leituras do relatório de movimentos.</p>
-                    </a>
+                    <tr><td class="text-nowrap"><i class="bi bi-pie-chart sobre-modulo-icone"></i><a href="{{ url_for('pages.documentacao_percentual_movimentos') }}">Percentual dos movimentos</a></td><td class="gf-muted">Como o percentual é calculado.</td></tr>
                     {% endif %}
                     {% if endpoint_exists('pages.documentacao_central_kits') %}
-                    <a class="about-doc-link" href="{{ url_for('pages.documentacao_central_kits') }}">
-                        <h5><i class="bi bi-briefcase-fill me-2"></i>Dossiê da Central de Kits</h5>
-                        <p>Bolsa-chave, montagem de kit, PDF patrimonial, perda, quebra com foto e trilha auditável completa.</p>
-                    </a>
+                    <tr><td class="text-nowrap"><i class="bi bi-briefcase sobre-modulo-icone"></i><a href="{{ url_for('pages.documentacao_central_kits') }}">Central de Kits</a></td><td class="gf-muted">Kit, bolsa-chave e custódia de ferramentas.</td></tr>
                     {% endif %}
-                </div>
-            </div>
-
-            {% if kit_doc_html %}
-            <div class="about-section">
-                <div class="about-highlight mb-4">
-                    <div>
-                        <h4><i class="bi bi-briefcase-fill text-warning me-2"></i>Central de Kits de Ferramentas</h4>
-                        <p>Mesmo conteúdo do README interno, agora posicionado na aba de documentação para não competir com a leitura institucional do Sobre.</p>
-                    </div>
-                    {% if endpoint_exists('pages.documentacao_central_kits') %}
-                    <a class="about-cta" href="{{ url_for('pages.documentacao_central_kits') }}">
-                        <i class="bi bi-journal-richtext"></i>
-                        Abrir Dossiê Completo
-                    </a>
-                    {% endif %}
-                </div>
-                <div class="about-doc-shell">
-                    <article class="about-doc-content">{{ kit_doc_html | safe }}</article>
-                </div>
-            </div>
-            {% endif %}
-        </section>
-    </div>
+                </tbody>
+            </table>
+        </div>
+    </section>
 </div>
 {% endblock %}
 
-{% block extra_js %}
-{{ super() }}
+{% block scripts %}
 <script>
-    (() => {
-        const tabButtons = Array.from(document.querySelectorAll('.about-tabs [data-bs-target]'));
-        if (!tabButtons.length || !window.bootstrap?.Tab) {
-            return;
-        }
-
-        const activateTabFromHash = () => {
-            const hash = window.location.hash;
-            if (!hash) {
-                return;
-            }
-            const targetButton = tabButtons.find((button) => button.dataset.bsTarget === hash);
-            if (!targetButton) {
-                return;
-            }
-            window.bootstrap.Tab.getOrCreateInstance(targetButton).show();
-        };
-
-        tabButtons.forEach((button) => {
-            button.addEventListener('shown.bs.tab', (event) => {
-                const target = event.target.getAttribute('data-bs-target');
-                if (target) {
-                    history.replaceState(null, '', target);
-                }
-            });
-        });
-
-        activateTabFromHash();
-    })();
+// Abas sem recarregar; a aba aberta fica no endereço (#categorias…) para voltar nela.
+(function () {
+    const nav = document.querySelector('[data-gf-tabs]');
+    if (!nav) return;
+    const links = Array.from(nav.querySelectorAll('[data-gf-tab]'));
+    const panes = Array.from(document.querySelectorAll('[data-gf-pane]'));
+    function show(name) {
+        if (!panes.some((pane) => pane.dataset.gfPane === name)) name = links[0].dataset.gfTab;
+        links.forEach((link) => link.classList.toggle('active', link.dataset.gfTab === name));
+        panes.forEach((pane) => { pane.hidden = pane.dataset.gfPane !== name; });
+    }
+    links.forEach((link) => link.addEventListener('click', (event) => {
+        event.preventDefault();
+        show(link.dataset.gfTab);
+        history.replaceState(null, '', '#' + link.dataset.gfTab);
+    }));
+    window.addEventListener('hashchange', () => show((location.hash || '').replace('#', '')));
+    show((location.hash || '').replace('#', ''));
+})();
 </script>
 {% endblock %}

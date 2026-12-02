@@ -282,6 +282,137 @@
     background: #f8fafc;
 }
 
+/* ---------- números-resumo, etiquetas e avisos (01/12/2026) ----------
+ * Usados no Sobre, em Backup e ConversionEngine e em Ferramentas, no mesmo visual da Documentos Fiscais.
+ *   .gf-stats  faixa de números: <div class="gf-stats"><div class="gf-stat"><span>Rótulo</span><strong>12</strong></div></div>
+ *   .gf-chip   etiqueta pequena (.ok, .warn, .danger, .accent).
+ *   .gf-note   aviso numa linha (.ok, .warn, .danger).
+ */
+/* Os números esticam para encher cada linha (flex): a linha incompleta não deixa vão; o 1 px entre eles
+   é o fundo da faixa aparecendo. */
+.gf-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    background: var(--gf-panel-line);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+.gf-stat {
+    display: block;
+    flex: 1 1 140px;
+    min-width: 0;
+    padding: 8px 14px;
+    background: var(--gf-panel);
+    color: var(--gf-text);
+    text-decoration: none;
+}
+
+a.gf-stat:hover {
+    background: var(--gf-soft);
+    color: var(--gf-text);
+}
+
+.gf-stat > span {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--gf-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gf-stat > strong {
+    display: block;
+    font-size: 1.05rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gf-stat.is-ok > strong { color: var(--gf-ok); }
+.gf-stat.is-warn > strong { color: var(--gf-warn); }
+.gf-stat.is-danger > strong { color: var(--gf-danger); }
+.gf-stat.is-accent > strong { color: var(--gf-accent); }
+
+.gf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.5;
+    border-radius: 999px;
+    background: #eef1f5;
+    color: #374151;
+    border: 1px solid #dde2e8;
+    white-space: nowrap;
+}
+
+.gf-chip.ok { background: #eaf6ec; border-color: #c4e3c9; color: #1f6b2a; }
+.gf-chip.warn { background: #fff5e0; border-color: #f1dca4; color: #7a4d00; }
+.gf-chip.danger { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+.gf-chip.accent { background: var(--gf-accent); border-color: var(--gf-accent); color: var(--gf-on-accent); }
+
+.gf-note {
+    border: 1px solid var(--gf-panel-line);
+    border-radius: var(--gf-radius);
+    background: var(--gf-soft);
+    padding: 8px 12px;
+    font-size: 0.86rem;
+    color: var(--gf-text);
+}
+
+.gf-note.ok { background: #eef8f0; border-color: #c4e3c9; color: #1f5f28; }
+.gf-note.warn { background: #fff8e6; border-color: #f1dca4; color: #6b4a00; }
+.gf-note.danger { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+
+.gf-muted {
+    color: #6b7280;
+    font-size: 0.8rem;
+}
+
+.gf-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.gf-details > summary {
+    cursor: pointer;
+    font-size: 0.86rem;
+    color: var(--gf-label);
+    user-select: none;
+}
+
+.gf-details[open] > summary {
+    margin-bottom: 8px;
+}
+
+.gf-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.gf-panel-head .gf-title {
+    margin: 0;
+}
+
+/* abas dentro da própria página (sem recarregar): <nav class="gf-tabs" data-gf-tabs>…<a href="#x" data-gf-tab="x"> */
+.gf-pane[hidden] {
+    display: none !important;
+}
+
 @media (max-width: 768px) {
     .gf-panel {
         padding: 12px;

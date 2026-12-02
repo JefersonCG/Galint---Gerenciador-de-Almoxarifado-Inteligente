@@ -24,6 +24,62 @@ def _require_admin() -> None:
         abort(403)
 
 
+def _sim(valor: str | None) -> bool:
+    return str(valor or "").strip().lower() in {"1", "true", "sim", "on"}
+
+
+@blueprint.get("/")
+@login_required
+def index():
+    """Ferramentas numa página só (01/12/2026): kits e custódia, reparo, perdas e quebras, em abas.
+
+    Substitui as listas da Central de Kits, de Auditar Ferramentas e de Em reparo (os endereços antigos trazem
+    para cá, com os mesmos filtros). Os detalhes de cada kit, colaborador e reparo continuam onde estavam.
+    """
+    from flask import render_template
+
+    from ..services import ferramentas_painel
+
+    aba = (request.args.get("aba") or "colaboradores").strip().lower()
+    if aba not in ferramentas_painel.ABAS:
+        aba = "colaboradores"
+
+    employees = tool_custody_service.get_all_employees_with_tools()
+    perdas = ferramentas_painel.perdas_e_quebras()
+    contexto: dict = {
+        "aba": aba,
+        "resumo": ferramentas_painel.resumo(employees, perdas=perdas),
+        "pode_gerir": bool(getattr(current_user, "is_admin", False)),
+    }
+
+    if aba == "colaboradores":
+        filtros = {
+            "busca": (request.args.get("busca") or "").strip(),
+            "grupo": (request.args.get("grupo") or "todos").strip() or "todos",
+            "custodia": (request.args.get("custodia") or "todos").strip() or "todos",
+            "so_pendencias": _sim(request.args.get("pendencias")),
+        }
+        contexto["filtros"] = filtros
+        contexto["painel"] = ferramentas_painel.colaboradores(**filtros, employees=employees)
+    elif aba == "reparo":
+        filtros = {
+            "busca": (request.args.get("busca") or "").strip(),
+            "status": (request.args.get("status") or "").strip(),
+            "so_abertos": _sim(request.args.get("abertos")),
+        }
+        contexto["filtros"] = filtros
+        contexto["reparos"] = ferramentas_painel.reparos(**filtros)
+        # Outras telas abrem o "novo reparo" já com o item (?codigo_item=...), como na lista antiga.
+        contexto["novo_reparo_codigo"] = (request.args.get("codigo_item") or "").strip()
+    else:
+        for row in perdas:
+            foto_path = row.get("foto_path")
+            row["foto_url"] = url_for("static", filename=foto_path) if foto_path else None
+        contexto["perdas"] = perdas
+
+    return render_template("ferramentas/index.html", **contexto)
+
+
 @blueprint.get("/retirar")
 @login_required
 def retirar_page():

@@ -35,16 +35,6 @@
                     </a>
                     % endfor
                 </div>
-                % elif entry['type'] == 'toggle':
-                <div class="sidebar-link d-flex align-items-center justify-content-between" style="cursor: default;">
-                    <span>
-                        <i class="bi ${entry['icon']}"></i>
-                        <span>${entry['label']}</span>
-                    </span>
-                    <div class="form-check form-switch m-0">
-                        <input class="form-check-input" type="checkbox" id="${entry['input_id']}" aria-label="Alternar assistente">
-                    </div>
-                </div>
                 % else:
                 <a class="sidebar-link ${'active' if entry['active'] else ''}" href="${entry['href']}">
                     % if entry['icon']:

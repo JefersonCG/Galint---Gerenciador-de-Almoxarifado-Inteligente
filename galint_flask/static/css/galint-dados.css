@@ -1,0 +1,134 @@
+/*
+ * Backup e ConversionEngine (01/12/2026): as duas páginas viraram abas de uma só, no padrão claro de
+ * galint-form.css (molde da Documentos Fiscais). Troca o tema escuro antigo (degradês, cantos de 30 px).
+ * As classes ce-* continuam porque o script do ConversionEngine monta o resultado com elas.
+ */
+.gd-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+    gap: 12px;
+}
+
+/* ---------- barra de andamento ---------- */
+.gd-progress {
+    height: 14px;
+    border-radius: 999px;
+    background: var(--gf-readonly);
+    border: 1px solid var(--gf-line);
+    overflow: hidden;
+}
+
+.gd-progress-bar {
+    height: 100%;
+    width: 0;
+    background: var(--gf-accent);
+    color: var(--gf-on-accent);
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 12px;
+    text-align: center;
+    transition: width 0.35s ease;
+}
+
+/* ---------- janela do pacote completo ---------- */
+.gd-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1080;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(17, 24, 39, 0.35);
+}
+
+.gd-overlay.is-visible {
+    display: flex;
+}
+
+.gd-overlay-card {
+    width: min(100%, 480px);
+    background: var(--gf-panel);
+    border: 1px solid var(--gf-panel-line);
+    border-top: 3px solid var(--gf-accent);
+    border-radius: 4px;
+    padding: 16px 18px;
+    color: var(--gf-text);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+
+/* ---------- peças montadas pelo script do ConversionEngine ---------- */
+.ce-soft {
+    border: 1px solid var(--gf-panel-line);
+    border-radius: var(--gf-radius);
+    background: var(--gf-soft);
+    padding: 8px 10px;
+    font-size: 0.86rem;
+}
+
+.ce-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border: 1px solid #dde2e8;
+    background: #eef1f5;
+    color: #374151;
+    white-space: nowrap;
+}
+
+.ce-status-success { background: #eaf6ec; border-color: #c4e3c9; color: #1f6b2a; }
+.ce-status-warning { background: #fff5e0; border-color: #f1dca4; color: #7a4d00; }
+.ce-status-danger { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+
+.ce-log-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    max-height: 340px;
+    overflow: auto;
+    font-size: 0.84rem;
+}
+
+.ce-log-list li {
+    padding: 6px 0;
+    border-bottom: 1px solid #edf0f3;
+}
+
+.ce-log-list small {
+    display: block;
+    color: var(--gf-label);
+    font-size: 0.72rem;
+}
+
+.ce-docs {
+    font-size: 0.88rem;
+    line-height: 1.6;
+    color: var(--gf-text);
+}
+
+.ce-docs h1,
+.ce-docs h2,
+.ce-docs h3 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 14px 0 6px;
+}
+
+.ce-docs .doc-code,
+.ce-docs pre {
+    background: var(--gf-soft);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: var(--gf-radius);
+    padding: 8px 10px;
+    font-size: 0.8rem;
+}
+
+@media (max-width: 992px) {
+    .gd-grid {
+        grid-template-columns: 1fr;
+    }
+}

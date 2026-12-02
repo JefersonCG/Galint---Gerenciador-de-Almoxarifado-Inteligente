@@ -21,67 +21,16 @@ bp = Blueprint("tool_custody", __name__, url_prefix="/controle-ferramentas")
 @bp.route("/")
 @login_required
 def index():
-    """Lista todos os funcionários com ferramentas ativas."""
-    # Buscar parâmetros de pesquisa e filtro
-    search = request.args.get("search", "").strip()
-    setor_filter = request.args.get("setor", "")
-    alert_only = request.args.get("alert_only", "") == "true"
-    tipo_custodia_filter = request.args.get("tipo_custodia", "todos")  # Padrão: mostrar todos
-    
-    # Obter lista de funcionários
-    employees = tool_custody_service.get_all_employees_with_tools()
-    
-    # Aplicar filtros
-    if search:
-        search_lower = search.lower()
-        employees = [
-            e for e in employees
-            if search_lower in e["nome"].lower() 
-            or search_lower in e["matricula"].lower()
-            or any(search_lower in tool.get("codigo_item", "").lower() for tool in e.get("tools", []))
-        ]
-    
-    if setor_filter:
-        employees = [e for e in employees if e["setor"] == setor_filter]
-    
-    if alert_only:
-        employees = [e for e in employees if e["has_alerts"]]
-    
-    # Filtrar por tipo de custódia (diária/permanente/todos)
-    if tipo_custodia_filter == "diaria":
-        employees = [e for e in employees if e.get("has_temporaria", False)]
-    elif tipo_custodia_filter == "permanente":
-        employees = [e for e in employees if e.get("has_permanente", False)]
-    # Se "todos", não filtra
-    
-    # Obter lista de setores únicos para o filtro
-    all_employees = tool_custody_service.get_all_employees_with_tools()
-    setores = sorted(list(set(e["setor"] for e in all_employees)))
-    
-    # Estatísticas
-    stats = tool_custody_service.get_statistics()
-    lost_broken_tools = tool_custody_service.list_lost_broken_tools(limit=500)
-    lost_broken_stats = {
-        "total": len(lost_broken_tools),
-        "perdidas": sum(1 for row in lost_broken_tools if row.get("kind") == "perdida"),
-        "quebradas": sum(1 for row in lost_broken_tools if row.get("kind") == "quebrada"),
-        "valor_total": sum(float(row.get("valor_total") or 0.0) for row in lost_broken_tools),
-    }
-    for row in lost_broken_tools:
-        foto_path = row.get("foto_path")
-        row["foto_url"] = url_for("static", filename=foto_path) if foto_path else None
-    
-    return render_template(
-        "tool_custody/index.html",
-        employees=employees,
-        setores=setores,
-        search=search,
-        setor_filter=setor_filter,
-        alert_only=alert_only,
-        tipo_custodia_filter=tipo_custodia_filter,
-        stats=stats,
-        lost_broken_tools=lost_broken_tools,
-        lost_broken_stats=lost_broken_stats,
+    """Auditar Ferramentas virou a aba Colaboradores de Ferramentas (01/12/2026); busca, custódia e alertas vão junto."""
+    tipo_custodia = (request.args.get("tipo_custodia") or "").strip()
+    return redirect(
+        url_for(
+            "ferramentas.index",
+            aba="colaboradores",
+            busca=(request.args.get("search") or "").strip() or None,
+            custodia=tipo_custodia if tipo_custodia in {"permanente", "diaria"} else None,
+            pendencias="1" if request.args.get("alert_only", "") == "true" else None,
+        )
     )
 
 

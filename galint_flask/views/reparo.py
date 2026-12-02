@@ -41,32 +41,16 @@ def _require_admin_or_supervisor() -> None:
 @blueprint.route("/", methods=["GET"])
 @login_required
 def listar_reparos():
-    """Página principal de listagem de reparos."""
-    # Filtros da URL
-    status_filtro = request.args.get("status")
-    busca = request.args.get("busca", "").strip()
-    apenas_abertos = request.args.get("abertos") == "1"
-    
-    # Buscar reparos
-    if busca:
-        reparos = reparo_service.buscar_reparos(busca, limit=100)
-    else:
-        reparos = reparo_service.listar_reparos(
-            status=status_filtro,
-            apenas_abertos=apenas_abertos,
-            limit=100
+    """A lista de reparos virou a aba "Em reparo" de Ferramentas (01/12/2026); filtros e ?codigo_item vão junto."""
+    return redirect(
+        url_for(
+            "ferramentas.index",
+            aba="reparo",
+            busca=(request.args.get("busca") or "").strip() or None,
+            status=(request.args.get("status") or "").strip() or None,
+            abertos="1" if request.args.get("abertos") == "1" else None,
+            codigo_item=(request.args.get("codigo_item") or "").strip() or None,
         )
-    
-    # Estatísticas
-    stats = reparo_service.get_estatisticas()
-    
-    return render_template(
-        "reparo/list.html",
-        reparos=reparos,
-        stats=stats,
-        status_filtro=status_filtro,
-        busca=busca,
-        apenas_abertos=apenas_abertos,
     )
 
 

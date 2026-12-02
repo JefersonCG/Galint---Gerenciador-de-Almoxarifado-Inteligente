@@ -1,0 +1,248 @@
+/*
+ * Ferramentas numa página só (01/12/2026), no padrão claro de galint-form.css (molde da Documentos Fiscais).
+ * Aqui só o que a página tem de próprio: a foto das perdas, as sugestões do novo reparo e o modal da bolsa
+ * (classes kit-assignment-*, que o script trazido da Central de Kits monta). As cores seguem a Aparência.
+ */
+.ferr-foto {
+    width: 40px;
+    height: 40px;
+    object-fit: cover;
+    border-radius: 3px;
+    border: 1px solid var(--gf-panel-line);
+    background: var(--gf-soft);
+}
+
+.ferr-foto-vazia {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #9aa3ad;
+}
+
+.ferr-sugestoes {
+    position: absolute;
+    left: calc(var(--bs-gutter-x) * 0.5);
+    right: calc(var(--bs-gutter-x) * 0.5);
+    z-index: 1060;
+    display: none;
+    max-height: 220px;
+    overflow-y: auto;
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+    font-size: 0.86rem;
+}
+
+/* ---------- modal da bolsa ---------- */
+.kit-assignment-modal-dialog {
+    max-width: min(1100px, calc(100vw - 24px));
+}
+
+.kit-assignment-modal .modal-header,
+.kit-assignment-modal .modal-footer {
+    padding: 10px 16px;
+    border-color: var(--gf-panel-line);
+}
+
+.kit-assignment-modal .modal-header {
+    border-top: 3px solid var(--gf-accent);
+}
+
+.kit-assignment-modal .modal-body {
+    padding: 12px 16px;
+    background: var(--gf-soft);
+}
+
+.kit-assignment-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.kit-assignment-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.kit-assignment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 1px solid #dde2e8;
+    color: #374151;
+}
+
+.kit-assignment-search {
+    flex: 1 1 18rem;
+    max-width: 26rem;
+}
+
+.kit-assignment-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 10px;
+    align-items: stretch;
+}
+
+.kit-assignment-panel {
+    background: var(--gf-panel);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.kit-assignment-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--gf-panel-line);
+}
+
+.kit-assignment-panel-head h5 {
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+}
+
+.kit-assignment-count {
+    font-size: 0.72rem;
+    color: var(--gf-label);
+}
+
+.kit-assignment-list {
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+    max-height: 52vh;
+    overflow-y: auto;
+}
+
+.kit-assignment-middle {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+}
+
+.kit-assignment-card {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 3px;
+    background: #ffffff;
+    cursor: pointer;
+}
+
+.kit-assignment-card:hover {
+    background: #f8fafc;
+}
+
+.kit-assignment-card.active {
+    border-color: var(--gf-accent);
+    box-shadow: 0 0 0 1px var(--gf-accent);
+}
+
+.kit-assignment-card.is-pending {
+    border-left: 3px solid var(--gf-warn);
+}
+
+.kit-assignment-photo,
+.kit-assignment-photo-empty {
+    width: 44px;
+    height: 44px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--gf-soft);
+    border: 1px solid var(--gf-panel-line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #9aa3ad;
+}
+
+.kit-assignment-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.kit-assignment-card-title {
+    margin: 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.kit-assignment-card-meta,
+.kit-assignment-card-submeta {
+    font-size: 0.74rem;
+    color: #6b7280;
+}
+
+.kit-assignment-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 3px;
+}
+
+.kit-assignment-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0 6px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    border-radius: 999px;
+    background: #eef1f5;
+    border: 1px solid #dde2e8;
+    color: #374151;
+}
+
+.kit-assignment-badge.success { background: #eaf6ec; border-color: #c4e3c9; color: #1f6b2a; }
+.kit-assignment-badge.warning { background: #fff5e0; border-color: #f1dca4; color: #7a4d00; }
+
+.kit-assignment-loading,
+.kit-assignment-empty {
+    padding: 14px;
+    text-align: center;
+    font-size: 0.82rem;
+    color: #6b7280;
+}
+
+.kit-assignment-feedback {
+    display: none;
+    margin-top: 10px;
+    padding: 6px 10px;
+    border-radius: 3px;
+    font-size: 0.84rem;
+    border: 1px solid var(--gf-panel-line);
+    background: #ffffff;
+}
+
+.kit-assignment-feedback.show { display: block; }
+.kit-assignment-feedback.success { background: #eef8f0; border-color: #c4e3c9; color: #1f5f28; }
+.kit-assignment-feedback.warning { background: #fff8e6; border-color: #f1dca4; color: #6b4a00; }
+.kit-assignment-feedback.error { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+
+@media (max-width: 768px) {
+    .kit-assignment-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .kit-assignment-middle {
+        flex-direction: row;
+        justify-content: center;
+    }
+}

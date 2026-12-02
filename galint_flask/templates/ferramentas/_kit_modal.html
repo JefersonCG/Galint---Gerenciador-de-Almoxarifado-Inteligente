@@ -1,0 +1,60 @@
+{# Modal "Itens da bolsa" (associação do kit), trazido da Central de Kits em 01/12/2026, no padrão claro.
+   Abre por qualquer botão .btn-kit-associate com data-matricula e data-nome. Script: _kit_modal_script.html
+   (o mesmo da Central de Kits; os id e classes kit-assignment-* continuam os mesmos). #}
+<div class="modal fade" id="kitAssignmentModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog kit-assignment-modal-dialog">
+        <div class="modal-content kit-assignment-modal gf">
+            <div class="modal-header">
+                <div>
+                    <div class="gf-title mb-0"><i class="bi bi-briefcase me-1"></i>Itens da bolsa</div>
+                    <div class="gf-muted" id="kit-assignment-subtitle">Carregando...</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="kit-assignment-toolbar">
+                    <div class="kit-assignment-summary" id="kit-assignment-summary"></div>
+                    <div class="kit-assignment-search">
+                        <label class="form-label" for="kit-assignment-search">Buscar ferramenta ou EPI no estoque</label>
+                        <input class="form-control" id="kit-assignment-search" type="text" placeholder="Nome ou código">
+                    </div>
+                </div>
+
+                <div class="kit-assignment-layout">
+                    <section class="kit-assignment-panel">
+                        <div class="kit-assignment-panel-head">
+                            <h5>No estoque</h5>
+                            <span class="kit-assignment-count" id="kit-assignment-available-count">0</span>
+                        </div>
+                        <div class="kit-assignment-list" id="kit-assignment-available-list"></div>
+                    </section>
+
+                    <div class="kit-assignment-middle">
+                        <button class="btn btn-primary btn-sm" type="button" id="kit-assignment-add-btn">
+                            Adicionar <i class="bi bi-arrow-right-short"></i>
+                        </button>
+                        <button class="btn btn-outline-secondary btn-sm" type="button" id="kit-assignment-remove-btn">
+                            <i class="bi bi-arrow-left-short"></i> Remover
+                        </button>
+                    </div>
+
+                    <section class="kit-assignment-panel">
+                        <div class="kit-assignment-panel-head">
+                            <h5>Na bolsa</h5>
+                            <span class="kit-assignment-count" id="kit-assignment-selected-count">0</span>
+                        </div>
+                        <div class="kit-assignment-list" id="kit-assignment-selected-list"></div>
+                    </section>
+                </div>
+
+                <div class="kit-assignment-feedback" id="kit-assignment-feedback"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button>
+                <button type="button" class="btn btn-primary" id="kit-assignment-save-btn">
+                    <i class="bi bi-save me-1"></i>Salvar
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

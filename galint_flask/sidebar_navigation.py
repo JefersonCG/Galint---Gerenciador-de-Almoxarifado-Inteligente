@@ -63,6 +63,15 @@ def _group_item(label: str, icon: str, collapse_id: str, active: bool, children:
     }
 
 
+def _dados_link_item(path: str, backup_url: str | None, restore_backup_url: str | None, conversionengine_url: str | None) -> dict[str, Any] | None:
+    """Backup e ConversionEngine viraram uma página com duas abas (01/12/2026): uma entrada no menu."""
+    href = backup_url or conversionengine_url
+    if not href:
+        return None
+    active = _path_matches_any(path, [backup_url, restore_backup_url, conversionengine_url])
+    return _link_item("Backup e ConversionEngine", href, "bi-database", active)
+
+
 def _has_management_access() -> bool:
     if not bool(getattr(current_user, "is_authenticated", False)):
         return False
@@ -137,8 +146,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
 
     config_root_url = _optional_url("pages.config")
     aparencia_url = _optional_url("config.aparencia") if is_admin else None
-    rede_url = _optional_url("pages.config_rede")
-    telegram_url = _optional_url("telegram_config.index")
     backup_url = _optional_url("pages.config_backup")
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
@@ -148,8 +155,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
     settings_targets = [
         config_root_url,
         aparencia_url,
-        rede_url,
-        telegram_url,
         backup_url,
         restore_backup_url,
         conversionengine_url,
@@ -163,14 +168,9 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
         settings_children.append(_link_item("Painel do Sistema", config_root_url, "bi-gear-fill", path == config_root_url))
     if aparencia_url:
         settings_children.append(_link_item("Aparência", aparencia_url, "bi-palette-fill", _path_matches(path, aparencia_url)))
-    if rede_url:
-        settings_children.append(_link_item("Rede", rede_url, "bi-wifi", _path_matches(path, rede_url)))
-    if telegram_url:
-        settings_children.append(_link_item("Telegram", telegram_url, "bi-telegram", _path_matches(path, telegram_url)))
-    if backup_url:
-        settings_children.append(_link_item("Backup", backup_url, "bi-database", _path_matches(path, backup_url) or _path_matches(path, restore_backup_url)))
-    if conversionengine_url:
-        settings_children.append(_link_item("ConversionEngine", conversionengine_url, "bi-cpu", _path_matches(path, conversionengine_url)))
+    dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
+    if dados_item:
+        settings_children.append(dados_item)
     if is_admin and users_list_url:
         settings_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
     if fornecedores_url:
@@ -268,17 +268,16 @@ def build_sidebar_navigation() -> dict[str, Any]:
     # Grupos de itens (produto genérico, 24/11/2026): só administrador.
     item_grupos_url = _optional_url("item_grupos.index", enabled=is_admin)
 
-    central_kits_url = _optional_url("central_kits.index")
-    tool_custody_url = _optional_url("tool_custody.index")
-    reparo_url = _optional_url("reparo.listar_reparos")
+    # Kits, custódia e reparo numa página só, com abas (01/12/2026). Os detalhes (kit, colaborador, reparo)
+    # continuam nos endereços próprios e deixam o item "Ferramentas" aceso.
+    ferramentas_url = _optional_url("ferramentas.index")
+    ferramentas_paths = [ferramentas_url, "/controle-ferramentas", "/reparos"] if ferramentas_url else []
 
     analytics_url = _optional_url("analytics.index")
     users_list_url = _optional_url("users.list_users")
 
     config_root_url = _optional_url("pages.config")
     aparencia_url = _optional_url("config.aparencia") if is_admin else None
-    rede_url = _optional_url("pages.config_rede")
-    telegram_url = _optional_url("telegram_config.index")
     backup_url = _optional_url("pages.config_backup")
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
@@ -300,14 +299,12 @@ def build_sidebar_navigation() -> dict[str, Any]:
         path,
         [fornecedores_url, lojas_lab_url, nf_url],
     )
-    ferramentas_active = _path_matches_any(path, [central_kits_url, tool_custody_url, reparo_url])
+    ferramentas_active = _path_matches_any(path, ferramentas_paths)
     configuracoes_active = _path_matches_any(
         path,
         [
             config_root_url,
             aparencia_url,
-            rede_url,
-            telegram_url,
             backup_url,
             restore_backup_url,
             conversionengine_url,
@@ -358,15 +355,8 @@ def build_sidebar_navigation() -> dict[str, Any]:
     if suprimentos_children:
         entries.append(_group_item("Gestão de Suprimentos", "bi-briefcase-fill", "suprimentosMenu", suprimentos_active, suprimentos_children))
 
-    ferramentas_children: list[dict[str, Any]] = []
-    if central_kits_url:
-        ferramentas_children.append(_link_item("Central de Kits", central_kits_url, "bi-briefcase-fill", _path_matches(path, central_kits_url)))
-    if tool_custody_url:
-        ferramentas_children.append(_link_item("Auditar Ferramentas", tool_custody_url, "bi-search", _path_matches(path, tool_custody_url), workspace_skip=True))
-    if reparo_url:
-        ferramentas_children.append(_link_item("Em reparo...", reparo_url, "bi-wrench-adjustable", _path_matches(path, reparo_url)))
-    if ferramentas_children:
-        entries.append(_group_item("Ferramentas", "bi-tools", "ferramentasMenu", ferramentas_active, ferramentas_children))
+    if ferramentas_url:
+        entries.append(_link_item("Ferramentas", ferramentas_url, "bi-tools", ferramentas_active))
 
     power_bi_children: list[dict[str, Any]] = []
     if analytics_url and is_admin:
@@ -385,27 +375,15 @@ def build_sidebar_navigation() -> dict[str, Any]:
             configuracoes_children.append(_link_item("Painel do Sistema", config_root_url, "bi-gear-fill", path == config_root_url))
         if aparencia_url:
             configuracoes_children.append(_link_item("Aparência", aparencia_url, "bi-palette-fill", _path_matches(path, aparencia_url)))
-        if rede_url:
-            configuracoes_children.append(_link_item("Rede", rede_url, "bi-wifi", _path_matches(path, rede_url)))
-        if telegram_url:
-            configuracoes_children.append(_link_item("Telegram", telegram_url, "bi-telegram", _path_matches(path, telegram_url)))
-        if backup_url:
-            configuracoes_children.append(_link_item("Backup", backup_url, "bi-database", _path_matches(path, backup_url) or _path_matches(path, restore_backup_url)))
-        if conversionengine_url:
-            configuracoes_children.append(_link_item("ConversionEngine", conversionengine_url, "bi-cpu", _path_matches(path, conversionengine_url)))
+        dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
+        if dados_item:
+            configuracoes_children.append(dados_item)
         if is_admin and users_list_url:
             configuracoes_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
         if configuracoes_children:
             entries.append(_group_item("Configurações", "bi-gear-fill", "configuracoesMenu", configuracoes_active, configuracoes_children))
 
-    if is_authenticated:
-        entries.append({
-            "type": "toggle",
-            "label": "Assistente",
-            "icon": "bi-robot",
-            "input_id": "assistant-toggle",
-        })
-
+    # O "Assistente" (interruptor que mostrava um aviso depois de erros repetidos) saiu do sistema em 01/12/2026.
     entries.append({"type": "divider"})
     if sobre_url:
         entries.append(_link_item("Sobre", sobre_url, "", path == sobre_url))

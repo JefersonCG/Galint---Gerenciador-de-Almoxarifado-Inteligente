@@ -873,61 +873,6 @@
 
     {% block scripts %}{% endblock %}
 
-
-    <script>
-        (function () {
-            const userId = "{{ current_user.id if current_user.is_authenticated else 'anon' }}";
-            const assistantKey = `galint_assistant_enabled_${userId}`;
-            const errorKey = `galint_assistant_errors_${userId}`;
-            const toggle = document.getElementById('assistant-toggle');
-            const toastEl = document.getElementById('assistant-toast');
-
-            function isEnabled() {
-                const raw = localStorage.getItem(assistantKey);
-                return raw === null ? true : raw === '1';
-            }
-
-            function setEnabled(value) {
-                localStorage.setItem(assistantKey, value ? '1' : '0');
-            }
-
-            if (toggle) {
-                toggle.checked = isEnabled();
-                toggle.addEventListener('change', () => {
-                    setEnabled(toggle.checked);
-                });
-            }
-
-            function recordError() {
-                const now = Date.now();
-                const windowMs = 2 * 60 * 1000;
-                let items = [];
-                try {
-                    items = JSON.parse(localStorage.getItem(errorKey) || '[]');
-                } catch {
-                    items = [];
-                }
-                items.push(now);
-                items = items.filter((t) => now - t <= windowMs);
-                localStorage.setItem(errorKey, JSON.stringify(items));
-                return items.length;
-            }
-
-            function shouldShowToast() {
-                if (!isEnabled()) return false;
-                const alerts = document.querySelectorAll('.alert-danger');
-                if (!alerts.length) return false;
-                const count = recordError();
-                return count >= 2;
-            }
-
-            if (toastEl && shouldShowToast() && window.bootstrap) {
-                const toast = new bootstrap.Toast(toastEl, { delay: 8000 });
-                toast.show();
-            }
-        })();
-    </script>
-
 </body>
 
 </html>

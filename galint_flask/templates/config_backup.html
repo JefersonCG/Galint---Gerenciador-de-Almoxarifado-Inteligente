@@ -1,289 +1,110 @@
 {% extends "base.html" %}
-{% block title %}Backups{% endblock %}
+{# Backup (aba da página Backup e ConversionEngine, 01/12/2026): gerar SQL ou pacote completo, listar, apagar e
+   enviar um backup ao ConversionEngine. Padrão claro de galint-form.css, no molde da Documentos Fiscais; os id
+   usados pelo script (backupCreateForm, backupCatalogForm, completeBackupProgress*) continuam os mesmos. #}
+{% block title %}Backup{% endblock %}
 
 {% block extra_css %}
-<style>
-    .backup-shell { background: linear-gradient(180deg, #eef2f7 0%, var(--galint-neutro-050, #f8fafc) 100%); border: 1px solid rgba(148,163,184,0.18); border-radius: 28px; padding: 1.75rem; box-shadow: 0 24px 54px rgba(15,23,42,0.1); }
-    .backup-hero { position: relative; overflow: hidden; border-radius: 24px; padding: 1.6rem; margin-bottom: 1.5rem; color: var(--galint-neutro-050, #f8fafc); background: linear-gradient(135deg, var(--galint-neutro-900, #0f172a) 0%, var(--galint-neutro-850, #1e293b) 46%, var(--galint-azul-500, #2563eb) 100%); box-shadow: 0 26px 60px rgba(15,23,42,0.18); }
-    .backup-hero::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 16% 18%, rgba(59,130,246,0.22), transparent 28%), radial-gradient(circle at 84% 14%, rgba(96,165,250,0.18), transparent 22%); pointer-events: none; }
-    .backup-hero > * { position: relative; z-index: 1; }
-    .backup-eyebrow { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.38rem 0.72rem; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(226,232,240,0.14); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(226,232,240,0.9); margin-bottom: 0.9rem; }
-    .backup-title { margin: 0; font-size: clamp(1.9rem, 3vw, 2.5rem); font-weight: 800; letter-spacing: -0.03em; }
-    .backup-subtitle { margin: 0.65rem 0 0; max-width: 54rem; color: rgba(226,232,240,0.82); line-height: 1.6; }
-    .backup-kpis { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-    .backup-kpi { border-radius: 22px; padding: 1.1rem; background: linear-gradient(145deg, var(--galint-neutro-900, #0f172a) 0%, var(--galint-neutro-850, #1e293b) 68%, var(--galint-neutro-700, #334155) 100%); color: var(--galint-neutro-050, #f8fafc); border: 1px solid rgba(148,163,184,0.18); box-shadow: 0 20px 42px rgba(15,23,42,0.18); }
-    .backup-kpi-label { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: rgba(226,232,240,0.72); margin-bottom: 0.45rem; }
-    .backup-kpi-value { font-size: 1.5rem; font-weight: 800; }
-    .backup-kpi-caption { font-size: 0.82rem; color: rgba(226,232,240,0.74); }
-    .backup-panel { background: linear-gradient(145deg, var(--galint-neutro-900, #0f172a) 0%, var(--galint-neutro-850, #1e293b) 100%); border: 1px solid rgba(148,163,184,0.18); border-radius: 24px; box-shadow: 0 22px 48px rgba(15,23,42,0.16); color: var(--galint-neutro-200, #e2e8f0); }
-    .backup-panel .card-header, .backup-panel .card-body { background: transparent; color: inherit; border-color: rgba(148,163,184,0.14); }
-    .backup-panel .text-muted { color: rgba(226,232,240,0.84) !important; }
-    .backup-panel .card-header { padding: 1.1rem 1.35rem 0.95rem; }
-    .backup-panel .card-body { padding: 1.25rem 1.35rem 1.35rem; }
-    .backup-panel .table { color: var(--galint-neutro-900, #0f172a); }
-    .backup-panel .table thead th { color: var(--galint-azul-600, #1d4ed8); border-color: rgba(148,163,184,0.22); text-transform: uppercase; font-size: 0.77rem; letter-spacing: 0.05em; }
-    .backup-panel .table td { color: var(--galint-neutro-900, #0f172a); border-color: rgba(148,163,184,0.18); }
-    .backup-panel .table tbody tr:hover { background: rgba(148,163,184,0.08); }
-    .backup-soft { border-radius: 18px; border: 1px solid rgba(148,163,184,0.14); background: rgba(255,255,255,0.06); padding: 1rem; }
-    .backup-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
-    .backup-badge { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; padding: 0.22rem 0.65rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-    .backup-badge-database { background: rgba(59,130,246,0.16); color: var(--galint-azul-600, #1d4ed8); border: 1px solid rgba(96,165,250,0.28); }
-    .backup-badge-complete { background: rgba(16,185,129,0.16); color: var(--galint-sucesso-700, #047857); border: 1px solid rgba(52,211,153,0.26); }
-    .backup-panel .form-check-input { width: 1.05rem; height: 1.05rem; border-color: rgba(15,23,42,0.28); }
-    .backup-panel .form-check-input:checked { background-color: var(--galint-azul-600, #1d4ed8); border-color: var(--galint-azul-600, #1d4ed8); }
-    .backup-selection-hint { color: rgba(15,23,42,0.72); }
-    .backup-progress-overlay { position: fixed; inset: 0; z-index: 1080; display: none; align-items: center; justify-content: center; padding: 1.5rem; background: rgba(2,6,23,0.7); backdrop-filter: blur(8px); }
-    .backup-progress-overlay.is-visible { display: flex; }
-    .backup-progress-card { position: relative; width: min(100%, 760px); overflow: hidden; border-radius: 30px; background: linear-gradient(155deg, var(--galint-noite-800, #0b1220) 0%, #13203b 50%, #0f766e 100%); color: var(--galint-neutro-200, #e2e8f0); border: 1px solid rgba(148,163,184,0.18); box-shadow: 0 38px 88px rgba(15,23,42,0.34); }
-    .backup-progress-card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,0.06) 0, rgba(255,255,255,0.06) 1px, transparent 1px, transparent 84px), linear-gradient(rgba(255,255,255,0.04) 0, rgba(255,255,255,0.04) 1px, transparent 1px, transparent 84px); background-size: 84px 84px; opacity: 0.18; pointer-events: none; }
-    .backup-progress-head, .backup-progress-body { position: relative; z-index: 1; }
-    .backup-progress-head { padding: 1.4rem 1.5rem 1rem; border-bottom: 1px solid rgba(148,163,184,0.16); }
-    .backup-progress-kicker { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.38rem 0.7rem; border-radius: 999px; background: rgba(15,23,42,0.42); border: 1px solid rgba(148,163,184,0.18); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700; color: rgba(226,232,240,0.84); }
-    .backup-progress-title { margin: 0.95rem 0 0.35rem; font-size: clamp(1.55rem, 2.6vw, 2.15rem); font-weight: 800; letter-spacing: -0.03em; }
-    .backup-progress-subtitle { margin: 0; max-width: 38rem; color: rgba(226,232,240,0.76); line-height: 1.6; }
-    .backup-progress-body { padding: 1.35rem 1.5rem 1.5rem; }
-    .backup-progress-metrics { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 0.85rem; margin-bottom: 1.2rem; }
-    .backup-progress-metric { padding: 0.95rem 1rem; border-radius: 18px; background: rgba(15,23,42,0.36); border: 1px solid rgba(148,163,184,0.16); }
-    .backup-progress-metric-label { display: block; margin-bottom: 0.35rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(148,163,184,0.82); }
-    .backup-progress-metric strong { display: block; font-size: 1rem; font-weight: 800; color: var(--galint-neutro-050, #f8fafc); }
-    .backup-progress-metric small { display: block; margin-top: 0.28rem; color: rgba(226,232,240,0.7); }
-    .backup-progress-bar-shell { padding: 1rem 1.05rem 1.05rem; border-radius: 22px; background: rgba(15,23,42,0.38); border: 1px solid rgba(148,163,184,0.14); }
-    .backup-progress-bar-meta { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.8rem; }
-    .backup-progress-label { font-weight: 700; color: var(--galint-neutro-050, #f8fafc); }
-    .backup-progress-percent { font-size: 1.5rem; font-weight: 800; color: #67e8f9; }
-    .backup-progress-track { position: relative; height: 16px; overflow: hidden; border-radius: 999px; background: rgba(15,23,42,0.86); border: 1px solid rgba(59,130,246,0.22); }
-    .backup-progress-fill { position: relative; height: 100%; width: 10%; border-radius: inherit; background: linear-gradient(90deg, var(--galint-ciano-400, #38bdf8) 0%, #22c55e 55%, #facc15 100%); box-shadow: 0 0 30px rgba(34,197,94,0.34); transition: width 0.35s ease; }
-    .backup-progress-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(120deg, transparent 0%, rgba(255,255,255,0.34) 28%, transparent 56%); animation: backup-progress-scan 1.6s linear infinite; }
-    .backup-progress-telemetry { display: flex; align-items: center; gap: 0.55rem; margin-top: 0.85rem; color: rgba(226,232,240,0.72); font-size: 0.92rem; }
-    .backup-progress-dot { width: 0.62rem; height: 0.62rem; border-radius: 999px; background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,0.54); animation: backup-progress-pulse 1.5s ease infinite; }
-    .backup-progress-steps { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0.9rem; margin-top: 1.15rem; }
-    .backup-progress-step { display: flex; align-items: flex-start; gap: 0.85rem; padding: 0.95rem 1rem; border-radius: 20px; background: rgba(15,23,42,0.28); border: 1px solid rgba(148,163,184,0.12); opacity: 0.58; transition: transform 0.25s ease, opacity 0.25s ease, border-color 0.25s ease, background 0.25s ease; }
-    .backup-progress-step.is-current, .backup-progress-step.is-complete { opacity: 1; }
-    .backup-progress-step.is-current { transform: translateY(-2px); border-color: rgba(103,232,249,0.4); background: rgba(8,145,178,0.18); }
-    .backup-progress-step.is-complete { border-color: rgba(74,222,128,0.36); background: rgba(20,83,45,0.28); }
-    .backup-progress-step-icon { flex: 0 0 44px; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 14px; background: rgba(15,23,42,0.54); color: rgba(226,232,240,0.78); border: 1px solid rgba(148,163,184,0.14); }
-    .backup-progress-step.is-current .backup-progress-step-icon { color: #67e8f9; border-color: rgba(103,232,249,0.28); }
-    .backup-progress-step.is-complete .backup-progress-step-icon { color: #4ade80; border-color: rgba(74,222,128,0.3); }
-    .backup-progress-step-label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(148,163,184,0.82); }
-    .backup-progress-step strong { display: block; margin-top: 0.18rem; color: var(--galint-neutro-050, #f8fafc); }
-    .backup-progress-step small { display: block; margin-top: 0.22rem; color: rgba(226,232,240,0.7); line-height: 1.45; }
-    .backup-progress-footnote { margin-top: 1rem; color: rgba(226,232,240,0.68); font-size: 0.9rem; }
-    .backup-progress-lock { overflow: hidden; }
-    @keyframes backup-progress-scan { from { transform: translateX(-120%); } to { transform: translateX(220%); } }
-    @keyframes backup-progress-pulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,0.48); } 70% { box-shadow: 0 0 0 12px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
-    @media (max-width: 768px) { .backup-shell { padding: 1rem; border-radius: 22px; } .backup-hero { padding: 1.15rem; border-radius: 20px; } .backup-kpis, .backup-progress-metrics, .backup-progress-steps { grid-template-columns: 1fr; } .backup-progress-head, .backup-progress-body { padding-inline: 1rem; } }
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-dados.css', v='20261201') }}">
 {% endblock %}
 
 {% block page_header %}{% endblock %}
 {% block content %}
-<div class="backup-shell">
-    <section class="backup-hero">
-        <div class="backup-eyebrow"><i class="bi bi-database-check"></i> Segurança operacional</div>
-        <h1 class="backup-title">Backups</h1>
-        <p class="backup-subtitle">Área dedicada a gerar e organizar cópias de segurança do banco e pacotes completos do ambiente. A restauração oficial do GALINT continua centralizada no ConversionEngine.</p>
-    </section>
+{% from 'config/_abas_dados.html' import dados_abas with context %}
+{% set checks = diagnostic.checks if diagnostic else [] %}
+{% set falhas = checks|rejectattr('ok')|list %}
+<div class="gf-page gf">
+    {% set acoes %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('pages.backup_final_checklist') }}" title="Baixar o checklist final"><i class="bi bi-clipboard2-check"></i></a>{% endset %}
+    {{ dados_abas('backup', acoes) }}
 
-    <section class="backup-kpis">
-        <article class="backup-kpi"><span class="backup-kpi-label">Backups disponíveis</span><div class="backup-kpi-value">{{ backups|length }}</div><div class="backup-kpi-caption">Arquivos prontos para retenção e uso pelo mecanismo oficial.</div></article>
-        <article class="backup-kpi"><span class="backup-kpi-label">Último arquivo</span><div class="backup-kpi-value">{{ backups[0].name if backups else 'Nenhum' }}</div><div class="backup-kpi-caption">Primeiro item listado no histórico.</div></article>
-        <article class="backup-kpi"><span class="backup-kpi-label">Restauração oficial</span><div class="backup-kpi-value">ConversionEngine</div><div class="backup-kpi-caption">Pipeline controlado de implantação, validação e progresso operacional.</div></article>
-    </section>
-    <div class="card backup-panel mb-4">
-        <div class="card-header"><strong>Prontidão do backup</strong><span class="text-muted small d-block mt-1">Validação automática do ambiente atual antes de gerar ou restaurar artefatos.</span></div>
-        <div class="card-body">
-            {% if diagnostic %}
-            <div class="backup-soft mb-3">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                    <div>
-                        <div class="fw-semibold">Status geral</div>
-                        <div class="small text-muted">{{ 'Pronto para operação' if diagnostic.ready else 'Há pontos a corrigir antes de operar' }}</div>
-                    </div>
-                    <span class="backup-badge {% if diagnostic.ready %}backup-badge-complete{% else %}backup-badge-database{% endif %}">{% if diagnostic.ready %}OK{% else %}Atenção{% endif %}</span>
-                </div>
-                <div class="small text-muted">Retenção: {% if diagnostic.retention.enabled %}{{ diagnostic.retention.days }} dias / limite {{ diagnostic.retention.count }} arquivos{% else %}desativada{% endif %}</div>
-                <div class="small mt-2 {% if diagnostic.ready %}text-success{% else %}text-warning{% endif %}">
-                    {% if diagnostic.ready %}
-                    O ambiente está coerente para gerar backup.
-                    {% else %}
-                    Corrija os itens em falha antes de depender deste fluxo em produção.
-                    {% endif %}
-                </div>
-            </div>
-            <div class="backup-soft mb-3">
-                <div class="d-flex flex-wrap gap-3 small text-muted">
-                    <div><strong class="text-white">Backup root:</strong> {{ diagnostic.backup_root }}</div>
-                    <div><strong class="text-white">Checks obrigatórios:</strong> {{ diagnostic.checks | selectattr('required') | list | length }}</div>
-                    <div><strong class="text-white">Checks opcionais:</strong> {{ diagnostic.checks | rejectattr('required') | list | length }}</div>
-                </div>
-            </div>
-            <div class="row g-3">
-                {% for check in diagnostic.checks %}
-                <div class="col-12 col-lg-6">
-                    <div class="backup-soft h-100">
-                        <div class="d-flex justify-content-between align-items-start gap-3">
-                            <div>
-                                <div class="fw-semibold">{{ check.name }}</div>
-                                <div class="small text-muted mt-1">{{ check.detail }}</div>
-                            </div>
-                            <span class="backup-badge {% if check.ok %}backup-badge-complete{% else %}backup-badge-database{% endif %}">{% if check.ok %}OK{% else %}Falha{% endif %}</span>
-                        </div>
-                    </div>
-                </div>
+    <div class="gf-stats">
+        <div class="gf-stat {{ 'is-ok' if diagnostic and diagnostic.ready else 'is-warn' }}"><span>Situação</span><strong>{{ 'Pronto' if diagnostic and diagnostic.ready else 'Atenção' }}</strong></div>
+        <div class="gf-stat"><span>Backups</span><strong>{{ backups|length }}</strong></div>
+        <div class="gf-stat"><span>Último</span><strong title="{{ backups[0].name if backups else '' }}">{{ backups[0].created if backups else '—' }}</strong></div>
+        <div class="gf-stat"><span>Retenção</span><strong>{% if diagnostic and diagnostic.retention.enabled %}{{ diagnostic.retention.days }} dias · {{ diagnostic.retention.count }}{% else %}Desligada{% endif %}</strong></div>
+    </div>
+
+    {% if not diagnostic %}
+    <div class="gf-note warn mb-2">Não foi possível conferir o ambiente agora.</div>
+    {% elif falhas %}
+    <div class="gf-note warn mb-2">
+        {% for check in falhas %}<div><strong>{{ check.name }}</strong> — {{ check.detail }}</div>{% endfor %}
+    </div>
+    {% endif %}
+
+    <form class="gf-panel gf-toolbar mb-2" method="post" action="{{ url_for('pages.create_backup') }}" id="backupCreateForm">
+        <input type="hidden" name="selected_backup_kind" id="backupCreateKind" value="">
+        <button class="btn btn-primary" type="submit" name="backup_kind" value="database"><i class="bi bi-database-down me-1"></i>Gerar backup SQL</button>
+        <button class="btn btn-outline-primary" type="submit" name="backup_kind" value="complete" data-backup-progress="complete"><i class="bi bi-file-earmark-zip me-1"></i>Gerar pacote completo</button>
+        {% if diagnostic %}
+        <details class="gf-details ms-auto align-self-center">
+            <summary>Verificações ({{ checks|length - falhas|length }}/{{ checks|length }} ok)</summary>
+            <table class="gf-table table mb-0">
+                <tbody>
+                    {% for check in checks %}
+                    <tr>
+                        <td>{{ check.name }}{% if not check.required %} <span class="gf-muted">(opcional)</span>{% endif %}</td>
+                        <td class="gf-muted">{{ check.detail }}</td>
+                        <td class="text-end"><span class="gf-chip {{ 'ok' if check.ok else 'danger' }}">{{ 'OK' if check.ok else 'Falha' }}</span></td>
+                    </tr>
+                    {% endfor %}
+                    <tr><td>Pasta</td><td class="gf-muted" colspan="2">{{ diagnostic.backup_root }}</td></tr>
+                </tbody>
+            </table>
+        </details>
+        {% endif %}
+    </form>
+
+    <form class="gf-panel p-0" method="post" action="{{ url_for('pages.delete_backup') }}" id="backupCatalogForm">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th style="width: 2rem">{% if backups %}<input class="form-check-input" type="checkbox" id="backupSelectAll" aria-label="Selecionar todos">{% endif %}</th>
+                    <th>Arquivo</th><th>Tipo</th><th>Data</th><th class="text-end">Tamanho</th><th>Uso</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for backup in backups %}
+                <tr>
+                    <td><input class="form-check-input backup-checkbox" type="checkbox" name="backup_names" value="{{ backup.name }}" aria-label="{{ backup.name }}"></td>
+                    <td class="text-break">{{ backup.name }}</td>
+                    <td><span class="gf-chip {{ 'ok' if backup.kind == 'complete' else '' }}">{{ 'Pacote completo' if backup.kind == 'complete' else 'Banco SQL' }}</span></td>
+                    <td class="text-nowrap">{{ backup.created }}</td>
+                    <td class="text-end text-nowrap">{{ backup.size }}</td>
+                    <td class="gf-muted">{{ backup.restore_hint }}{% if backup.manifest_version and backup.manifest_version != '-' %} · manifesto v{{ backup.manifest_version }}{% endif %}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">Nenhum backup.</td></tr>
                 {% endfor %}
-            </div>
-            {% else %}
-            <p class="text-muted mb-0">Não foi possível calcular o diagnóstico do backup neste momento.</p>
+            </tbody>
+        </table>
+        {% if backups %}
+        <div class="gf-toolbar justify-content-end p-2 border-top">
+            {% if endpoint_exists('pages.conversionengine_start_from_backup') and current_user.is_admin %}
+            <button class="btn btn-outline-primary btn-sm" type="submit" formaction="{{ url_for('pages.conversionengine_start_from_backup') }}" data-action="conversionengine"><i class="bi bi-cpu me-1"></i>Enviar ao ConversionEngine</button>
             {% endif %}
+            <button class="btn btn-outline-danger btn-sm" type="submit" data-action="delete" onclick="return confirm('Apagar os backups selecionados?');"><i class="bi bi-trash me-1"></i>Apagar</button>
         </div>
-    </div>
-    <div class="card backup-panel mb-4">
-        <div class="card-body">
-            <h5 class="card-title">Gerar backup</h5>
-            <p class="card-text text-muted">Use o backup SQL para recuperacao do banco e o pacote completo para enviar ao ConversionEngine com dump, manifesto e artefatos de disco relevantes.</p>
-            <div class="backup-soft mb-3">
-                <div class="small text-muted">O pacote completo gera um arquivo .zip com o dump SQL dentro e um manifest.json para validacao em staging pelo ConversionEngine. O .sql interno e transitorio e nao deve aparecer como artefato final separado.</div>
-            </div>
-            <form method="post" action="{{ url_for('pages.create_backup') }}" id="backupCreateForm">
-                <input type="hidden" name="selected_backup_kind" id="backupCreateKind" value="">
-                <div class="backup-actions">
-                    <button class="btn btn-primary rounded-pill px-4" type="submit" name="backup_kind" value="database">Gerar backup SQL</button>
-                    <button class="btn btn-outline-success rounded-pill px-4" type="submit" name="backup_kind" value="complete" data-backup-progress="complete">Gerar pacote completo</button>
-                    <a class="btn btn-outline-info rounded-pill px-4" href="{{ url_for('pages.config_conversionengine') }}">Abrir restaurador oficial</a>
-                    <a class="btn btn-outline-warning rounded-pill px-4" href="{{ url_for('pages.backup_final_checklist') }}">Baixar checklist final</a>
-                    <a class="btn btn-outline-secondary rounded-pill px-4" href="{{ url_for('pages.config') }}">Voltar</a>
-                </div>
-            </form>
-        </div>
-    </div>
+        {% endif %}
+    </form>
+</div>
 
-    <div class="card backup-panel">
-        <div class="card-header"><strong>Arquivos de backup</strong><span class="text-muted small d-block mt-1">Gerencie as cópias geradas localmente. A restauração foi centralizada no ConversionEngine.</span></div>
-        <div class="card-body">
-            {% if backups %}
-            <form method="post" action="{{ url_for('pages.delete_backup') }}" id="backupCatalogForm">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="backupSelectAll">
-                        <label class="form-check-label backup-selection-hint" for="backupSelectAll">Selecionar todos os backups visíveis</label>
-                    </div>
-                    <div class="small backup-selection-hint">Para excluir, pode marcar vários. Para enviar ao ConversionEngine, selecione apenas um.</div>
-                </div>
-                <div class="table-responsive mb-3">
-                    <table class="table table-sm align-middle mb-0">
-                        <thead>
-                            <tr><th></th><th>Backup</th><th>Tipo</th><th>Data</th><th>Tamanho</th><th>Uso</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for backup in backups %}
-                            <tr>
-                                <td><div class="form-check"><input class="form-check-input backup-checkbox" type="checkbox" name="backup_names" value="{{ backup.name }}"></div></td>
-                                <td>{{ backup.name }}</td>
-                                <td>
-                                    <span class="backup-badge {% if backup.kind == 'complete' %}backup-badge-complete{% else %}backup-badge-database{% endif %}">
-                                        {% if backup.kind == 'complete' %}Pacote completo{% else %}Banco SQL{% endif %}
-                                    </span>
-                                </td>
-                                <td>{{ backup.created }}</td>
-                                <td>{{ backup.size }}</td>
-                                <td>
-                                    <div>{{ backup.restore_hint }}</div>
-                                    {% if backup.manifest_version and backup.manifest_version != '-' %}
-                                    <div class="small text-muted">Manifesto v{{ backup.manifest_version }}</div>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <div class="backup-actions justify-content-end">
-                    <button class="btn btn-outline-info rounded-pill px-4" type="submit" formaction="{{ url_for('pages.conversionengine_start_from_backup') }}" data-action="conversionengine">Enviar ao ConversionEngine</button>
-                    <button class="btn btn-outline-danger rounded-pill px-4" type="submit" data-action="delete" onclick="return confirm('Apagar os backups selecionados?');">Apagar backups selecionados</button>
-                </div>
-            </form>
-            {% else %}
-            <p class="text-muted mb-0">Nenhum backup disponível. Gere um backup antes de realizar uma implantação pelo ConversionEngine.</p>
-            {% endif %}
+<div class="gd-overlay" id="completeBackupProgress" aria-hidden="true">
+    <div class="gd-overlay-card" role="status" aria-live="polite" aria-atomic="true">
+        <div class="gf-title mb-1">Gerando pacote completo</div>
+        <div class="gf-muted mb-2">Não feche a janela.</div>
+        <div class="d-flex justify-content-between small mb-1">
+            <span id="completeBackupProgressLabel">Conferindo o ambiente</span>
+            <strong id="completeBackupProgressPercent">10%</strong>
         </div>
+        <div class="gd-progress"><div class="gd-progress-bar" id="completeBackupProgressFill"></div></div>
+        <div class="gf-muted mt-2" id="completeBackupProgressTelemetry">Preparando.</div>
     </div>
 </div>
-<div class="backup-progress-overlay" id="completeBackupProgress" aria-hidden="true">
-    <div class="backup-progress-card" role="status" aria-live="polite" aria-atomic="true">
-        <div class="backup-progress-head">
-            <span class="backup-progress-kicker"><i class="bi bi-cpu"></i> Orquestração ERP</span>
-            <h2 class="backup-progress-title">Gerando pacote completo</h2>
-            <p class="backup-progress-subtitle">O GALINT está consolidando dump SQL, manifesto e artefatos operacionais em um único lote para o ConversionEngine.</p>
-        </div>
-        <div class="backup-progress-body">
-            <div class="backup-progress-metrics">
-                <div class="backup-progress-metric">
-                    <span class="backup-progress-metric-label">Fluxo</span>
-                    <strong>Backup completo</strong>
-                    <small>Pipeline de empacotamento integral</small>
-                </div>
-                <div class="backup-progress-metric">
-                    <span class="backup-progress-metric-label">Motor</span>
-                    <strong>BackupService</strong>
-                    <small>Orquestra dump, manifesto e ZIP</small>
-                </div>
-                <div class="backup-progress-metric">
-                    <span class="backup-progress-metric-label">Status</span>
-                    <strong>Em processamento</strong>
-                    <small>Aguarde a resposta do servidor</small>
-                </div>
-            </div>
-            <div class="backup-progress-bar-shell">
-                <div class="backup-progress-bar-meta">
-                    <span class="backup-progress-label" id="completeBackupProgressLabel">Inicializando rotina de empacotamento</span>
-                    <span class="backup-progress-percent" id="completeBackupProgressPercent">10%</span>
-                </div>
-                <div class="backup-progress-track" aria-hidden="true">
-                    <div class="backup-progress-fill" id="completeBackupProgressFill"></div>
-                </div>
-                <div class="backup-progress-telemetry">
-                    <span class="backup-progress-dot"></span>
-                    <span id="completeBackupProgressTelemetry">Reservando recursos e preparando validações iniciais.</span>
-                </div>
-            </div>
-            <div class="backup-progress-steps">
-                <div class="backup-progress-step is-current" data-progress-step="0">
-                    <div class="backup-progress-step-icon"><i class="bi bi-shield-check"></i></div>
-                    <div>
-                        <span class="backup-progress-step-label">Etapa 01</span>
-                        <strong>Validar prontidão</strong>
-                        <small>Confere checks obrigatórios e consistência operacional.</small>
-                    </div>
-                </div>
-                <div class="backup-progress-step" data-progress-step="1">
-                    <div class="backup-progress-step-icon"><i class="bi bi-database-gear"></i></div>
-                    <div>
-                        <span class="backup-progress-step-label">Etapa 02</span>
-                        <strong>Gerar snapshot SQL</strong>
-                        <small>Captura o estado atual do banco para restauração controlada.</small>
-                    </div>
-                </div>
-                <div class="backup-progress-step" data-progress-step="2">
-                    <div class="backup-progress-step-icon"><i class="bi bi-box-seam"></i></div>
-                    <div>
-                        <span class="backup-progress-step-label">Etapa 03</span>
-                        <strong>Agregar artefatos</strong>
-                        <small>Coleta manifesto, ativos de disco e metadados do ambiente.</small>
-                    </div>
-                </div>
-                <div class="backup-progress-step" data-progress-step="3">
-                    <div class="backup-progress-step-icon"><i class="bi bi-file-earmark-zip"></i></div>
-                    <div>
-                        <span class="backup-progress-step-label">Etapa 04</span>
-                        <strong>Compactar pacote final</strong>
-                        <small>Fecha o lote ZIP e devolve o catálogo atualizado para a tela.</small>
-                    </div>
-                </div>
-            </div>
-            <div class="backup-progress-footnote">Não feche a janela enquanto o pacote estiver sendo consolidado. O progresso exibido acompanha a orquestração esperada do processo.</div>
-        </div>
-    </div>
-</div>
+{% endblock %}
+
+{% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const createForm = document.getElementById('backupCreateForm');
@@ -293,84 +114,38 @@ document.addEventListener('DOMContentLoaded', function () {
     const progressPercent = document.getElementById('completeBackupProgressPercent');
     const progressLabel = document.getElementById('completeBackupProgressLabel');
     const progressTelemetry = document.getElementById('completeBackupProgressTelemetry');
-    const progressSteps = Array.from(document.querySelectorAll('[data-progress-step]'));
+    // Etapas que a barra mostra enquanto o servidor monta o pacote (o servidor não informa o andamento real).
     const progressPlan = [
-        {
-            milestone: 12,
-            label: 'Validando prontidão do ambiente',
-            telemetry: 'Executando verificações preliminares do fluxo de backup.'
-        },
-        {
-            milestone: 34,
-            label: 'Gerando snapshot SQL transacional',
-            telemetry: 'Consolidando o estado atual do banco para restauração segura.'
-        },
-        {
-            milestone: 62,
-            label: 'Coletando artefatos operacionais',
-            telemetry: 'Inventariando manifesto, arquivos de apoio e metadados do ambiente.'
-        },
-        {
-            milestone: 84,
-            label: 'Compactando o lote final',
-            telemetry: 'Fechando o ZIP e sincronizando o retorno para o catálogo.'
-        }
+        { milestone: 10, label: 'Conferindo o ambiente', telemetry: 'Verificações do backup.' },
+        { milestone: 34, label: 'Copiando o banco', telemetry: 'Gerando o SQL do estado atual.' },
+        { milestone: 62, label: 'Juntando os arquivos', telemetry: 'Fotos, logos, códigos de barras e manifesto.' },
+        { milestone: 84, label: 'Compactando', telemetry: 'Fechando o ZIP.' },
     ];
-    const progressThresholds = [12, 34, 62, 84];
 
     function syncCreateKind(submitter) {
         if (!createKindField) return '';
-
-        const nextKind = submitter ? String(submitter.value || submitter.dataset.backupKind || '').trim().toLowerCase() : '';
+        const nextKind = submitter ? String(submitter.value || '').trim().toLowerCase() : '';
         createKindField.value = nextKind;
         return nextKind;
     }
 
     function renderProgress(rawValue) {
-        if (!progressFill || !progressPercent || !progressLabel || !progressTelemetry || !progressSteps.length) return;
-
         const normalized = Math.max(10, Math.min(96, Math.round(rawValue)));
-        let activeIndex = 0;
-
-        progressThresholds.forEach((threshold, index) => {
-            if (normalized >= threshold) {
-                activeIndex = index;
-            }
-        });
-
+        const step = progressPlan.filter((item) => normalized >= item.milestone).pop() || progressPlan[0];
         progressFill.style.width = normalized + '%';
         progressPercent.textContent = normalized + '%';
-        progressLabel.textContent = progressPlan[activeIndex].label;
-        progressTelemetry.textContent = progressPlan[activeIndex].telemetry;
-
-        progressSteps.forEach((step, index) => {
-            step.classList.toggle('is-complete', normalized > progressThresholds[index] + 10);
-            step.classList.toggle('is-current', index === activeIndex);
-        });
+        progressLabel.textContent = step.label;
+        progressTelemetry.textContent = step.telemetry;
     }
 
     function startCompleteProgress(submitter) {
-        if (!createForm || !progressOverlay) return;
-
         createForm.dataset.progressActive = 'true';
         progressOverlay.classList.add('is-visible');
         progressOverlay.setAttribute('aria-hidden', 'false');
-        document.body.classList.add('backup-progress-lock');
-
-        const createButtons = createForm.querySelectorAll('button[type="submit"]');
-        createButtons.forEach((button) => {
-            button.disabled = true;
-        });
-
-        if (submitter) {
-            submitter.classList.remove('btn-outline-success');
-            submitter.classList.add('btn-success');
-            submitter.textContent = 'Processando pacote...';
-        }
-
+        createForm.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = true; });
+        if (submitter) submitter.textContent = 'Gerando pacote...';
         let progressValue = 10;
         renderProgress(progressValue);
-
         window.setInterval(function () {
             const increment = progressValue < 40 ? 5 : progressValue < 72 ? 3 : progressValue < 88 ? 1.5 : 0.6;
             progressValue = Math.min(96, progressValue + increment);
@@ -379,33 +154,23 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (createForm) {
-        const createButtons = Array.from(createForm.querySelectorAll('button[type="submit"]'));
-        createButtons.forEach((button) => {
-            button.addEventListener('click', function () {
-                syncCreateKind(button);
-            });
+        createForm.querySelectorAll('button[type="submit"]').forEach((button) => {
+            button.addEventListener('click', function () { syncCreateKind(button); });
         });
-
         createForm.addEventListener('submit', function (event) {
             const submitter = event.submitter;
-            const selectedKind = syncCreateKind(submitter);
-
-            if (!submitter || selectedKind !== 'complete') {
-                return;
-            }
-
+            if (!submitter || syncCreateKind(submitter) !== 'complete') return;
             if (createForm.dataset.progressActive === 'true') {
                 event.preventDefault();
                 return;
             }
-
+            // O botão desabilitado não iria no formulário: o tipo vai pelo campo escondido.
             startCompleteProgress(submitter);
         });
     }
 
     const form = document.getElementById('backupCatalogForm');
     if (!form) return;
-
     const selectAll = document.getElementById('backupSelectAll');
     const checkboxes = Array.from(form.querySelectorAll('.backup-checkbox'));
 
@@ -416,36 +181,25 @@ document.addEventListener('DOMContentLoaded', function () {
         selectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
     }
 
-    if (selectAll) {
-        selectAll.addEventListener('change', function () {
-            checkboxes.forEach((checkbox) => {
-                checkbox.checked = selectAll.checked;
-            });
-            syncSelectAll();
-        });
-    }
-
-    checkboxes.forEach((checkbox) => {
-        checkbox.addEventListener('change', syncSelectAll);
+    selectAll?.addEventListener('change', function () {
+        checkboxes.forEach((checkbox) => { checkbox.checked = selectAll.checked; });
+        syncSelectAll();
     });
+    checkboxes.forEach((checkbox) => checkbox.addEventListener('change', syncSelectAll));
 
     form.addEventListener('submit', function (event) {
-        const submitter = event.submitter;
         const checked = checkboxes.filter((checkbox) => checkbox.checked);
-        const action = submitter ? submitter.getAttribute('data-action') : '';
-
+        const action = event.submitter ? event.submitter.getAttribute('data-action') : '';
         if (!checked.length) {
             event.preventDefault();
             window.alert('Selecione ao menos um backup.');
             return;
         }
-
         if (action === 'conversionengine' && checked.length !== 1) {
             event.preventDefault();
-            window.alert('Selecione exatamente um backup para enviar ao ConversionEngine.');
+            window.alert('Selecione um backup só para enviar ao ConversionEngine.');
         }
     });
-
     syncSelectAll();
 });
 </script>

@@ -44,27 +44,18 @@ def _require_admin_json():
 @blueprint.get("/")
 @login_required
 def index():
-    search = (request.args.get("search") or "").strip()
-    group_filter = (request.args.get("group") or "todos").strip() or "todos"
-    custody_filter = (request.args.get("custody") or "todos").strip() or "todos"
-    alert_only = (request.args.get("alert_only") or "").strip().lower() == "true"
-
-    dashboard = central_kits_service.get_dashboard(
-        search=search,
-        group_filter=group_filter,
-        custody_filter=custody_filter,
-        alert_only=alert_only,
-    )
-
-    return render_template(
-        "central_kits/index.html",
-        kits=dashboard["kits"],
-        stats=dashboard["stats"],
-        groups=dashboard["groups"],
-        search=search,
-        group_filter=group_filter,
-        custody_filter=custody_filter,
-        alert_only=alert_only,
+    # A lista da Central de Kits virou a aba Colaboradores de Ferramentas (01/12/2026); os filtros vão junto.
+    group_filter = (request.args.get("group") or "").strip()
+    custody_filter = (request.args.get("custody") or "").strip()
+    return redirect(
+        url_for(
+            "ferramentas.index",
+            aba="colaboradores",
+            busca=(request.args.get("search") or "").strip() or None,
+            grupo=group_filter if group_filter and group_filter != "todos" else None,
+            custodia=custody_filter if custody_filter and custody_filter != "todos" else None,
+            pendencias="1" if (request.args.get("alert_only") or "").strip().lower() == "true" else None,
+        )
     )
 
 
