@@ -1,45 +1,59 @@
 {% extends "base.html" %}
 {% block title %}Itens{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<style>
+    /* 02/12/2026: Itens cadastrados no padrão da Documentos Fiscais (pedido do usuário: "sem verbosidade, formulários
+       compactos alinhados"). Os cartões escuros de categoria viraram uma tabela; os modais e o JS são os mesmos. */
+    .inv-gf { max-width: none; }
+    .inv-gf .gf-tabs-end .btn { position: relative; }
+    .inv-gf .gf-tabs-end .badge { font-size: 0.65rem; }
+    .inv-gf #inventory-search-results { width: 100%; }
+    .inv-gf tr[data-categoria-linha] { cursor: pointer; }
+    .inv-gf .inv-saldo { white-space: normal; }
+</style>
+{% endblock %}
+{% block page_header %}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h1 class="h3 mb-0">Itens cadastrados</h1>
-    <div class="d-flex gap-2 flex-wrap">
-        {% if endpoint_exists('inventory.purchase_projection_page') %}
-        <a class="btn btn-outline-success" href="{{ url_for('inventory.purchase_projection_page') }}">Projeção de Compras</a>
-        {% endif %}
-        {# 26/11/2026: "Editor de Etiquetas" ficou só no menu lateral; no lugar, os itens zerados (fora da busca). #}
-        <button class="btn btn-outline-danger position-relative" type="button" data-bs-toggle="modal" data-bs-target="#zeroItemsModal">
-            ITENS ZERADOS
-            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none" id="zeroItemsBadge"></span>
-        </button>
-        {% if can_create %}
-        <button class="btn btn-outline-warning position-relative" type="button" data-bs-toggle="modal" data-bs-target="#preRegisteredModal">
-            PRÉ CADASTRADOS
-            <span
-                class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger {% if not pre_registered_counts.documents %}d-none{% endif %}"
-                id="preRegisteredButtonBadge"
-                title="{{ pre_registered_counts.items }} item(ns) pendente(s) em {{ pre_registered_counts.documents }} documento(s)"
-            >{{ pre_registered_counts.documents }}</span>
-        </button>
-        {% endif %}
-        {% if can_manage %}
-        <a class="btn btn-outline-info" href="{{ url_for('inventory.category_admin') }}">Categorias</a>
-        {% endif %}
-    </div>
-</div>
+{% set _cats = category_cards or [] %}
+<div class="gf inv-gf">
+    <nav class="gf-tabs" aria-label="Itens">
+        <a class="active" href="{{ url_for('inventory.list_items') }}"><i class="bi bi-box-seam me-1"></i>Itens cadastrados <span class="gf-chip">{{ _cats|map(attribute='total')|map('default', 0, true)|sum }}</span></a>
+        <div class="gf-tabs-end">
+            {% if endpoint_exists('inventory.purchase_projection_page') %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.purchase_projection_page') }}"><i class="bi bi-graph-up-arrow me-1"></i>Projeção</a>
+            {% endif %}
+            {# 26/11/2026: "Editor de Etiquetas" ficou só no menu lateral; no lugar, os itens zerados (fora da busca). #}
+            <button class="btn btn-outline-danger btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#zeroItemsModal">
+                Zerados
+                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none" id="zeroItemsBadge"></span>
+            </button>
+            {% if can_create %}
+            <button class="btn btn-outline-warning btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#preRegisteredModal">
+                Pré-cadastrados
+                <span
+                    class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger {% if not pre_registered_counts.documents %}d-none{% endif %}"
+                    id="preRegisteredButtonBadge"
+                    title="{{ pre_registered_counts.items }} item(ns) pendente(s) em {{ pre_registered_counts.documents }} documento(s)"
+                >{{ pre_registered_counts.documents }}</span>
+            </button>
+            {% endif %}
+            {% if can_manage %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.category_admin') }}"><i class="bi bi-tags me-1"></i>Categorias</a>
+            {% if _cats %}<button class="btn btn-outline-success btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#scopeReportModal"><i class="bi bi-file-earmark-excel me-1"></i>Escopo</button>{% endif %}
+            {% endif %}
+        </div>
+    </nav>
 
-<div class="section-panel mb-5" data-inventory-search>
-    <div class="d-flex justify-content-between flex-wrap gap-2 align-items-end mb-2">
-        <h3 class="h5 mb-0">Busca rápida</h3>
-        <button class="btn btn-outline-light btn-sm" type="button" id="inventory-search-clear"
-            aria-label="Limpar busca">Limpar</button>
+    <div class="gf-panel gf-toolbar mb-2" data-inventory-search>
+        <div style="flex: 1 1 20rem">
+            <input class="form-control" type="search" id="inventory-search" placeholder="Descrição, marca ou código"
+                autocomplete="off" spellcheck="false" aria-label="Buscar item">
+        </div>
+        <span class="gf-muted align-self-center" id="inventory-search-badge">0 resultado</span>
+        <button class="btn btn-outline-secondary btn-sm" type="button" id="inventory-search-clear" aria-label="Limpar busca"><i class="bi bi-x-lg"></i></button>
+        <div id="inventory-search-results" class="list-group d-none" aria-live="polite"></div>
     </div>
-    <div class="input-group input-group-lg">
-        <input class="form-control" type="search" id="inventory-search" placeholder="Buscar por descrição, marca ou código"
-            autocomplete="off" spellcheck="false">
-        <span class="input-group-text" id="inventory-search-badge">0 resultado</span>
-    </div>
-    <div id="inventory-search-results" class="list-group mt-3 d-none" aria-live="polite"></div>
 </div>
 
 {# Itens zerados (26/11/2026): fora da busca e das categorias; aqui com NFs, datas de entrada e "+ PROJEÇÃO".
@@ -1249,82 +1263,35 @@
         }
     }
 </style>
-<div class="section-panel mb-5">
-    <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
-        <div>
-            <h3 class="mb-1">Estoque por categoria</h3>
-            <p class="text-muted mb-0">Clique em cada card para editar os itens cadastrados nesta categoria.</p>
-        </div>
-        {% if can_manage %}
-        <button class="btn btn-success d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#scopeReportModal">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5zM9.5 3A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1h-1v-2.5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0-.5.5V15H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5z"/>
-                <path d="M4.5 7.5A.5.5 0 0 1 5 7h1.018l.982 1.566L7.982 7H9a.5.5 0 0 1 .416.777L7.591 10.5l1.825 2.723A.5.5 0 0 1 9 14H7.982L7 12.434 6.018 14H5a.5.5 0 0 1-.416-.777L6.409 10.5 4.584 7.777A.5.5 0 0 1 4.5 7.5"/>
-            </svg>
-            <span>XLS Relatório de Escopo</span>
-        </button>
-        {% endif %}
+{% set _compra = category_cards|map(attribute='valor_estoque_compra_total')|map('default', 0, true)|sum %}
+{% set _repos = category_cards|map(attribute='valor_estoque_reposicao_total')|map('default', 0, true)|sum %}
+{% set _sem_preco = category_cards|map(attribute='itens_sem_preco_compra')|map('default', 0, true)|sum %}
+<div class="gf inv-gf">
+    <div class="gf-stats">
+        <div class="gf-stat"><span>Categorias</span><strong>{{ category_cards|length }}</strong></div>
+        <div class="gf-stat"><span>Itens</span><strong>{{ category_cards|map(attribute='total')|map('default', 0, true)|sum }}</strong></div>
+        <div class="gf-stat is-accent"><span>Valor em estoque (compra)</span><strong>{{ _compra|currency_br }}</strong></div>
+        <div class="gf-stat"><span>Reposição</span><strong>{{ _repos|currency_br }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if _sem_preco else '' }}"><span>Sem preço de compra</span><strong>{{ _sem_preco }}</strong></div>
     </div>
-    <div class="row g-3">
-        {% for category in category_cards %}
-        <div class="col-xl-3 col-lg-4 col-md-6">
-            <div class="card h-100 category-card" role="button" tabindex="0" data-category="{{ category.categoria }}">
-                <div class="category-card-head">
-                    <div class="d-flex align-items-start justify-content-between gap-2">
-                        <h5 class="category-title text-truncate" title="{{ category.categoria }}">{{ category.categoria }}</h5>
-                        <div class="category-pill">{{ category.total }} item{% if category.total != 1 %}s{% endif %}
-                        </div>
-                    </div>
-                </div>
-                <div class="card-body category-card-body d-flex flex-column justify-content-between h-100">
-                    <div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Itens na categoria</div>
-                            <p class="category-count">{{ category.total }}</p>
-                        </div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Saldo físico</div>
-                            {% if category.balance_summary_preview %}
-                            <ul class="category-balance-list">
-                                {% for line in category.balance_summary_preview %}
-                                <li>{{ line.display }}</li>
-                                {% endfor %}
-                            </ul>
-                            {% if category.balance_summary_hidden %}
-                            <p class="category-subtitle category-balance-more">+ {{ category.balance_summary_hidden }} unidade(s) adicional(is)</p>
-                            {% endif %}
-                            {% else %}
-                            <p class="category-subtitle">Sem saldo positivo consolidado</p>
-                            {% endif %}
-                        </div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Valor em estoque</div>
-                            {% if category.valor_estoque_compra_total is not none %}
-                            <p class="category-value">{{ category.valor_estoque_compra_total|currency_br }}</p>
-                            {% if category.valor_estoque_reposicao_total is not none %}
-                            <p class="category-subtitle">Reposição: {{ category.valor_estoque_reposicao_total|currency_br }}</p>
-                            {% endif %}
-                            {% if category.itens_sem_preco_compra %}
-                            <p class="category-subtitle">{{ category.itens_sem_preco_compra }} item(ns) sem preço de compra</p>
-                            {% else %}
-                            <p class="category-subtitle">Baseado no custo de compra disponível</p>
-                            {% endif %}
-                            {% elif category.valor_estoque_reposicao_total is not none %}
-                            <p class="category-value">{{ category.valor_estoque_reposicao_total|currency_br }}</p>
-                            <p class="category-subtitle">Sem custo de compra; exibindo valor de reposição</p>
-                            {% if category.itens_sem_preco_reposicao %}
-                            <p class="category-subtitle">{{ category.itens_sem_preco_reposicao }} item(ns) sem preço de reposição</p>
-                            {% endif %}
-                            {% else %}
-                            <p class="category-subtitle">Sem preço de compra disponível</p>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="category-footer small">Clique para abrir a lista de itens e editar.</div>
-                </div>
-            </div>
-        </div>
-        {% endfor %}
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Categoria</th><th class="text-end">Itens</th><th>Saldo físico</th><th class="text-end">Valor (compra)</th><th class="text-end">Reposição</th><th class="text-end">Sem preço</th></tr>
+            </thead>
+            <tbody>
+                {% for category in category_cards %}
+                <tr data-categoria-linha data-category="{{ category.categoria }}" role="button" tabindex="0">
+                    <td><strong>{{ category.categoria }}</strong></td>
+                    <td class="text-end">{{ category.total }}</td>
+                    <td class="gf-muted inv-saldo">{% if category.balance_summary_preview %}{{ category.balance_summary_preview|map(attribute='display')|join(' · ') }}{% if category.balance_summary_hidden %} · +{{ category.balance_summary_hidden }}{% endif %}{% else %}—{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ category.valor_estoque_compra_total|currency_br if category.valor_estoque_compra_total is not none else '—' }}</td>
+                    <td class="text-end text-nowrap gf-muted">{{ category.valor_estoque_reposicao_total|currency_br if category.valor_estoque_reposicao_total is not none else '—' }}</td>
+                    <td class="text-end">{% if category.itens_sem_preco_compra %}<span class="gf-chip warn">{{ category.itens_sem_preco_compra }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 {% endif %}
@@ -9332,7 +9299,8 @@
         });
     }
 
-    document.querySelectorAll('.category-card').forEach((card) => {
+    // 02/12/2026: as categorias viraram linhas de tabela ([data-categoria-linha]); o cartão antigo continua aceito.
+    document.querySelectorAll('.category-card, [data-categoria-linha]').forEach((card) => {
         card.addEventListener('click', () => openCategoryModal(card));
         card.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -9344,7 +9312,7 @@
     formatLastEdit(document);
     if (selectedCategory) {
         const normalizedTarget = normalize(selectedCategory);
-        const match = Array.from(document.querySelectorAll('.category-card')).find((card) => {
+        const match = Array.from(document.querySelectorAll('.category-card, [data-categoria-linha]')).find((card) => {
             const cat = card.getAttribute('data-category');
             return normalize(cat) === normalizedTarget;
         });
