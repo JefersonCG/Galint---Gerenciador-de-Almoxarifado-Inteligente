@@ -1034,19 +1034,46 @@ def mobile_register_notification_push():
 def mobile_notifications_inbox():
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 20, type=int)
+    # ?data=AAAA-MM-DD (app 2.8.0): avisos só daquele dia, para achar e compartilhar de novo uma saída.
+    dia = None
+    data_texto = (request.args.get("data") or "").strip()
+    if data_texto:
+        try:
+            from datetime import date as _date
+
+            dia = _date.fromisoformat(data_texto)
+        except ValueError:
+            return jsonify({"success": False, "message": "Data inválida (use AAAA-MM-DD)."}), 400
 
     from ..services.galint_notify_service import GalintNotifyService
 
     return jsonify(
         {
             "success": True,
+            "data": dia.isoformat() if dia else None,
             **GalintNotifyService.list_inbox(
                 matricula=g.mobile_user.matricula,
                 page=page,
                 per_page=per_page,
+                dia=dia,
             ),
         }
     )
+
+
+@blueprint.get("/notifications/inbox/<int:message_id>/compartilhar")
+@mobile_login_required
+def mobile_notifications_share(message_id: int):
+    """Conteúdo para compartilhar de novo a saída, retirada ou devolução do aviso (app 2.8.0, 01/12/2026)."""
+    from ..services import aviso_compartilhar
+
+    try:
+        conteudo = aviso_compartilhar.montar(matricula=g.mobile_user.matricula, message_id=message_id)
+    except LookupError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 404
+    except aviso_compartilhar.NaoCompartilhavel as exc:
+        return jsonify({"success": False, "message": str(exc)}), 422
+    return jsonify({"success": True, **conteudo})
 
 
 @blueprint.post("/notifications/inbox/<int:message_id>/read")

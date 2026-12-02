@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 import logging
 from pathlib import Path
 from typing import Any
@@ -83,13 +83,27 @@ class GalintNotifyService:
         }
 
     @staticmethod
-    def list_inbox(*, matricula: str, page: int = 1, per_page: int = 20) -> dict[str, Any]:
+    def list_inbox(*, matricula: str, page: int = 1, per_page: int = 20, dia: date | None = None) -> dict[str, Any]:
+        """Avisos da pessoa, do mais novo para o mais antigo.
+
+        dia (app 2.8.0, pedido do usuário em 01/12/2026): só os avisos daquele dia, para achar a saída de
+        tal dia e hora e compartilhar de novo. O banco grava a hora de São Paulo sem fuso (TimeService.now_db),
+        então o dia vai de 00:00 a 00:00 do dia seguinte nesse mesmo padrão.
+        """
         page = max(1, int(page or 1))
         per_page = min(100, max(1, int(per_page or 20)))
-        pagination = (
+        query = (
             GalintNotifyRecipient.query.filter_by(matricula=matricula)
             .join(GalintNotifyMessage, GalintNotifyMessage.id == GalintNotifyRecipient.message_id)
-            .order_by(GalintNotifyMessage.created_at.desc(), GalintNotifyRecipient.id.desc())
+        )
+        if dia is not None:
+            inicio = datetime.combine(dia, time.min)
+            query = query.filter(
+                GalintNotifyMessage.created_at >= inicio,
+                GalintNotifyMessage.created_at < inicio + timedelta(days=1),
+            )
+        pagination = (
+            query.order_by(GalintNotifyMessage.created_at.desc(), GalintNotifyRecipient.id.desc())
             .paginate(page=page, per_page=per_page, error_out=False)
         )
 
