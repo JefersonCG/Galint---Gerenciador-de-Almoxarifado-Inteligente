@@ -83,7 +83,6 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseDashboardMenu",
             [
                 _item("Resumo de Estoque", _optional_url("dashboard.index"), "bi-grid-1x2-fill", "DASH-001", "Leitura", "cyan"),
-                _item("Central de Operações", _optional_url("operations.central_operations"), "bi-activity", "DASH-002", "Leitura", "green"),
             ],
         ),
         _section(

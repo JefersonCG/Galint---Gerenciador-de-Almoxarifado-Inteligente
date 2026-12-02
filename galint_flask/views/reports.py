@@ -619,7 +619,8 @@ def general_search_suggestions_api():
     if scope == "funcionario":
         results = general_search_service.search_employees(query)
     elif scope == "item":
-        results = general_search_service.search_items(query)
+        # 02/12/2026: valores e NFs (com chave) só para administrador (o gerente usa a busca do topo para conferir).
+        results = general_search_service.search_items(query, limit=8, incluir_valores=bool(getattr(current_user, "is_admin", False)))
     else:
         return jsonify({"success": False, "message": "Escopo de sugestao invalido."}), 400
 

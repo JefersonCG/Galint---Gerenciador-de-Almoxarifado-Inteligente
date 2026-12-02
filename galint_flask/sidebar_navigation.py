@@ -256,7 +256,6 @@ def build_sidebar_navigation() -> dict[str, Any]:
     withdrawal_intentions_url = f"{inventory_list_url}?open_intentions=1" if inventory_list_url else None
     barcode_studio_url = _optional_url("inventory.barcode_studio_page")
     consumo_painel_url = _optional_url("inventory.consumption_dashboard")
-    central_operacoes_url = _optional_url("operations.central_operations")
 
     valor_estoque_url = _optional_url("inventory.valor_estoque")
     fornecedores_url = _optional_url("config.fornecedores")
@@ -293,7 +292,7 @@ def build_sidebar_navigation() -> dict[str, Any]:
     )
     estoque_active = _path_matches_any(
         path,
-        [inventory_list_url, withdrawal_intentions_url, barcode_studio_url, central_operacoes_url, projection_url],
+        [inventory_list_url, withdrawal_intentions_url, barcode_studio_url, projection_url],
     ) or path.startswith("/estoque")
     suprimentos_active = _path_matches_any(
         path,
@@ -335,8 +334,6 @@ def build_sidebar_navigation() -> dict[str, Any]:
         )
     if barcode_studio_url:
         estoque_children.append(_link_item("Editor de Etiquetas", barcode_studio_url, "bi-upc-scan", _path_matches(path, barcode_studio_url)))
-    if central_operacoes_url:
-        estoque_children.append(_link_item("Central de Operações", central_operacoes_url, "bi-activity", _path_matches(path, central_operacoes_url)))
     if projection_url:
         estoque_children.append(_link_item("Projeção", projection_url, "bi-graph-up-arrow", _path_matches(path, projection_url)))
     if item_grupos_url:

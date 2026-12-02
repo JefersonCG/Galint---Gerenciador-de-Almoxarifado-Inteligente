@@ -27,7 +27,7 @@
     {% if general_search_available %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/general-search-modal.css', v='20261123b') }}">
     {% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/consumption-search.css', v='20261106') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/consumption-search.css', v='20261202-busca') }}">
     {% if stock_count_available or stock_count_workbook_available %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/stock-count-modal.css', v='20261119-categorias') }}">
     {% endif %}
@@ -539,7 +539,7 @@
     <script src="{{ url_for('static', filename='js/stock-count-workbook.js', v='20261119') }}"></script>
     {% endif %}
     {% if topbar_search_available %}
-    <script src="{{ url_for('static', filename='js/consumption-search.js', v='20261119-stock-count') }}"></script>
+    <script src="{{ url_for('static', filename='js/consumption-search.js', v='20261202-busca') }}"></script>
     {% endif %}
     <script>
         (function () {
