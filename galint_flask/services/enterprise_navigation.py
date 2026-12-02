@@ -71,9 +71,10 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             [
                 _item("Financeiro", _optional_url("inventory.valor_estoque"), "bi-cash-stack", "SUP-001", "Gestão", "green"),
                 _item("Projeção", _optional_url("inventory.purchase_projection_page"), "bi-graph-up-arrow", "SUP-002", "Gestão", "green"),
-                _item("Fornecedores", _optional_url("config.fornecedores"), "bi-building-add", "SUP-003", "Cadastro", "amber"),
+                # 02/12/2026: Fornecedores = Laboratório de Lojas + Cadastrar fornecedor numa página só.
+                _item("Fornecedores", _optional_url("inventory.fornecedores_page") or _optional_url("config.fornecedores"), "bi-shop", "SUP-003", "Fiscal", "amber"),
                 _item("Documentos Fiscais", _optional_url("nf.nf_index", enabled=bool(current_app.config.get("FEATURE_NOTAS_ENABLED", True))), "bi-receipt", "SUP-004", "Fiscal", "amber"),
-                _item("Laboratório de Lojas", _optional_url("inventory.lojas_lab"), "bi-shop", "SUP-005", "Operação", "cyan"),
+                _item("Laboratório de Lojas", None if _endpoint_exists("inventory.fornecedores_page") else _optional_url("inventory.lojas_lab"), "bi-shop", "SUP-005", "Operação", "cyan"),
             ],
         ),
         _section(
@@ -133,7 +134,7 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseGovernancaMenu",
             [
                 _item("Usuários", _optional_url("users.list_users"), "bi-people-fill", "GOV-001", "Acesso", "violet"),
-                _item("Fornecedores", _optional_url("config.fornecedores"), "bi-building-add", "GOV-008", "Cadastro", "amber"),
+                _item("Fornecedores", None if _endpoint_exists("inventory.fornecedores_page") else _optional_url("config.fornecedores"), "bi-building-add", "GOV-008", "Cadastro", "amber"),
             ],
         ),
     ]

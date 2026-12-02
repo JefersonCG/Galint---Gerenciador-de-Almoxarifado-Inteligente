@@ -150,7 +150,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
     users_list_url = _optional_url("users.list_users")
-    fornecedores_url = _optional_url("config.fornecedores")
 
     settings_targets = [
         config_root_url,
@@ -159,7 +158,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
         restore_backup_url,
         conversionengine_url,
         users_list_url if is_admin else None,
-        fornecedores_url,
     ]
     settings_active = _path_matches_any(path, settings_targets)
 
@@ -173,8 +171,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
         settings_children.append(dados_item)
     if is_admin and users_list_url:
         settings_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
-    if fornecedores_url:
-        settings_children.append(_link_item("Fornecedores", fornecedores_url, "bi-building-add", _path_matches(path, fornecedores_url)))
 
     if settings_children:
         entries.append(_group_item("Configurações", "bi-gear-fill", "managementSettingsMenu", settings_active, settings_children))
@@ -258,8 +254,10 @@ def build_sidebar_navigation() -> dict[str, Any]:
     consumo_painel_url = _optional_url("inventory.consumption_dashboard")
 
     valor_estoque_url = _optional_url("inventory.valor_estoque")
-    fornecedores_url = _optional_url("config.fornecedores")
-    lojas_lab_url = _optional_url("inventory.lojas_lab")
+    # 02/12/2026: Laboratório de Lojas + Cadastrar fornecedor = página Fornecedores (uma entrada no menu).
+    fornecedores_pagina_url = _optional_url("inventory.fornecedores_page")
+    fornecedores_url = fornecedores_pagina_url or _optional_url("config.fornecedores")
+    lojas_lab_url = None if fornecedores_pagina_url else _optional_url("inventory.lojas_lab")
     nf_url = _optional_url("nf.nf_index", enabled=current_app.config.get("FEATURE_NOTAS_ENABLED", True))
     # Ler NF (PDF/foto por OCR, 24/11/2026): só administrador, como o lançamento de NF do site.
     nf_leitura_url = _optional_url("nf_leitura.index", enabled=bool(nf_url) and is_admin)
@@ -343,7 +341,7 @@ def build_sidebar_navigation() -> dict[str, Any]:
 
     suprimentos_children: list[dict[str, Any]] = []
     if fornecedores_url:
-        suprimentos_children.append(_link_item("Cadastrar fornecedor", fornecedores_url, "bi-building-add", _path_matches(path, fornecedores_url)))
+        suprimentos_children.append(_link_item("Fornecedores" if not lojas_lab_url else "Cadastrar fornecedor", fornecedores_url, "bi-shop" if not lojas_lab_url else "bi-building-add", _path_matches(path, fornecedores_url)))
     if lojas_lab_url:
         suprimentos_children.append(_link_item("Laboratório de Lojas", lojas_lab_url, "bi-shop", _path_matches(path, lojas_lab_url)))
     # Ler NF e Documentos Fiscais viraram uma página com duas abas (25/11/2026): uma entrada no menu.

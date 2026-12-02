@@ -2962,17 +2962,65 @@ def consumption_report_xlsx():
 @blueprint.get("/lojas")
 @login_required
 def lojas_lab():
-    """Laboratório de Lojas (fornecedores): cruzamentos por NF/cupom e preços."""
+    """Laboratório de Lojas virou a página Fornecedores (02/12/2026)."""
+    return redirect(url_for("inventory.fornecedores_page", exercicio=request.args.get("exercicio") or None))
+
+
+FORNECEDORES_ABAS = ("lista", "precos", "comprados", "cadastro", "fornecedor")
+
+
+@blueprint.get("/fornecedores")
+@login_required
+def fornecedores_page():
+    """Fornecedores (02/12/2026): Laboratório de Lojas + Cadastrar fornecedor numa página, em nível contábil.
+
+    Pedido do usuário: comparação de melhores preços, valores totais por fornecedor, relatório de cada um com todas as
+    NF e chaves de acesso, produtos mais adquiridos, sem verbosidade; "Cadastrar fornecedor" vira uma aba.
+    """
+    from ..services import fornecedores_painel
+
     _require_admin()
-    report = finance_service.get_supplier_lab_report(request.args.get("exercicio"))
+    exercicio = request.args.get("exercicio") or None
+    aba = (request.args.get("aba") or "lista").strip().lower()
+    if aba not in FORNECEDORES_ABAS:
+        aba = "lista"
+    detalhe = None
+    if aba == "fornecedor":
+        detalhe = fornecedores_painel.detalhe(request.args.get("id", type=int) or 0, exercicio)
+        if detalhe is None:
+            aba = "lista"
+    supplier_edit = None
+    if aba == "cadastro" and request.args.get("supplier_id", type=int):
+        supplier = finance_service.get_supplier(request.args.get("supplier_id", type=int))
+        supplier_edit = supplier.to_dict() if supplier else None
     return render_template(
-        "inventory/suppliers_lab.html",
-        suppliers=report["suppliers"],
-        comparacao_itens=report.get("comparacao_itens") or [],
-        summary=report.get("summary") or {},
-        exercise=report["exercise"],
-        exercise_options=report.get("exercise_options") or [],
+        "inventory/fornecedores.html",
+        aba=aba,
+        painel=fornecedores_painel.painel(exercicio),
+        detalhe=detalhe,
+        cadastro=finance_service.list_suppliers() if aba == "cadastro" else [],
+        supplier_edit=supplier_edit,
     )
+
+
+@blueprint.get("/fornecedores/<int:fornecedor_id>/relatorio.<formato>")
+@login_required
+def fornecedor_relatorio(fornecedor_id: int, formato: str):
+    """Relatório do fornecedor com todas as NFs (chave de acesso) e produtos do exercício: PDF ou Excel."""
+    from ..services import fornecedores_painel
+
+    _require_admin()
+    det = fornecedores_painel.detalhe(fornecedor_id, request.args.get("exercicio") or None)
+    if det is None or formato not in {"pdf", "xlsx"}:
+        abort(404)
+    nome = re.sub(r"[^A-Za-z0-9]+", "-", unicode_normalize("NFKD", det["fornecedor"]["nome"]).encode("ascii", "ignore").decode()).strip("-").upper()
+    exercicio = re.sub(r"[^0-9A-Za-z]+", "-", str(det["exercicio"]["label"]))  # "2025/2026" não pode ir com barra no nome
+    arquivo = f"FORNECEDOR-{nome or fornecedor_id}-{exercicio}.{formato}"
+    if formato == "pdf":
+        return send_file(BytesIO(fornecedores_painel.pdf_fornecedor(det)), mimetype="application/pdf", as_attachment=True,
+                         download_name=arquivo, max_age=0)
+    return send_file(BytesIO(fornecedores_painel.xlsx_fornecedor(det)), as_attachment=True, download_name=arquivo, max_age=0,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @blueprint.route("/projecao-compras", methods=["GET", "POST"])

@@ -5,7 +5,7 @@ Empresa, Relatórios, Notificações e Editor de Notificações (além de Atuali
 outros arquivos). Os dados que elas gravavam continuam no banco e seguem valendo (logo, cabeçalho dos
 relatórios, canal das notificações, modelos de mensagem); só as telas de edição saíram.
 """
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, make_response
+from flask import Blueprint, current_app, render_template, request, redirect, url_for, flash, jsonify, make_response
 from flask_login import login_required, current_user
 
 from ..services.config_service import ConfigService
@@ -16,6 +16,12 @@ from ..services import theme_service
 
 
 bp = Blueprint("config", __name__, url_prefix="/configuracoes")
+
+
+def _fornecedores_destino(supplier_id: int | None = None) -> str:
+    if "inventory.fornecedores_page" in current_app.view_functions:
+        return url_for("inventory.fornecedores_page", aba="cadastro", supplier_id=supplier_id or None)
+    return url_for("config.fornecedores", supplier_id=supplier_id or None)
 
 
 @bp.route("/fornecedores", methods=["GET", "POST"])
@@ -51,11 +57,17 @@ def fornecedores():
                 "ativo": request.form.get("ativo") == "on",
             }
             supplier = finance_service.save_supplier(payload)
-            flash(f"Fornecedor salvo com sucesso: {supplier.nome_exibicao()}", "success")
-            return redirect(url_for("config.fornecedores", supplier_id=supplier.id))
+            flash(f"Fornecedor salvo: {supplier.nome_exibicao()}", "success")
+            return redirect(_fornecedores_destino(supplier.id))
         except Exception as exc:
             db.session.rollback()
             flash(f"Erro ao salvar fornecedor: {exc}", "danger")
+            if "inventory.fornecedores_page" in current_app.view_functions:
+                return redirect(_fornecedores_destino(request.form.get("id", type=int)))
+
+    # 02/12/2026: o cadastro virou a aba Cadastro da página Fornecedores (junto com o Laboratório de Lojas).
+    if "inventory.fornecedores_page" in current_app.view_functions:
+        return redirect(_fornecedores_destino(request.args.get("supplier_id", type=int)))
 
     supplier_id = request.args.get("supplier_id", type=int)
     if supplier_id:
