@@ -2,6 +2,22 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.8.2] - 2026-12-02 (código 45)
+
+### Novo
+- **Devolução de vários itens de uma vez.** Pedido do usuário (print da Devolução com as saídas do NILTON): "PRECISO QUE
+  DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO".
+  - Em "Saíram hoje": **☑ Vários** (ou o toque longo numa saída) liga a marcação; cada toque marca ou desmarca; o que já
+    voltou não marca. Embaixo, **Devolver N itens**.
+  - A tela **Devolver N itens** (DevolverVariosScreen) mostra cada item com quem devolve (quem retirou; quem não é
+    administrador ou gerente devolve em nome próprio, como na devolução de um item), a quantidade já preenchida com o
+    que falta devolver (`pendente_quantidade` de /api/mobile/saidas/hoje; lata e material sem essa informação ficam
+    vazios), − e +, "de N" (volta para tudo) e ✕ (tira da lista). Duas saídas do mesmo item pela mesma pessoa viram
+    uma linha só.
+  - Confirma com a lista das quantidades e grava item por item pelas mesmas rotas da devolução de um item; o que falhar
+    continua na tela com o motivo. No fim, uma janela com todas as fotos e o compartilhar no WhatsApp (uma mensagem
+    com um bloco por colaborador).
+
 ## [2.8.1] - 2026-12-02 (código 44)
 
 ### Mudado

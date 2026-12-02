@@ -91,6 +91,22 @@ export function returnMessage({ descricao, quantidade, devolvidoPor, ferramenta,
     return linhas.join('\n');
 }
 
+// 2.8.2: devolução de vários itens de uma vez, um bloco por colaborador (como a saída).
+// grupos: [{ devolvidoPor, items: [{ descricao, quantidade (texto pronto), ferramenta }] }]
+export function returnManyMessage({ grupos, registradoPor, quando = null }) {
+    const lista = (Array.isArray(grupos) ? grupos : []).filter((grupo) => Array.isArray(grupo?.items) && grupo.items.length);
+    const todos = lista.flatMap((grupo) => grupo.items);
+    const soFerramentas = todos.length > 0 && todos.every((entry) => entry?.ferramenta);
+    const linhas = [soFerramentas ? `🔧 *DEVOLUÇÃO DE ${todos.length === 1 ? 'FERRAMENTA' : 'FERRAMENTAS'}*` : '📥 *DEVOLUÇÃO DE MATERIAL*'];
+    lista.forEach((grupo) => {
+        linhas.push('');
+        if (grupo.devolvidoPor) linhas.push(`👤 Colaborador: ${negrito(grupo.devolvidoPor)}`, '');
+        grupo.items.forEach((entry) => linhas.push(...linhasDoItem(entry)));
+    });
+    rodape(linhas, registradoPor, quando);
+    return linhas.join('\n');
+}
+
 // 2.8.0: texto do compartilhamento de um aviso, a partir do que /notifications/inbox/<id>/compartilhar devolve.
 export function avisoMessage(conteudo) {
     if (conteudo?.tipo === 'devolucao') {

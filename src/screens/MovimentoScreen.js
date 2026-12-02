@@ -59,6 +59,9 @@ export default function MovimentoScreen({ navigation, route }) {
     const fala = useRef(null); // quantidade e quem devolve ditos no 🎤, à espera do item tocado na lista
     const [hoje, setHoje] = useState({ carregando: false, linhas: [], aviso: '' });
     const [destaque, setDestaque] = useState(null); // { material, pessoa } da devolução falada
+    // 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): ids das saídas marcadas
+    // em "Saíram hoje"; null = sem marcação (o toque abre a Devolver de um item, como antes).
+    const [marcadas, setMarcadas] = useState(null);
 
     const carregarHoje = useCallback(async () => {
         setHoje((atual) => ({ ...atual, carregando: true }));
@@ -209,6 +212,23 @@ export default function MovimentoScreen({ navigation, route }) {
         open('Devolver', { item, ...dito, ...(pessoa ? { pessoaFalada: pessoa } : {}) });
     }, [abrindo, open]);
 
+    const alternar = useCallback((linha) => {
+        if (!linha || linha.pendente === false) return;
+        InactivityService.recordActivity();
+        setMarcadas((atual) => {
+            const lista = atual || [];
+            const resto = lista.filter((id) => id !== linha.id);
+            return resto.length === lista.length ? [...lista, linha.id] : resto;
+        });
+    }, []);
+
+    const devolverMarcadas = useCallback(() => {
+        const escolhidas = hoje.linhas.filter((linha) => (marcadas || []).includes(linha.id));
+        if (!escolhidas.length) return;
+        setMarcadas(null);
+        open('DevolverVarios', { linhas: escolhidas });
+    }, [hoje.linhas, marcadas, open]);
+
     const ouvirNaDevolucao = useCallback(async (frase) => {
         InactivityService.recordActivity();
         // 2.7.4: "furadeira Felipe" (material e depois quem devolve, sem "por") também vale nesta tela
@@ -288,7 +308,8 @@ export default function MovimentoScreen({ navigation, route }) {
     );
 
     return (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <View style={styles.container}>
+        <ScrollView style={styles.container} contentContainerStyle={[styles.content, marcadas?.length ? styles.contentComBarra : null]}>
             {fixo ? null : (
             <>
             <View style={styles.track} accessibilityRole="tablist">
@@ -365,19 +386,29 @@ export default function MovimentoScreen({ navigation, route }) {
                                 <View style={styles.hoje}>
                                     <View style={styles.hojeTopo}>
                                         <Text style={styles.hojeTitulo}>Saíram hoje</Text>
-                                        {hoje.carregando ? <ActivityIndicator size="small" color={heroPalette.primary} /> : (
-                                            <Text style={styles.hojeTotal}>{linhasHoje.length}</Text>
-                                        )}
+                                        <View style={styles.hojeAcoes}>
+                                            {linhasHoje.some(({ linha }) => linha.pendente !== false) ? (
+                                                <TouchableOpacity onPress={() => setMarcadas(marcadas ? null : [])} style={[styles.varios, marcadas && styles.variosAtivo]} activeOpacity={0.8}>
+                                                    <Text style={[styles.variosTexto, marcadas && styles.variosTextoAtivo]}>{marcadas ? 'Cancelar' : '☑ Vários'}</Text>
+                                                </TouchableOpacity>
+                                            ) : null}
+                                            {hoje.carregando ? <ActivityIndicator size="small" color={heroPalette.primary} /> : (
+                                                <Text style={styles.hojeTotal}>{linhasHoje.length}</Text>
+                                            )}
+                                        </View>
                                     </View>
                                     {hoje.aviso && !linhasHoje.length ? <Text style={styles.hojeAviso}>{hoje.aviso}</Text> : null}
                                     {linhasHoje.map(({ linha, marcada }) => {
                                         const foto = resolvePhotoUri(linha);
                                         const voltou = linha.pendente === false;
+                                        const escolhida = Boolean(marcadas && marcadas.includes(linha.id));
                                         return (
                                             <TouchableOpacity
                                                 key={String(linha.id)}
-                                                style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, voltou && styles.hojeLinhaVoltou]}
-                                                onPress={() => abrirDaLista(linha)}
+                                                style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, escolhida && styles.hojeLinhaEscolhida, voltou && styles.hojeLinhaVoltou]}
+                                                onPress={() => (marcadas ? alternar(linha) : abrirDaLista(linha))}
+                                                onLongPress={() => (voltou ? null : alternar(linha))}
+                                                delayLongPress={350}
                                                 activeOpacity={0.8}
                                             >
                                                 {foto ? <Image source={{ uri: foto }} style={styles.hojeFoto} /> : (
@@ -390,6 +421,11 @@ export default function MovimentoScreen({ navigation, route }) {
                                                         {[linha.nome, linha.local, linha.hora].filter(Boolean).join(' • ')}
                                                     </Text>
                                                 </View>
+                                                {marcadas && !voltou ? (
+                                                    <View style={[styles.caixa, escolhida && styles.caixaMarcada]}>
+                                                        {escolhida ? <Text style={styles.caixaVisto}>✓</Text> : null}
+                                                    </View>
+                                                ) : null}
                                             </TouchableOpacity>
                                         );
                                     })}
@@ -414,6 +450,14 @@ export default function MovimentoScreen({ navigation, route }) {
                 </>
             ) : null}
         </ScrollView>
+        {marcadas?.length ? (
+            <View style={styles.barra}>
+                <TouchableOpacity style={styles.barraBotao} onPress={devolverMarcadas} activeOpacity={0.85}>
+                    <Text style={styles.barraTexto}>{marcadas.length === 1 ? 'Devolver 1 item' : `Devolver ${marcadas.length} itens`}</Text>
+                </TouchableOpacity>
+            </View>
+        ) : null}
+        </View>
     );
 }
 
@@ -457,4 +501,18 @@ const styles = StyleSheet.create({
     hojeSemFotoIcone: { fontSize: 24 },
     hojeTexto: { flex: 1 },
     hojeQtd: { color: heroPalette.primary, fontSize: 14, fontWeight: '800', marginTop: 2 },
+    // 2.8.2: marcar várias saídas para devolver de uma vez
+    contentComBarra: { paddingBottom: 110 },
+    hojeAcoes: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    varios: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: heroPalette.border },
+    variosAtivo: { borderColor: heroPalette.primary },
+    variosTexto: { color: heroPalette.textSoft, fontSize: 13, fontWeight: '800' },
+    variosTextoAtivo: { color: heroPalette.primary },
+    hojeLinhaEscolhida: { borderColor: heroPalette.primary, borderWidth: 2 },
+    caixa: { width: 28, height: 28, borderRadius: 8, borderWidth: 2, borderColor: heroPalette.border, alignItems: 'center', justifyContent: 'center' },
+    caixaMarcada: { backgroundColor: heroPalette.primary, borderColor: heroPalette.primary },
+    caixaVisto: { color: heroPalette.bg, fontSize: 16, fontWeight: '900' },
+    barra: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: heroPalette.bg, borderTopWidth: 1, borderTopColor: heroPalette.border },
+    barraBotao: { height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: heroPalette.primaryStrong },
+    barraTexto: { color: heroPalette.bg, fontSize: 17, fontWeight: '800' },
 });
