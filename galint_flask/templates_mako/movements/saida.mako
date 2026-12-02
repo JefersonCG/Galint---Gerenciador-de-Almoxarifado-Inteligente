@@ -3203,8 +3203,42 @@ ${parent.scripts()}
         return canvas ? canvasParaArquivo(canvas, nome) : null;
     }
 
+    // 02/12/2026 (print do usuário: emojis viraram "�" e o texto veio duas vezes): no computador o WhatsApp abre direto
+    // pelo whatsapp://, sem a página do wa.me no meio (é ela que estraga os emojis de 4 bytes e, com o "Continuar para a
+    // conversa", põe o texto de novo). No celular segue o wa.me. O texto também fica copiado, para colar se precisar.
+    const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+    function copiarTexto(texto) {
+        try {
+            if (window.isSecureContext && navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(texto).catch(() => null);
+                return;
+            }
+            const campo = document.createElement('textarea');
+            campo.value = texto;
+            campo.setAttribute('readonly', '');
+            campo.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+            document.body.appendChild(campo);
+            campo.select();
+            document.execCommand('copy');
+            campo.remove();
+        } catch (erro) {
+            // sem cópia: o WhatsApp abre com o texto do mesmo jeito
+        }
+    }
+
     function abrirWhatsAppComTexto(texto) {
-        window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+        const parametro = encodeURIComponent(texto);
+        if (!NO_COMPUTADOR) {
+            window.open('https://wa.me/?text=' + parametro, '_blank', 'noopener');
+            return;
+        }
+        const link = document.createElement('a');
+        link.href = 'whatsapp://send?text=' + parametro;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
     }
 
     function baixarArquivo(arquivo) {
@@ -3222,6 +3256,7 @@ ${parent.scripts()}
     async function compartilharSaida(listaGrupos, colagemPronta) {
         const texto = montarMensagemSaida(listaGrupos);
         const fotos = fotosDaSaida(listaGrupos);
+        copiarTexto(texto);
         const entregaArquivos = Boolean(window.isSecureContext && navigator.share && navigator.canShare);
         if (!fotos.length || !entregaArquivos) {
             // O WhatsApp abre ainda dentro do clique (depois de esperar, o navegador bloquearia a janela).

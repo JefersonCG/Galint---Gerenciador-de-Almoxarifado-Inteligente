@@ -66,3 +66,14 @@ def test_whatsapp_message_format_and_photos():
     assert 'id="saida-registrada-colagem"' in html
     assert "navigator.share({ files: arquivos, text: texto })" in html
     assert "function montarColagem(fotos)" in html
+
+
+def test_whatsapp_on_computer_opens_the_app_directly():
+    """02/12/2026, print do usuário: pelo site, a mensagem chegou com os emojis trocados por "�" e o texto duas vezes.
+    No computador o WhatsApp abre pelo whatsapp:// (sem a página do wa.me, que estragava os emojis); o wa.me fica só
+    para o celular. O texto fica copiado antes de abrir/compartilhar."""
+    html = _render(True)
+    assert "link.href = 'whatsapp://send?text=' + parametro;" in html
+    assert re.search(r"if \(!NO_COMPUTADOR\) \{\s+window\.open\('https://wa\.me/\?text=' \+ parametro", html)
+    inicio = html.index("async function compartilharSaida(")
+    assert html.index("copiarTexto(texto);", inicio) < html.index("navigator.share({ files: arquivos, text: texto })", inicio)
