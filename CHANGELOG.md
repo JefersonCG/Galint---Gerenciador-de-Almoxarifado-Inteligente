@@ -2,6 +2,20 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.8.1] - 2026-12-02 (código 44)
+
+### Mudado
+- **Retirada para vários colaboradores, com fila de quem ainda não recebeu a saída.** Pedido do usuário: "quero que
+  no apk eu possa colocar a retirada de materiais para mais de 1 colaborador, igual ao webflask. criar uma fila de
+  colaboradores que retiraram e ainda não dei saída."
+  - Item aberto: **➕ Mais um** (guarda e abre o leitor), **⏳ Na fila** (guarda e volta para escolher outra pessoa ou
+    outro item) e **Dar saída** (só do colaborador de agora; os outros continuam na fila).
+  - Na fila, cada colaborador tem o próprio **Dar saída**; embaixo, **Dar saída em tudo**. O título mostra quantos
+    colaboradores e itens esperam.
+  - Erro corrigido: o "Dar saída" do item aberto mandava a fila inteira, e qualquer saída trocava a fila só pelo que
+    sobrou do envio (quem não tinha sido enviado sumia da fila). Agora só sai quem foi escolhido.
+  - Depois da saída, a tela continua aberta se ainda houver colaborador na fila.
+
 ## [2.8.0] - 2026-12-01 (código 43, b2e767e)
 
 ### Novo

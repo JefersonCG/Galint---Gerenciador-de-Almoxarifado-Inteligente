@@ -406,10 +406,17 @@ export default function FilaSaidaScreen({ navigation, route }) {
     }, []);
 
     const totalLinhas = grupos.reduce((total, grupo) => total + grupo.itens.length, 0);
+    const doAtual = retirante ? (grupos.find((grupo) => grupo.id === `${retirante.matricula}::${localNorm}`)?.itens.length || 0) : 0;
 
-    const darSaida = useCallback(async (lista) => {
+    // 2.8.1 (pedido do usuário em 02/12/2026: "retirada de materiais para mais de 1 colaborador, igual ao webflask.
+    // criar uma fila de colaboradores que retiraram e ainda não dei saída"): `lista` são os colaboradores que saem
+    // agora; `todos` é a fila inteira. Quem não está em `lista` continua na fila (antes a fila toda era trocada pelo
+    // que sobrou do envio).
+    const darSaida = useCallback(async (lista, todos = lista) => {
         InactivityService.recordActivity();
         setEnviando(true);
+        const idsEnviados = new Set(lista.map((grupo) => grupo.id));
+        const outros = todos.filter((grupo) => !idsEnviados.has(grupo.id));
         const restantes = [];
         const saiu = [];
         const falhas = [];
@@ -446,9 +453,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
             if (ok.length) saiu.push({ grupo, linhas: ok });
             if (ficam.length) restantes.push({ ...grupo, itens: ficam });
         }
-        setGrupos(restantes);
+        const filaNova = [...outros, ...restantes];
+        setGrupos(filaNova);
         const limpar = saiu.length > 0;
-        await gravarFila(user, restantes, limpar ? { retirante: null, local: '' } : { retirante: canChoose ? retirante : null, local: localNorm });
+        await gravarFila(user, filaNova, limpar ? { retirante: null, local: '' } : { retirante: canChoose ? retirante : null, local: localNorm });
         setEnviando(false);
         SyncService.syncNow();
         if (limpar) {
@@ -495,32 +503,42 @@ export default function FilaSaidaScreen({ navigation, route }) {
             message: mensagem,
             onFinish: () => {
                 setDone(null);
-                if (!falhas.length) navigation.goBack();
+                // Outros colaboradores ainda na fila: a tela fica aberta com eles.
+                if (!falhas.length && !filaNova.length) navigation.goBack();
             },
         });
     }, [canChoose, localNorm, navigation, retirante, user]);
 
-    // Um item só sai direto; vários perguntam uma vez.
-    const confirmarSaida = useCallback((lista = grupos) => {
+    // Um item só sai direto; vários perguntam uma vez. `lista` = quem sai agora; `todos` = a fila inteira.
+    const confirmarSaida = useCallback((lista = grupos, todos = grupos) => {
         const total = lista.reduce((soma, grupo) => soma + grupo.itens.length, 0);
         if (!total || enviando) return;
         Keyboard.dismiss();
         if (total === 1) {
-            darSaida(lista);
+            darSaida(lista, todos);
             return;
         }
         const pessoas = lista.length;
         Alert.alert(
             'Dar saída',
-            `${total} itens de ${pessoas} ${pessoas === 1 ? 'colaborador' : 'colaboradores'}?`,
+            pessoas === 1 ? `${total} itens para ${lista[0].nome}?` : `${total} itens de ${pessoas} colaboradores?`,
             [
                 { text: 'Cancelar', style: 'cancel' },
-                { text: 'Dar saída', onPress: () => darSaida(lista) },
+                { text: 'Dar saída', onPress: () => darSaida(lista, todos) },
             ],
         );
     }, [darSaida, enviando, grupos]);
 
-    // "Dar saída" no item aberto: ele entra na fila e tudo sai junto.
+    // "Na fila": o item aberto entra na fila de quem retira e a tela volta para o próximo (outra pessoa ou item).
+    const porNaFila = useCallback(() => {
+        const linha = linhaAtual();
+        if (!linha) return;
+        setGrupos((lista) => juntarNaFila(lista, linha, retirante, localNorm));
+        setItemAtual(null);
+        setQuantidade('1');
+    }, [linhaAtual, localNorm, retirante]);
+
+    // "Dar saída" no item aberto: sai só o colaborador de agora (com o que ele já tinha na fila); os outros ficam.
     const darSaidaAgora = useCallback(() => {
         const linha = linhaAtual();
         if (!linha) return;
@@ -528,7 +546,8 @@ export default function FilaSaidaScreen({ navigation, route }) {
         setGrupos(novos);
         setItemAtual(null);
         setQuantidade('1');
-        confirmarSaida(novos);
+        const doColaborador = novos.filter((grupo) => grupo.id === `${retirante.matricula}::${localNorm}`);
+        confirmarSaida(doColaborador, novos);
     }, [confirmarSaida, grupos, linhaAtual, localNorm, retirante]);
 
     const limpar = useCallback(() => {
@@ -675,13 +694,16 @@ export default function FilaSaidaScreen({ navigation, route }) {
                         ) : (
                             <View style={styles.acoes}>
                                 <TouchableOpacity style={styles.maisUm} onPress={maisUmItem} disabled={enviando} activeOpacity={0.85}>
-                                    <Text style={styles.maisUmTexto}>➕ Mais um item</Text>
+                                    <Text style={styles.maisUmTexto}>➕ Mais um</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity style={styles.maisUm} onPress={porNaFila} disabled={enviando} activeOpacity={0.85}>
+                                    <Text style={styles.maisUmTexto}>⏳ Na fila</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity style={[styles.saidaAgora, enviando && styles.buttonOff]} onPress={darSaidaAgora} disabled={enviando} activeOpacity={0.85}>
                                     {enviando ? (
                                         <ActivityIndicator color={heroPalette.bg} />
                                     ) : (
-                                        <Text style={styles.buttonText}>{totalLinhas ? `Dar saída · ${totalLinhas + 1}` : 'Dar saída'}</Text>
+                                        <Text style={styles.buttonText}>{doAtual ? `Dar saída · ${doAtual + 1}` : 'Dar saída'}</Text>
                                     )}
                                 </TouchableOpacity>
                             </View>
@@ -740,17 +762,24 @@ export default function FilaSaidaScreen({ navigation, route }) {
 
                 {totalLinhas ? (
                     <>
-                        <Text style={styles.label}>Na fila ({totalLinhas})</Text>
+                        <Text style={styles.label}>
+                            Fila · {grupos.length} {grupos.length === 1 ? 'colaborador' : 'colaboradores'} · {totalLinhas} {totalLinhas === 1 ? 'item' : 'itens'}
+                        </Text>
                         {grupos.map((grupo) => (
                             <View key={grupo.id} style={styles.grupo}>
                                 <View style={styles.grupoTopo}>
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.grupoNome} numberOfLines={1}>{grupo.nome}{grupo.cargo ? ` (${grupo.cargo})` : ''}</Text>
-                                        <Text style={styles.grupoLocal} numberOfLines={2}>{grupo.matricula} • {grupo.local}</Text>
+                                        <Text style={styles.grupoLocal} numberOfLines={2}>{grupo.local} • {grupo.itens.length} {grupo.itens.length === 1 ? 'item' : 'itens'}</Text>
                                     </View>
                                     {canChoose ? (
                                         <TouchableOpacity style={styles.trocar} onPress={() => setTrocando(grupo.id)} activeOpacity={0.85}>
                                             <Text style={styles.trocarTexto}>Trocar</Text>
+                                        </TouchableOpacity>
+                                    ) : null}
+                                    {grupos.length > 1 ? (
+                                        <TouchableOpacity style={[styles.trocar, styles.saidaGrupo]} onPress={() => confirmarSaida([grupo], grupos)} disabled={enviando} activeOpacity={0.85}>
+                                            <Text style={styles.saidaGrupoTexto}>Dar saída</Text>
                                         </TouchableOpacity>
                                     ) : null}
                                 </View>
@@ -796,7 +825,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             {enviando ? (
                                 <ActivityIndicator color={heroPalette.bg} />
                             ) : (
-                                <Text style={styles.buttonText}>Dar saída · {totalLinhas} {totalLinhas === 1 ? 'item' : 'itens'}</Text>
+                                <Text style={styles.buttonText}>{grupos.length > 1 ? 'Dar saída em tudo' : 'Dar saída'} · {totalLinhas} {totalLinhas === 1 ? 'item' : 'itens'}</Text>
                             )}
                         </TouchableOpacity>
                         <TouchableOpacity style={styles.limpar} onPress={limpar} disabled={enviando} activeOpacity={0.8}>
@@ -887,7 +916,7 @@ const styles = StyleSheet.create({
     buttonSaida: { marginTop: 18 },
     buttonOff: { opacity: 0.5 },
     buttonText: { color: heroPalette.bg, fontSize: 17, fontWeight: '900' },
-    acoes: { flexDirection: 'row', gap: 10, marginTop: 16 },
+    acoes: { flexDirection: 'row', gap: 8, marginTop: 16 },
     maisUm: { flex: 1, height: 56, borderRadius: 16, borderWidth: 1, borderColor: heroPalette.primaryStrong, alignItems: 'center', justifyContent: 'center' },
     maisUmTexto: { color: heroPalette.text, fontSize: 15, fontWeight: '900' },
     saidaAgora: { flex: 1.2, height: 56, borderRadius: 16, backgroundColor: heroPalette.primaryStrong, alignItems: 'center', justifyContent: 'center' },
@@ -897,6 +926,8 @@ const styles = StyleSheet.create({
     grupoLocal: { color: heroPalette.textSoft, fontSize: 12, fontWeight: '700', marginTop: 2 },
     trocar: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: heroPalette.border },
     trocarTexto: { color: heroPalette.text, fontSize: 13, fontWeight: '800' },
+    saidaGrupo: { backgroundColor: heroPalette.primaryStrong, borderColor: heroPalette.primaryStrong },
+    saidaGrupoTexto: { color: heroPalette.bg, fontSize: 13, fontWeight: '900' },
     linha: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: heroPalette.border },
     linhaAlerta: { backgroundColor: 'rgba(239, 68, 68, 0.12)' },
     thumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: '#fff' },
