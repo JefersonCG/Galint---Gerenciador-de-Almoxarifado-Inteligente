@@ -1,19 +1,83 @@
-import React, { useCallback, useState } from 'react';
+// Avisos. 2.8.0 (pedido do usuário em 01/12/2026): "o card da saída, da retirada, da devolução tem que ter um
+// ícone de compartilhar, porque caso alguém não consiga ver ou fique muito tempo sem verificar, eu vou lá, coloco
+// a data, pesquiso o dia e a hora da saída de tal material e recompartilho no WhatsApp". Por isso:
+// - botão Compartilhar em todo aviso de saída, retirada (inclusive custódia permanente) e devolução: o servidor
+//   monta o conteúdo dos registros (/notifications/inbox/<id>/compartilhar), com a data e a hora do movimento;
+// - barra de data: escolhe o dia (◀ ▶ para o dia anterior/seguinte) e a busca acha o material ou o colaborador.
+import React, { useCallback, useMemo, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
     ActivityIndicator,
     Alert,
     FlatList,
     ImageBackground,
+    Platform,
     RefreshControl,
     StyleSheet,
     Text,
+    TextInput,
     TouchableOpacity,
     View,
 } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 
 import ApiService from '../services/api';
 import { emitNotifyInboxChanged, subscribeNotifyInboxChanged } from '../services/notifyEvents';
+import { avisoMessage, shareOnWhatsApp } from '../utils/shareWhatsApp';
+
+const SHAREABLE_KINDS = ['withdrawal', 'withdrawal_batch', 'permanent_custody'];
+
+// Saída, retirada ou devolução: os avisos que podem ser compartilhados de novo.
+function isShareable(item) {
+    const payload = item?.payload || {};
+    const kind = String(payload.kind || '').toLowerCase();
+    if (SHAREABLE_KINDS.includes(kind)) return true;
+    if (kind === 'inventory_event') {
+        const tipo = String(payload.tipo || payload?.visual?.movement?.tipo || '').toLowerCase();
+        return tipo.includes('devolucao');
+    }
+    return false;
+}
+
+function absoluteUrl(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return null;
+    const base = ApiService.baseURL || '';
+    if (/^https?:\/\//i.test(value)) return value;
+    if (!base) return null;
+    if (value.startsWith('/')) return `${base}${value}`;
+    return `${base}/static/${value.replace(/^\/+/, '')}`;
+}
+
+const dois = (numero) => String(numero).padStart(2, '0');
+const isoDate = (date) => `${date.getFullYear()}-${dois(date.getMonth() + 1)}-${dois(date.getDate())}`;
+const fromIso = (iso) => {
+    const [ano, mes, dia] = String(iso || '').split('-').map(Number);
+    return ano ? new Date(ano, mes - 1, dia) : new Date();
+};
+const dateLabel = (iso) => {
+    const date = fromIso(iso);
+    return `${dois(date.getDate())}/${dois(date.getMonth() + 1)}/${date.getFullYear()}`;
+};
+const shiftDay = (iso, dias) => {
+    const date = fromIso(iso);
+    date.setDate(date.getDate() + dias);
+    return isoDate(date);
+};
+
+function normalize(value) {
+    return String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+// Texto em que a busca procura: título, corpo, item, colaborador, local, quem retirou e quem devolveu.
+function searchableText(item) {
+    const visual = resolveVisualPayload(item);
+    const gallery = Array.isArray(visual?.gallery) ? visual.gallery.map((entry) => entry?.descricao).join(' ') : '';
+    return normalize([
+        item?.title, item?.body, visual?.item?.descricao, visual?.item?.codigo, visual?.actor?.nome, visual?.actor?.matricula,
+        visual?.context?.local_servico, visual?.context?.retirado_por, visual?.context?.devolvido_por, gallery,
+    ].filter(Boolean).join(' '));
+}
 
 function resolveVisualPayload(item) {
     const payload = item?.payload || {};
@@ -116,7 +180,7 @@ function formatDate(value) {
     }
 }
 
-function NotificationCard({ item, onMarkRead }) {
+function NotificationCard({ item, onMarkRead, onShare, sharing }) {
     const visual = resolveVisualPayload(item);
     const visualItem = visual?.item || {};
     const movement = visual?.movement || {};
@@ -205,6 +269,21 @@ function NotificationCard({ item, onMarkRead }) {
                     {observacao ? <Text style={styles.visualLine}>Obs.: {observacao}</Text> : null}
                 </View>
             ) : null}
+
+            {isShareable(item) ? (
+                <View style={styles.shareRow}>
+                    <TouchableOpacity
+                        style={[styles.shareButton, sharing && styles.shareButtonBusy]}
+                        onPress={() => onShare(item)}
+                        disabled={sharing}
+                        accessibilityRole="button"
+                        accessibilityLabel="Compartilhar no WhatsApp"
+                    >
+                        {sharing ? <ActivityIndicator size="small" color="#ffffff" /> : <Text style={styles.shareIcon}>⤴</Text>}
+                        <Text style={styles.shareText}>Compartilhar</Text>
+                    </TouchableOpacity>
+                </View>
+            ) : null}
         </TouchableOpacity>
     );
 }
@@ -215,12 +294,17 @@ export default function NotificationsScreen() {
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState('');
+    // 2.8.0: dia escolhido ('AAAA-MM-DD'; vazio = os mais recentes), busca e o aviso sendo compartilhado.
+    const [dia, setDia] = useState('');
+    const [busca, setBusca] = useState('');
+    const [sharingId, setSharingId] = useState(null);
+    const [iosPicker, setIosPicker] = useState(false);
 
     const loadInbox = useCallback(async ({ refresh = false, silent = false } = {}) => {
         if (refresh) setRefreshing(true);
         else if (!silent) setLoading(true);
 
-        const result = await ApiService.getNotifyInbox();
+        const result = dia ? await ApiService.getNotifyInbox(1, 100, dia) : await ApiService.getNotifyInbox();
         if (result?.success) {
             setItems(Array.isArray(result.items) ? result.items : []);
             setError('');
@@ -237,7 +321,49 @@ export default function NotificationsScreen() {
 
         if (refresh) setRefreshing(false);
         if (!silent) setLoading(false);
-    }, []);
+    }, [dia]);
+
+    const escolherDia = useCallback(() => {
+        if (Platform.OS !== 'android') {
+            setIosPicker(true);
+            return;
+        }
+        DateTimePickerAndroid.open({
+            value: dia ? fromIso(dia) : new Date(),
+            mode: 'date',
+            maximumDate: new Date(),
+            onChange: (event, date) => {
+                if (event?.type === 'set' && date) setDia(isoDate(date));
+            },
+        });
+    }, [dia]);
+
+    const handleShare = useCallback(async (item) => {
+        if (!item?.id || sharingId) return;
+        setSharingId(item.id);
+        try {
+            const conteudo = await ApiService.getNotifyShare(item.id);
+            if (!conteudo?.success) {
+                Alert.alert('Compartilhar', conteudo?.message || 'Não foi possível montar o compartilhamento.');
+                return;
+            }
+            const fotos = (Array.isArray(conteudo.fotos) ? conteudo.fotos : []).map(absoluteUrl).filter(Boolean);
+            const enviado = await shareOnWhatsApp(avisoMessage(conteudo), fotos[0] || null, fotos);
+            if (!enviado) Alert.alert('Compartilhar', 'Não foi possível abrir o WhatsApp.');
+        } finally {
+            setSharingId(null);
+        }
+    }, [sharingId]);
+
+    const visiveis = useMemo(() => {
+        const termo = normalize(busca).trim();
+        if (!termo) return items;
+        const partes = termo.split(/\s+/);
+        return items.filter((item) => {
+            const texto = searchableText(item);
+            return partes.every((parte) => texto.includes(parte));
+        });
+    }, [items, busca]);
 
     useFocusEffect(
         useCallback(() => {
@@ -283,18 +409,76 @@ export default function NotificationsScreen() {
         );
     }
 
+    const hoje = isoDate(new Date());
+
     return (
         <View style={styles.container}>
+            <View style={styles.filterBar}>
+                <View style={styles.dateRow}>
+                    {dia ? (
+                        <TouchableOpacity style={styles.dateArrow} onPress={() => setDia(shiftDay(dia, -1))} accessibilityLabel="Dia anterior">
+                            <Text style={styles.dateArrowText}>◀</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                    <TouchableOpacity style={[styles.dateChip, dia ? styles.dateChipActive : null]} onPress={escolherDia}>
+                        <Text style={[styles.dateChipText, dia ? styles.dateChipTextActive : null]}>📅 {dia ? dateLabel(dia) : 'Escolher dia'}</Text>
+                    </TouchableOpacity>
+                    {dia ? (
+                        <TouchableOpacity
+                            style={[styles.dateArrow, dia >= hoje && styles.dateArrowOff]}
+                            onPress={() => dia < hoje && setDia(shiftDay(dia, 1))}
+                            disabled={dia >= hoje}
+                            accessibilityLabel="Dia seguinte"
+                        >
+                            <Text style={styles.dateArrowText}>▶</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                    {dia ? (
+                        <TouchableOpacity style={styles.dateClear} onPress={() => setDia('')} accessibilityLabel="Voltar aos mais recentes">
+                            <Text style={styles.dateClearText}>×</Text>
+                        </TouchableOpacity>
+                    ) : null}
+                </View>
+                <TextInput
+                    style={styles.searchInput}
+                    value={busca}
+                    onChangeText={setBusca}
+                    placeholder="Buscar material ou colaborador"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="characters"
+                    returnKeyType="search"
+                />
+                {dia ? (
+                    <Text style={styles.filterInfo}>
+                        {visiveis.length} {visiveis.length === 1 ? 'aviso' : 'avisos'} em {dateLabel(dia)}
+                    </Text>
+                ) : null}
+                {iosPicker ? (
+                    <DateTimePicker
+                        value={dia ? fromIso(dia) : new Date()}
+                        mode="date"
+                        maximumDate={new Date()}
+                        onChange={(event, date) => {
+                            setIosPicker(false);
+                            if (event?.type === 'set' && date) setDia(isoDate(date));
+                        }}
+                    />
+                ) : null}
+            </View>
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
             <FlatList
-                data={items}
+                data={visiveis}
                 keyExtractor={(item) => String(item.id)}
-                renderItem={({ item }) => <NotificationCard item={item} onMarkRead={handleMarkRead} />}
-                contentContainerStyle={items.length === 0 ? styles.emptyList : styles.listContent}
+                renderItem={({ item }) => (
+                    <NotificationCard item={item} onMarkRead={handleMarkRead} onShare={handleShare} sharing={sharingId === item.id} />
+                )}
+                contentContainerStyle={visiveis.length === 0 ? styles.emptyList : styles.listContent}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => loadInbox({ refresh: true })} />}
+                keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={
                     <View style={styles.stateContainer}>
-                        <Text style={styles.emptyTitle}>Nenhum aviso</Text>
+                        <Text style={styles.emptyTitle}>{busca || dia ? 'Nada encontrado' : 'Nenhum aviso'}</Text>
+                        {dia ? <Text style={styles.stateText}>Sem avisos em {dateLabel(dia)}{busca ? ' com essa busca' : ''}.</Text> : null}
                     </View>
                 }
             />
@@ -532,5 +716,112 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: '#334155',
         marginBottom: 4,
+    },
+    // 2.8.0: barra de data e busca, e o botão de compartilhar do cartão.
+    filterBar: {
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        paddingBottom: 4,
+        gap: 8,
+    },
+    dateRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    dateChip: {
+        flex: 1,
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        backgroundColor: '#ffffff',
+    },
+    dateChipActive: {
+        borderColor: '#2563eb',
+        backgroundColor: '#eff6ff',
+    },
+    dateChipText: {
+        fontSize: 15,
+        fontWeight: '700',
+        color: '#334155',
+        textAlign: 'center',
+    },
+    dateChipTextActive: {
+        color: '#1d4ed8',
+    },
+    dateArrow: {
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        backgroundColor: '#ffffff',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    dateArrowOff: {
+        opacity: 0.35,
+    },
+    dateArrowText: {
+        fontSize: 16,
+        color: '#1d4ed8',
+    },
+    dateClear: {
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        backgroundColor: '#e2e8f0',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    dateClearText: {
+        fontSize: 22,
+        fontWeight: '700',
+        color: '#475569',
+        lineHeight: 24,
+    },
+    searchInput: {
+        paddingVertical: 10,
+        paddingHorizontal: 14,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: '#cbd5e1',
+        backgroundColor: '#ffffff',
+        fontSize: 15,
+        color: '#0f172a',
+    },
+    filterInfo: {
+        fontSize: 13,
+        fontWeight: '700',
+        color: '#1e3a8a',
+    },
+    shareRow: {
+        marginTop: 12,
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+    },
+    shareButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 9,
+        paddingHorizontal: 16,
+        borderRadius: 999,
+        backgroundColor: '#25D366',
+    },
+    shareButtonBusy: {
+        opacity: 0.7,
+    },
+    shareIcon: {
+        fontSize: 16,
+        fontWeight: '800',
+        color: '#ffffff',
+    },
+    shareText: {
+        fontSize: 14,
+        fontWeight: '800',
+        color: '#ffffff',
     },
 });

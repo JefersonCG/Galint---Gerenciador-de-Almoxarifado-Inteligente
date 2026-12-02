@@ -2,6 +2,21 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.8.0] - 2026-12-01 (código 43)
+
+### Novo
+- **Compartilhar de novo pelos Avisos.** Pedido do usuário: "o card da saída, da retirada, da devolução tem que ter um ícone de compartilhar, porque caso alguém não consiga ver ou fique muito tempo sem verificar, eu vou lá, coloco a data, pesquiso o dia e a hora da saída de tal material e recompartilho".
+  - Todo aviso de saída, retirada (inclusive custódia permanente) e devolução tem o botão verde **Compartilhar**: abre o WhatsApp com a foto do item e a mensagem no formato da 2.7.4.
+  - A mensagem é montada no servidor a partir dos registros (`/api/mobile/notifications/inbox/<id>/compartilhar`): saída de vários itens vai com todos eles, não só os 4 da galeria do aviso.
+  - A data e a hora da mensagem são as do movimento, não a de agora. A linha "Registrado por" não vai, porque a saída não guarda quem registrou.
+- **Avisos por dia.** No topo dos Avisos: 📅 escolhe o dia (◀ ▶ dia anterior e seguinte, × volta aos mais recentes); o servidor traz os avisos daquele dia (`?data=AAAA-MM-DD`, até 100). A busca acha o material ou o colaborador na lista (sem acento, várias palavras).
+
+### Mudado
+- **A cor do app acompanha a Aparência do site sem fechar o app.** Pergunta do usuário: "mudei a aparência do GALINT direto no sistema; o app mudar também junto, a cor, tem como?". Até a 2.7.9 a cor nova só valia na abertura seguinte (ou na outra).
+  - O app confere `/api/mobile/tema` quando volta para a frente e a cada minuto.
+  - Se a cor mudou, guarda o tema e se recarrega sozinho (`src/theme/temaAoVivo.js`).
+  - Só recarrega no início, na entrada ou no menu. No meio de uma retirada ou devolução, espera a pessoa voltar ao início, para não perder o que estava preenchido.
+
 ## [2.7.9] - 2026-12-01 (código 42, 8d8fc40)
 
 ### Removido

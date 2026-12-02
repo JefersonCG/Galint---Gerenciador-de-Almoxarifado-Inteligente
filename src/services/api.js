@@ -451,15 +451,18 @@ class ApiService {
         }
     }
 
-    async getNotifyInbox(page = 1, perPage = 20) {
+    // data (2.8.0): 'AAAA-MM-DD' traz só os avisos daquele dia (até 100), para achar uma saída e compartilhar de novo.
+    async getNotifyInbox(page = 1, perPage = 20, data = null) {
         try {
             const token = await AsyncStorage.getItem('token');
             if (!token) {
                 throw new Error('Token não encontrado');
             }
 
+            const params = { page, per_page: perPage };
+            if (data) params.data = data;
             const response = await this.client.get('/api/mobile/notifications/inbox', {
-                params: { page, per_page: perPage },
+                params,
                 headers: {
                     Authorization: `Bearer ${token}`,
                 },
@@ -471,6 +474,28 @@ class ApiService {
                 success: false,
                 message: error.response?.data?.message || error.response?.data?.error || 'Erro ao carregar notificações',
                 items: [],
+            };
+        }
+    }
+
+    // 2.8.0: o que compartilhar de um aviso de saída, retirada ou devolução (montado dos registros, com a
+    // data e a hora do movimento). Resposta: { tipo: 'saida', grupos, quando, fotos } ou
+    // { tipo: 'devolucao', devolucao, quando, fotos }.
+    async getNotifyShare(messageId) {
+        try {
+            const token = await AsyncStorage.getItem('token');
+            if (!token) {
+                throw new Error('Token não encontrado');
+            }
+            const response = await this.client.get(`/api/mobile/notifications/inbox/${messageId}/compartilhar`, {
+                headers: { Authorization: `Bearer ${token}` },
+                timeout: 15000,
+            });
+            return response.data;
+        } catch (error) {
+            return {
+                success: false,
+                message: error.response?.data?.message || 'Não foi possível montar o compartilhamento.',
             };
         }
     }

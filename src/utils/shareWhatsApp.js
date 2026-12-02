@@ -48,15 +48,17 @@ function linhasDoItem(entry) {
     return linhas;
 }
 
-function rodape(linhas, registradoPor) {
-    linhas.push('', `🗓️ ${nowLabel()}`);
+// quando (2.8.0): data e hora do movimento ("01/12/2026 às 08:57"), ao compartilhar de novo pelos Avisos;
+// sem ela, vale a hora de agora (compartilhar na hora de registrar).
+function rodape(linhas, registradoPor, quando = null) {
+    linhas.push('', `🗓️ ${String(quando || '').trim() || nowLabel()}`);
     const quem = String(registradoPor || '').trim();
     if (quem) linhas.push(`✍️ Registrado por: ${quem}`);
 }
 
 // Uma mensagem para a saída inteira: um bloco por colaborador + local, a data e quem registrou uma vez só no fim.
 // grupos: [{ retiradoPor, local, items: [{ descricao, quantidade (texto pronto), ferramenta, custodia }] }]
-export function saidaMessage({ grupos, registradoPor }) {
+export function saidaMessage({ grupos, registradoPor, quando = null }) {
     const lista = (Array.isArray(grupos) ? grupos : []).filter((grupo) => Array.isArray(grupo?.items) && grupo.items.length);
     const todos = lista.flatMap((grupo) => grupo.items);
     const soFerramentas = todos.length > 0 && todos.every((entry) => entry?.ferramenta);
@@ -68,7 +70,7 @@ export function saidaMessage({ grupos, registradoPor }) {
         if (grupo.retiradoPor || grupo.local) linhas.push('');
         grupo.items.forEach((entry) => linhas.push(...linhasDoItem(entry)));
     });
-    rodape(linhas, registradoPor);
+    rodape(linhas, registradoPor, quando);
     return linhas.join('\n');
 }
 
@@ -81,12 +83,20 @@ export function withdrawalMessage({ items, retiradoPor, local, custodia, registr
     return saidaMessage({ grupos: [{ retiradoPor, local, items: lista }], registradoPor });
 }
 
-export function returnMessage({ descricao, quantidade, devolvidoPor, ferramenta, registradoPor }) {
+export function returnMessage({ descricao, quantidade, devolvidoPor, ferramenta, registradoPor, quando = null }) {
     const linhas = [ferramenta ? '🔧 *DEVOLUÇÃO DE FERRAMENTA*' : '📥 *DEVOLUÇÃO DE MATERIAL*', ''];
     if (devolvidoPor) linhas.push(`👤 Colaborador: ${negrito(devolvidoPor)}`, '');
     linhas.push(...linhasDoItem({ descricao, quantidade, ferramenta }));
-    rodape(linhas, registradoPor);
+    rodape(linhas, registradoPor, quando);
     return linhas.join('\n');
+}
+
+// 2.8.0: texto do compartilhamento de um aviso, a partir do que /notifications/inbox/<id>/compartilhar devolve.
+export function avisoMessage(conteudo) {
+    if (conteudo?.tipo === 'devolucao') {
+        return returnMessage({ ...(conteudo.devolucao || {}), quando: conteudo.quando });
+    }
+    return saidaMessage({ grupos: conteudo?.grupos, quando: conteudo?.quando });
 }
 
 // photoUrl: endereço completo da foto do item (http://servidor/static/...), ou vazio.

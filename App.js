@@ -16,6 +16,7 @@ import UpdateChecker from './src/services/updateChecker';
 import ApiService from './src/services/api';
 import { emitNotifyInboxChanged } from './src/services/notifyEvents';
 import { heroPalette, loadSavedTheme, saveServerTheme } from './src/theme/heroTheme';
+import { startLiveTheme } from './src/theme/temaAoVivo';
 import GalintIntro from './src/components/GalintIntro';
 
 const Stack = createNativeStackNavigator();
@@ -186,6 +187,8 @@ export default function App() {
         });
 
         UpdateChecker.start();
+        // 2.8.0: mudou a Aparência no site, o app troca de cor sem precisar ser fechado.
+        const pararTemaAoVivo = startLiveTheme(navigationRef);
 
         (async () => {
             try {
@@ -205,6 +208,7 @@ export default function App() {
 
         return () => {
             UpdateChecker.stop();
+            pararTemaAoVivo();
             notificationReceivedSubscription.remove();
             notificationResponseSubscription.remove();
         };

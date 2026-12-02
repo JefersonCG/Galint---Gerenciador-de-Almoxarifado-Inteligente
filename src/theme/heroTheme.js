@@ -1,7 +1,8 @@
 // Cores do app. Desde a 2.2.0 elas podem vir da tela Aparência do site (Configurações →
 // Aparência, no molde da skin do Pipocas): o App.js aplica a paleta guardada ANTES de carregar as
-// telas, porque cada tela monta seus estilos (StyleSheet.create) uma vez, ao ser carregada. Uma
-// mudança feita no site vale na próxima vez que o app abrir.
+// telas, porque cada tela monta seus estilos (StyleSheet.create) uma vez, ao ser carregada.
+// Desde a 2.8.0 a mudança feita no site chega sem esperar o app ser fechado: temaAoVivo.js confere o
+// servidor e, quando a cor mudou, guarda o tema novo e recarrega o app numa tela segura.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const DEFAULT_PALETTE = {
@@ -32,13 +33,29 @@ const COLOR = /^(#[0-9a-f]{6}|rgba?\([\d\s.,]+\))$/i;
 
 export const heroPalette = { ...DEFAULT_PALETTE };
 
-function applyPalette(app) {
-    Object.assign(heroPalette, DEFAULT_PALETTE);
-    if (!app || typeof app !== 'object') return;
+// Paleta que um tema daria, sem aplicar (a mesma regra do applyPalette).
+function paletteFor(app) {
+    const palette = { ...DEFAULT_PALETTE };
+    if (!app || typeof app !== 'object') return palette;
     THEMEABLE.forEach((key) => {
         const value = String(app[key] || '').trim();
-        if (COLOR.test(value)) heroPalette[key] = value;
+        if (COLOR.test(value)) palette[key] = value;
     });
+    return palette;
+}
+
+function applyPalette(app) {
+    Object.assign(heroPalette, paletteFor(app));
+}
+
+// 2.8.0: "assinatura" das cores, para saber se o tema do servidor é diferente do que está na tela.
+export function themeSignature(tema) {
+    const palette = paletteFor(tema?.personalizada ? tema.app : null);
+    return THEMEABLE.map((key) => String(palette[key]).toLowerCase()).join('|');
+}
+
+export function currentThemeSignature() {
+    return THEMEABLE.map((key) => String(heroPalette[key]).toLowerCase()).join('|');
 }
 
 // Tema guardado da última vez (vale já nesta abertura).
