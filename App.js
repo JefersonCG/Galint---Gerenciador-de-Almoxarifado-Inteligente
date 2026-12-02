@@ -34,6 +34,7 @@ function loadScreens() {
             MovimentoScreen: require('./src/screens/MovimentoScreen').default,
             EntradaNFScreen: require('./src/screens/EntradaNFScreen').default,
             AppUpdatePrompt: require('./src/components/AppUpdatePrompt').default,
+            MenuRadial: require('./src/components/MenuRadial').default,
             ScannerScreen: require('./src/screens/ScannerScreen').default,
             EditarItemScreen: require('./src/screens/EditarItemScreen').default,
             RetiradaScreen: require('./src/screens/RetiradaScreen').default,
@@ -243,11 +244,14 @@ export default function App() {
 function AppNavigator() {
     const insets = useSafeAreaInsets();
     const S = loadScreens();
+    // 2.9.2: tela aberta agora, para o menu circular (some no login e nas telas de câmera).
+    const [rota, setRota] = useState(null);
+    const lerRota = () => setRota(navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name || null : null);
 
     return (
         <AppErrorBoundary>
             {/* Regra do usuário (21/11/2026): teclado só aberto enquanto se digita; trocou de tela, fecha. */}
-            <NavigationContainer ref={navigationRef} onStateChange={() => Keyboard.dismiss()}>
+            <NavigationContainer ref={navigationRef} onReady={lerRota} onStateChange={() => { Keyboard.dismiss(); lerRota(); }}>
                 <StatusBar style="light" backgroundColor={heroPalette.bgAlt} />
                 <Stack.Navigator
                     initialRouteName="Login"
@@ -305,6 +309,8 @@ function AppNavigator() {
                     <Stack.Screen name="Reports" component={S.ReportsScreen} options={{ title: 'Relatórios' }} />
                 </Stack.Navigator>
             </NavigationContainer>
+            {/* 2.9.2: menu circular, no molde do AnyDesk (components/MenuRadial.js). */}
+            <S.MenuRadial navigationRef={navigationRef} rota={rota} insets={insets} />
             {/* Atualização sozinha do APK (2.2.4), como no Pipocas. */}
             <S.AppUpdatePrompt />
         </AppErrorBoundary>

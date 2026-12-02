@@ -2,6 +2,21 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.2] - 2026-12-02 (código 48)
+
+### Novo
+- **Menu circular, no molde do menu do AnyDesk.** Pedido do usuário (print do AnyDesk): "quero saber se tem como criar um
+  menu no apk igual ao do anydesk app? se tiver faça, e faça melhor, e que as cores mudem com o tema".
+  - Botão redondo ◆ preso na beirada; o toque abre um semicírculo com os atalhos e o ✕ vermelho no lugar do botão; o
+    toque fora fecha.
+  - A mais que o do AnyDesk: vale em todas as telas (some no login, nas telas de câmera e com o teclado aberto); arrasta
+    para cima/baixo e para a outra beirada (o lugar fica guardado); cada atalho com o nome ao lado; contadores da fila
+    de saída e dos avisos (e um ponto no botão quando há algum); só os atalhos que a pessoa pode usar (mesmas regras do
+    ☰), sem o da tela aberta; abre com mola e vibra de leve.
+  - Atalhos (até 7, na ordem): Início, Retirada, Devolução, Será que temos!?, Ler NF, Pré-cadastrados, Avisos, Entrar no
+    computador e Relatórios; com mais de 7 o semicírculo aperta, e os últimos ficam só no ☰.
+  - Cores do tema da Aparência (o disco usa a cor principal; o fundo dos ícones, a cor de fundo do app).
+
 ## [2.9.1] - 2026-12-02 (código 47)
 
 ### Mudado
