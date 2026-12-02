@@ -15,7 +15,7 @@ html body .modal .modal-content:is(.bg-dark, .galint-bs-modal, .galint-dark-surf
     .scope-report-modal, .price-suggest-modal, .users-modal-surface, .stock-count-modal-content),
 html body #zeroItemsModal .modal-content {
     --gmc-texto: #1f2937;
-    --gmc-suave: #6b7280;
+    --gmc-suave: #4b5563;
     --gmc-linha: #e3e7ec;
     background: #ffffff !important;
     color: var(--gmc-texto) !important;
@@ -49,8 +49,12 @@ html body #zeroItemsModal .modal-content :is(h1, h2, h3, h4, h5, h6, p, span, sm
     color: var(--gmc-texto) !important;
 }
 
-html body .modal .modal-content :is(.text-white, .text-light) { color: var(--gmc-texto) !important; }
-html body .modal .modal-content :is(.text-white-50, .text-muted, .text-secondary) { color: var(--gmc-suave) !important; }
+/* 02/12/2026, print do usuário ("FUNDO BRANCO LETRAS PRETAS, CERTO?"): no modal do item, "Financeiro", "Compra (un.)",
+   "Reposição (un.)"... (classe text-muted) saíam quase brancos porque a página tem "#inventoryItemModal .text-muted
+   {color:#d1ddee !important}", que vence por ter id. O :is(.modal, #gmc-forca) dá a esta regra o peso de um id (o
+   #gmc-forca não existe; quem casa é o .modal), e o texto apagado passa a cinza-escuro. */
+html body :is(.modal, #gmc-forca) .modal-content :is(.text-white, .text-light, .form-label, .col-form-label) { color: var(--gmc-texto, #1f2937) !important; }
+html body :is(.modal, #gmc-forca) .modal-content :is(.text-white-50, .text-muted, .text-secondary, .text-body-secondary, .form-text) { color: var(--gmc-suave, #4b5563) !important; }
 html body .modal .modal-content .btn-close-white { filter: none !important; }
 
 /* Botões claros (feitos para fundo escuro) viram contorno cinza com texto escuro; os de cor ficam. */

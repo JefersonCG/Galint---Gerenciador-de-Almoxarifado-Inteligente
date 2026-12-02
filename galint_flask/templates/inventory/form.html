@@ -2955,20 +2955,32 @@
                                 </article>
                             </div>
                             {% else %}
-                            <div class="inventory-ops-inline-grid">
+                            {# 02/12/2026, pedido do usuário: "PRECISO QUE SALDO DO ITEM FIQUE EDITÁVEL! OU APLIQUE O MESMO ESQUEMA QUE
+                               COLOCAMOS EM RETIRADA". Mesmo esquema da Saída: o saldo abre a Contagem física (base.html), que grava pelo
+                               motor auditado; quem pode: administrador ou "Pode alterar o estoque". O salvar do formulário ignora
+                               estes campos (views/inventory.update_item), então não há dois caminhos para mudar o saldo. #}
+                            {% set pode_contar_estoque = item and item.codigo and current_user.is_authenticated
+                                and (current_user.is_admin or current_user.pode_ajustar_estoque)
+                                and endpoint_exists('inventory.stock_count_item_adjust') %}
+                            <div class="inventory-ops-inline-grid" id="saldo-item-campos" data-rascunho-ignorar{% if pode_contar_estoque %} data-contar-codigo="{{ item.codigo|e }}"{% endif %}>
                                 <div class="form-group">
                                     <label class="form-label" for="saldo_atual">
                                         {% if tem_embalagem %}Embalagens fechadas em estoque{% else %}Saldo em estoque{% endif %}
                                     </label>
-                                    <input class="form-control" id="saldo_atual" name="saldo_atual" type="number" min="0" step="any"
-                                        value="{{ saldo_base_valor }}" readonly>
+                                    <div class="{{ 'input-group' if pode_contar_estoque else '' }}">
+                                        <input class="form-control{{ ' saldo-contavel' if pode_contar_estoque else '' }}" id="saldo_atual" name="saldo_atual" type="number" min="0" step="any"
+                                            value="{{ saldo_base_valor }}" readonly{% if pode_contar_estoque %} title="Contagem física"{% endif %}>
+                                        {% if pode_contar_estoque %}
+                                        <button class="btn btn-outline-primary" type="button" data-contar-saldo title="Contagem física" aria-label="Editar saldo pela contagem física"><i class="bi bi-pencil"></i></button>
+                                        {% endif %}
+                                    </div>
                                 </div>
 
                                 {% if tem_embalagem %}
                                 <div class="form-group">
                                     <label class="form-label" for="saldo_unidades_soltas">{{ label_solta }}</label>
-                                    <input class="form-control" id="saldo_unidades_soltas" name="saldo_unidades_soltas" type="number" min="0" step="any"
-                                        value="{{ unidades_soltas }}" readonly>
+                                    <input class="form-control{{ ' saldo-contavel' if pode_contar_estoque else '' }}" id="saldo_unidades_soltas" name="saldo_unidades_soltas" type="number" min="0" step="any"
+                                        value="{{ unidades_soltas }}" readonly{% if pode_contar_estoque %} title="Contagem física"{% endif %}>
                                 </div>
                                 {% endif %}
                             </div>
@@ -3010,7 +3022,7 @@
                     <!-- Card de Saldo Total por EAN -->
                     <div class="conversion-preview" style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; padding: 0.5rem 0.85rem; margin-top: 0.6rem; background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%); border-left-color: var(--success-green);">
                         <strong style="color: var(--success-green); font-size: 0.9rem;">{% if stock_projection %}Saldo total interno projetado{% else %}Saldo total interno{% endif %} (mesmo EAN)</strong>
-                        <span style="font-size: 1.1rem; font-weight: 700; color: var(--gray-900);">
+                        <span id="saldo-total-ean" style="font-size: 1.1rem; font-weight: 700; color: var(--gray-900);">
                             {% if stock_projection %}
                             {{ stock_projection.projected_total_ean_display }}
                             {% else %}
@@ -7878,5 +7890,42 @@ Conversão: 1 saco = 20 quilos</div>
 <script>
 // Rascunho automático do cadastro do item (26/11/2026): o que foi preenchido volta se a página fechar.
 window.GalintRascunho?.ligar(document.getElementById('inventory-item-form'), { chave: 'item-{{ item.codigo if item else "novo" }}' });
+</script>
+<style>
+    #saldo-item-campos .saldo-contavel { cursor: pointer; }
+    #saldo-item-campos .saldo-contavel:hover { border-color: var(--bs-primary, #2563eb); }
+</style>
+<script>
+// Saldo do item pela Contagem física (02/12/2026), o mesmo esquema da Saída: clicar no saldo (ou no lápis) abre o modal
+// da base; depois de gravar, os campos e o "Saldo total interno" são relidos desta mesma página, sem recarregar (o que
+// já foi digitado no formulário continua).
+(function () {
+    const campos = document.getElementById('saldo-item-campos');
+    const codigo = campos?.dataset.contarCodigo;
+    if (!campos || !codigo) return;
+    const abrir = () => {
+        if (typeof window.galintTryOpenStockCountModal !== 'function') return;
+        window.galintTryOpenStockCountModal(codigo, { voltarParaBusca: false });
+    };
+    campos.querySelectorAll('.saldo-contavel, [data-contar-saldo]').forEach((el) => el.addEventListener('click', abrir));
+    window.addEventListener('galint:estoque-contado', async (event) => {
+        if (String(event?.detail?.codigo || '') !== codigo || !event.detail.changed) return;
+        try {
+            const resposta = await fetch(window.location.href, { credentials: 'same-origin', cache: 'no-store' });
+            if (!resposta.ok) return;
+            const novo = new DOMParser().parseFromString(await resposta.text(), 'text/html');
+            ['saldo_atual', 'saldo_unidades_soltas'].forEach((id) => {
+                const atual = document.getElementById(id);
+                const lido = novo.getElementById(id);
+                if (atual && lido) atual.value = lido.value;
+            });
+            const total = document.getElementById('saldo-total-ean');
+            const totalLido = novo.getElementById('saldo-total-ean');
+            if (total && totalLido) total.textContent = totalLido.textContent;
+        } catch (erro) {
+            // sem releitura: o valor novo aparece ao abrir a página de novo
+        }
+    });
+})();
 </script>
 {% endblock %}

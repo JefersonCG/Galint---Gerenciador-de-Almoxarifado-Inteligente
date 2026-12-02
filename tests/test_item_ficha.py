@@ -128,3 +128,32 @@ def test_items_page_opens_the_sheet_in_the_same_modal(tmp_path):
         arquivo.write_text(script, encoding="utf-8")
         resultado = subprocess.run([str(node), "--check", str(arquivo)], capture_output=True, text=True)
         assert resultado.returncode == 0, resultado.stderr[:500]
+
+
+# ---------- saldo do item pela contagem física (formulário de edição) ----------
+
+def _form(admin: bool, pode_ajustar: bool = False):
+    from types import SimpleNamespace
+
+    from test_nf_index_template_render import _ambiente
+
+    app, chamados = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    usuario = SimpleNamespace(is_authenticated=True, is_admin=admin, pode_ajustar_estoque=pode_ajustar, nome="TESTE")
+    with app.test_request_context("/itens/B1/editar"):
+        html = app.jinja_env.get_template("inventory/form.html").render(
+            item={"codigo": "B1"}, form_item=SimpleNamespace(codigo="B1", estoque_unidades_soltas=0, tipo_embalagem_novo=None),
+            saldo_base=3.0, current_user=usuario)
+    return html, chamados
+
+
+@pytest.mark.parametrize("admin, pode_ajustar, abre", [(True, False, True), (False, True, True), (False, False, False)])
+def test_item_balance_opens_the_physical_count_like_the_withdrawal(admin, pode_ajustar, abre):
+    """02/12/2026, pedido do usuário: "PRECISO QUE SALDO DO ITEM FIQUE EDITÁVEL! OU APLIQUE O MESMO ESQUEMA QUE COLOCAMOS
+    EM RETIRADA". O saldo abre a Contagem física (administrador ou "Pode alterar o estoque"); os demais só veem."""
+    html, chamados = _form(admin, pode_ajustar)
+    assert chamados == [], sorted(set(chamados))
+    assert ('data-contar-codigo="B1"' in html) is abre
+    assert ('type="button" data-contar-saldo' in html) is abre
+    assert "window.galintTryOpenStockCountModal(codigo, { voltarParaBusca: false });" in html
+    assert 'id="saldo-item-campos" data-rascunho-ignorar' in html  # o rascunho não devolve saldo velho
