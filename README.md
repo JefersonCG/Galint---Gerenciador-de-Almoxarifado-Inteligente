@@ -9,7 +9,7 @@ Hoje o sistema reúne quatro frentes principais no mesmo produto:
 - governança operacional com relatórios, alertas, auditoria e painéis analíticos
 - integrações auxiliares com Telegram, geração de PDFs/XLSX e aplicativo mobile
 
-> Última atualização documentada: [26/11/2026](#atualização-de-26112026). Ler NF com várias NFs por PDF, NF repetida, saída contada duas vezes, itens zerados, "Será que temos!?", rascunho automático e app 2.5.2.
+> Última atualização documentada: [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280). Sobre enxuto, Assistente, Rede e Telegram fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
 
 ## Mapa detalhado do produto
 
@@ -732,6 +732,32 @@ Exemplo:
 Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
+
+## Atualização de 01/12/2026 (páginas leves, Ferramentas numa página e app 2.8.0)
+
+Pedido do usuário: Sobre "o máximo lúcida e direta", Assistente fora do sistema, Rede e Telegram fora das configurações, Backup e ConversionEngine numa página com abas, Ferramentas (kits, auditoria e reparo) numa página só, tudo no design da página de Documentos Fiscais, leve e seguindo a Aparência; nos Avisos do app, compartilhar de novo a saída, retirada ou devolução e procurar pelo dia; e o app mudar de cor junto com o site.
+
+### Resumo
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Assistente | Saiu do menu e do `base.html` (o aviso que ele ligava nem existia mais) | religar |
+| Configurações | Rede e Telegram fora: rotas 404 e links somem (`modulos_em_espera.py`). O Telegram volta com `GALINT_TELEGRAM_ATIVO=true` | religar |
+| Backup e ConversionEngine | Uma entrada no menu, duas abas (`config/_abas_dados.html`), padrão claro (`galint-dados.css`); os `id` dos scripts são os mesmos | religar |
+| Sobre | De 1.170 linhas escuras para cinco abas curtas: O GALINT, Categorias, Projeção, Documentos, Documentação | religar |
+| Ferramentas | Uma página, `/ferramentas/`, com abas Colaboradores (Central de Kits + Auditar Ferramentas pela matrícula), Em reparo e Perdas e quebras (`services/ferramentas_painel.py`). Os endereços antigos levam para lá com os filtros; detalhes de kit, custódia e reparo continuam onde estavam | religar |
+| Documentação | `/documentacao/central-kits`, `/documentacao/percentual-movimentos` e a ajuda do ConversionEngine davam 404 desde 08/05 (arquivos foram para `docs/operacao/`) | religar |
+| Avisos (servidor) | `GET /api/mobile/notifications/inbox?data=AAAA-MM-DD` e `GET /api/mobile/notifications/inbox/<id>/compartilhar` (mensagem dos registros, com a hora do movimento) | religar |
+| App 2.8.0 (código 43) | Botão Compartilhar nos avisos de saída, retirada e devolução; Avisos por dia e busca; a cor acompanha a Aparência sem fechar o app | APK |
+
+**Peças novas de `galint-form.css`:** `gf-stats` (faixa de números), `gf-chip`, `gf-note`, `gf-panel-head`, `gf-toolbar`, `gf-details`.
+
+**Páginas que ainda ficaram escuras** (varredura com o Edge em 01/12, % da área de conteúdo com fundo escuro):
+- **Quase inteiras:** Documentação, Central de Operações, Painel Espelho, Central Analítica e relatórios, Usuários, Fornecedores, Guia de unidades dinâmicas, Resumo Mensal (início), Registro de Saída, Devolução e Saída fracionada (`/movimentos/*/page`), Categorias.
+- **Em parte:** Editor de Etiquetas, Financeiro e Consumo, Retirada de Ferramentas, Relatórios de Ferramentas, Laboratório de Lojas, `/backups/`.
+- **Detalhes com código (não varridos pela tela):** a custódia do colaborador (`tool_custody/detail.html`) é escura; kit e reparo têm pouco escuro.
+
+Testes: `tests/test_paginas_01122026.py` e `tests/test_avisos_compartilhar.py`. Suíte em 01/12: 251 passed, 1 skipped. O `test_pdf_with_several_nfs_becomes_one_reading_per_nf` falha de vez em quando também no código anterior (2 em 6 rodadas).
 
 ## Atualização de 27/11/2026
 
