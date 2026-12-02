@@ -254,7 +254,19 @@
             }
         }
 
+        // 02/12/2026 (print do usuário: "sempre que clico em adicionar a tela toda se preenche"): o quadro vai para a
+        // tela cheia para a janela caber, e o formulário ia junto, desenhado do topo da tela por cima do menu e do
+        // cabeçalho. Agora, com janela aberta, só a janela e o fundo escurecido aparecem (saida-hub-modal-aberto).
+        function marcarModalAberto(frame, aberto) {
+            try {
+                frame.contentDocument.documentElement.classList.toggle('saida-hub-modal-aberto', aberto);
+            } catch (error) {
+                // quadro de outra origem: nada a marcar
+            }
+        }
+
         function showModalOnScreen(frame) {
+            marcarModalAberto(frame, true);
             if (frameStylesBeforeModal.has(frame)) return;
             frameStylesBeforeModal.set(frame, {
                 position: frame.style.position,
@@ -283,6 +295,7 @@
         }
 
         function restoreFrameAfterModal(frame) {
+            marcarModalAberto(frame, false);
             const previousStyles = frameStylesBeforeModal.get(frame);
             if (!previousStyles) return;
             Object.assign(frame.style, previousStyles);
@@ -307,7 +320,10 @@
                         '.modal{position:fixed!important;inset:0!important;box-sizing:border-box!important;width:100vw!important;height:100vh!important;max-width:none!important;margin:0!important;}',
                         '.modal.show{display:block!important;}',
                         '.modal-dialog{margin:var(--bs-modal-margin,1rem) auto!important;}',
-                        '.modal-dialog-centered{display:flex!important;align-items:center!important;min-height:calc(100vh - 2 * var(--bs-modal-margin,1rem))!important;}'
+                        '.modal-dialog-centered{display:flex!important;align-items:center!important;min-height:calc(100vh - 2 * var(--bs-modal-margin,1rem))!important;}',
+                        'html.saida-hub-modal-aberto,html.saida-hub-modal-aberto body{background:transparent!important;overflow:hidden!important;}',
+                        'html.saida-hub-modal-aberto body *{visibility:hidden!important;}',
+                        'html.saida-hub-modal-aberto :is(.modal,.modal *,.modal-backdrop,.swal2-container,.swal2-container *){visibility:visible!important;}'
                     ].join('');
                     doc.head.appendChild(style);
                 }
