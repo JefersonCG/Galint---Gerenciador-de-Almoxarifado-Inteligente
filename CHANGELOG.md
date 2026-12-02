@@ -2,7 +2,7 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
-## [2.8.0] - 2026-12-01 (código 43)
+## [2.8.0] - 2026-12-01 (código 43, b2e767e)
 
 ### Novo
 - **Compartilhar de novo pelos Avisos.** Pedido do usuário: "o card da saída, da retirada, da devolução tem que ter um ícone de compartilhar, porque caso alguém não consiga ver ou fique muito tempo sem verificar, eu vou lá, coloco a data, pesquiso o dia e a hora da saída de tal material e recompartilho".
