@@ -150,6 +150,15 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
             "UPDATE usuarios SET plantao_inicio = '07:00', plantao_fim = '19:00' WHERE app_so_retirada = 1",
         ),
     ),
+    # Exclusão do cadastro (02/12/2026): a pessoa some das listas e do login, e a linha fica para o histórico.
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("excluido_em", "excluido_por"),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_em timestamp NULL",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_por varchar(20) NULL",
+        ),
+    ),
     SchemaCompatRule(
         table_name="empresa_config",
         required_columns=("tema_menu", "tema_destaque", "tema_fundo"),

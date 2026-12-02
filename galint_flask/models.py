@@ -880,8 +880,22 @@ class Usuario(UserMixin, db.Model):
     plantao_fim: Mapped[str | None] = mapped_column(String(5), nullable=True)
     barcode_token: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     active_session_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Exclusão do cadastro (02/12/2026, services/colaborador_exclusao.py). Escolha do usuário: "some a pessoa, fica o
+    # histórico": o cadastro sai das listas, das buscas e do login, mas a linha fica para as saídas, devoluções e
+    # relatórios continuarem com o nome dela (as tabelas de movimento só guardam a matrícula).
+    excluido_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    excluido_por: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     entradas: Mapped[list[Entrada]] = relationship("Entrada", back_populates="usuario")
+
+    @property
+    def excluido(self) -> bool:
+        return self.excluido_em is not None
+
+    @classmethod
+    def ativos(cls):
+        """Consulta só com quem não foi excluído (listas, buscas e login)."""
+        return cls.query.filter(cls.excluido_em.is_(None))
     saidas: Mapped[list[Saida]] = relationship("Saida", back_populates="usuario")
 
     @property

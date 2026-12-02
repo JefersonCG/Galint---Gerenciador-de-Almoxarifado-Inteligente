@@ -37,7 +37,8 @@ class UserService:
     """Reimplementa a lógica de usuários do legado para o contexto Flask."""
 
     def list_users(self) -> list[dict[str, Any]]:
-        usuarios = Usuario.query.order_by(Usuario.nome).all()
+        # Cadastro excluído (02/12/2026) não aparece em Usuários nem nas listas de colaborador das saídas.
+        usuarios = Usuario.ativos().order_by(Usuario.nome).all()
         return [self._to_dict(usuario) for usuario in usuarios]
 
     def get_user(self, matricula: str) -> dict[str, Any] | None:
@@ -59,15 +60,15 @@ class UserService:
         identifier = identifier.strip()
         candidato = Usuario.query.get(identifier)
         if candidato:
-            return candidato
-        return Usuario.query.filter_by(barcode_token=identifier).first()
+            return None if candidato.excluido else candidato
+        return Usuario.ativos().filter_by(barcode_token=identifier).first()
 
     def search_by_name(self, query: str, *, limit: int = 8) -> list[Usuario]:
         query = (query or "").strip()
         if not query:
             return []
         return (
-            Usuario.query.filter(Usuario.nome.ilike(f"%{query}%"))
+            Usuario.ativos().filter(Usuario.nome.ilike(f"%{query}%"))
             .order_by(Usuario.nome)
             .limit(limit)
             .all()
@@ -396,7 +397,8 @@ class UserService:
         if not self._is_single_name(nome):
             return
 
-        query = Usuario.query.filter(func.lower(Usuario.nome) == nome.lower())
+        # Cadastro excluído não segura o nome (02/12/2026): um novo FELIPE pode entrar depois que o antigo saiu.
+        query = Usuario.ativos().filter(func.lower(Usuario.nome) == nome.lower())
         if exclude_matricula:
             query = query.filter(Usuario.matricula != exclude_matricula)
 

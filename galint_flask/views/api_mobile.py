@@ -583,6 +583,10 @@ def mobile_login_required(func):
         if not user:
             user = get_mobile_user(token)
 
+        # Cadastro excluído (02/12/2026): o app sai na próxima chamada.
+        if user is not None and getattr(user, "excluido_em", None) is not None:
+            user = None
+
         if not user:
             return jsonify({"error": "Token inválido ou expirado. Faça login novamente."}), 401
 
@@ -634,6 +638,9 @@ def token_required(func):
         if not current_user:
             current_user = get_mobile_user(token)
 
+        if current_user is not None and getattr(current_user, "excluido_em", None) is not None:
+            current_user = None
+
         if not current_user:
             return jsonify({"success": False, "message": "Token inválido ou expirado. Faça login novamente."}), 401
 
@@ -664,7 +671,7 @@ def _usuarios_pelo_nome(texto: str) -> list[Usuario]:
     alvo = _sem_acento_maiusculo(texto)
     if not alvo:
         return []
-    todos = [(usuario, _sem_acento_maiusculo(usuario.nome)) for usuario in Usuario.query.all()]
+    todos = [(usuario, _sem_acento_maiusculo(usuario.nome)) for usuario in Usuario.ativos().all()]
     exatos = [usuario for usuario, nome in todos if nome == alvo]
     if exatos:
         return exatos
@@ -699,7 +706,7 @@ def mobile_login():
         # Buscar por matrícula (numérico) ou por nome. 27/11/2026: "o login dele seja pelo primeiro nome": nome
         # inteiro, primeiro nome ou trecho, sem diferença de acento ("ISAIAS" acha ISAÍAS).
         if matricula_ou_nome.isdigit():
-            user = Usuario.query.filter_by(matricula=matricula_ou_nome).first()
+            user = Usuario.ativos().filter_by(matricula=matricula_ou_nome).first()
         else:
             users = _usuarios_pelo_nome(matricula_ou_nome)
 
@@ -4154,7 +4161,7 @@ def health_check():
 def listar_usuarios_mobile(current_user: Usuario):
     """Lista todos os usuários cadastrados para autocomplete (nome + matrícula)."""
     try:
-        usuarios = Usuario.query.order_by(Usuario.nome).all()
+        usuarios = Usuario.ativos().order_by(Usuario.nome).all()
         resultado = [
             {
                 "matricula": u.matricula,

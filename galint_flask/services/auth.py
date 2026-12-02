@@ -159,7 +159,7 @@ def authenticate(matricula: str, senha: str):
     from galint_flask.extensions import db
     user_service.ensure_default_admin()
     usuario = Usuario.query.get(matricula)
-    if not usuario or not usuario.senha_hash:
+    if not usuario or not usuario.senha_hash or usuario.excluido:
         return None
     if check_password_hash(usuario.senha_hash, senha):
         return login_web(usuario)

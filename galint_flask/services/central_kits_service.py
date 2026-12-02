@@ -501,6 +501,7 @@ class CentralKitsService:
             db.session.query(Usuario)
             .join(Saida, Usuario.matricula == Saida.matricula)
             .join(Item, Saida.codigo_item == Item.codigo_item)
+            .filter(Usuario.excluido_em.is_(None))
             .filter(
                 or_(
                     Item.categoria.ilike("%ferrament%"),

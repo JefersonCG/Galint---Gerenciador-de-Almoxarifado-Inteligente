@@ -2050,7 +2050,7 @@ def list_items():
     users_list = []
     if can_manage:
         try:
-            users_query = Usuario.query.order_by(Usuario.nome).all()
+            users_query = Usuario.ativos().order_by(Usuario.nome).all()
             users_list = [
                 {
                     "matricula": u.matricula,

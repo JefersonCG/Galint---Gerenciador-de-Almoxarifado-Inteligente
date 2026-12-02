@@ -59,7 +59,8 @@ def destinatarios() -> list[str]:
     linhas = (
         db.session.query(DeviceSession.user_id)
         .join(Device, Device.id == DeviceSession.device_id)
-        .filter(Device.status == "active", Device.deleted_at.is_(None))
+        .join(Usuario, Usuario.matricula == DeviceSession.user_id)
+        .filter(Device.status == "active", Device.deleted_at.is_(None), Usuario.excluido_em.is_(None))
         .distinct()
         .all()
     )
