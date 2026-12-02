@@ -9,7 +9,7 @@ Hoje o sistema reúne quatro frentes principais no mesmo produto:
 - governança operacional com relatórios, alertas, auditoria e painéis analíticos
 - integrações auxiliares com Telegram, geração de PDFs/XLSX e aplicativo mobile
 
-> Última atualização documentada: [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280). Sobre enxuto, Assistente, Rede e Telegram fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
+> Última atualização documentada: [02/12/2026](#atualização-de-02122026-lançamentos-e-dashboard-na-cor-do-menu): Lançamentos e Dashboard na cor do menu, relógio, saídas de hoje, ranking, custódia de altura igual e baixa mais rápida. Antes, [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280): Sobre enxuto, Assistente, Rede e Telegram fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
 
 ## Mapa detalhado do produto
 
@@ -732,6 +732,26 @@ Exemplo:
 Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
+
+## Atualização de 02/12/2026 (Lançamentos e Dashboard na cor do menu)
+
+Pedido do usuário com prints da página de Lançamentos e do Dashboard.
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Lançamentos | Formulário só aparece pronto (sem o menu de dentro piscando); sem molduras nem fundo nas laterais (`js/lancamentos-embutido.js` marca a página embutida no `<head>`); cartões na cor do menu lateral e campos num tom dela (`css/lancamentos.css`, nas 4 abas); aba escolhida na cor de destaque | religar |
+| Dashboard | Sem o título abaixo do topo; relógio num cartão transparente com o calendário do mês (ícone, assunto e cor de cada mês, lista única em `views/dashboard.py`); saem Registros de entradas e Alertas de estoque; entram Saídas de hoje (ao vivo, com ontem) e Quem mais retira material (ranking do mês sem ferramentas, passando 1º, 2º…; `services/dashboard_destaques.py`, rota `/painel/destaques`) | religar |
+| Dashboard | Cartões, Distribuição por categoria, Ferramentas em Custódia e o modal de baixa na cor do menu (`css/dashboard.css`); Distribuição por categoria atualiza sozinha a cada minuto (`dashboard/_categorias_palco.html`, rota `/painel/categorias`) | religar |
+| Ferramentas em Custódia | Cartões todos da mesma altura (galeria fixa com setas e pontinhos até 8, textos numa linha) | religar |
+| Baixa de ferramenta | Mais rápida: o push para os celulares sai em segundo plano (`GalintNotifyService._send_push_sem_esperar`); o modal fecha assim que a baixa dá certo | religar |
+
+**Pedidos anotados e ainda não feitos:**
+- menu lateral sem "Setor Almoxarifado"; botão ☰ que recolhe o menu para o topo; foto do usuário no topo com o menu do usuário;
+- Usuários no padrão novo (responsivo, pensando no app);
+- Estoque: avaliar e remover a Central de Operações; Projeção de compras, Editor de Etiquetas, Categorias e Grupos de itens no padrão da Documentos Fiscais; ícones e contador de Itens cadastrados; conferir contagem de embalagem × unidade;
+- Central Analítica e Financeiro no padrão novo, e **auditoria dos valores** (investido = atual + consumido; ex.: Material Elétrico com consumido de R$ 786.999,98 contra investido de R$ 142.140,94), alinhando XLS e PDF. Precisa do banco real (backup da outra máquina).
+
+Testes: `tests/test_dashboard_destaques.py`. Suíte em 02/12: 253 passed, 1 skipped; `test_pdf_with_several_nfs_becomes_one_reading_per_nf` continua falhando de vez em quando (igual ao código anterior).
 
 ## Atualização de 01/12/2026 (páginas leves, Ferramentas numa página e app 2.8.0)
 
