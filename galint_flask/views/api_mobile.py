@@ -4619,3 +4619,186 @@ def mobile_reports_download(filename: str):
         download_name=filename,
     )
 
+
+# ---------- Ler NF pelo app (2.9.0, 02/12/2026) ----------
+# Pedido do usuário: "que a conferência do apk possa ler, identificar e cadastrar NF via chave de acesso ... pegar o pdf
+# no android e enviar para LER NF e o LER NF já rode e confira e retorne os itens contidos na NF e pelo APK mesmo após o
+# cadastro dos itens ... em pré-cadastrados colocar a foto. pois no celular não consigo colocar o link da imagem".
+# Quem usa: administrador ou "Pode alterar o estoque" (resposta dele). O motor é o do Ler NF do site; ver
+# services/nf_mobile.py.
+def _nf_negado(user):
+    from ..services.nf_mobile import pode_ler_nf
+
+    if pode_ler_nf(user):
+        return None
+    return jsonify({"success": False, "message": "Só administrador ou quem pode alterar o estoque."}), 403
+
+
+def _nf_leitura_do_app(reading_id: int):
+    from ..models import NFLeitura
+
+    reading = db.session.get(NFLeitura, reading_id)
+    if reading is None or reading.status == "descartada":
+        return None
+    return reading
+
+
+@blueprint.post("/nf/chave")
+@token_required
+def mobile_nf_chave(current_user: Usuario):
+    """Chave lida na conferência (código de barras do DANFE ou QR da NFC-e): quem emitiu, número e se já consta."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    try:
+        dados = nf_mobile.identificar_chave((request.get_json(silent=True) or {}).get("chave"))
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": dados}), 200
+
+
+@blueprint.post("/nf/ler")
+@token_required
+def mobile_nf_ler(current_user: Usuario):
+    """PDF ou foto da NF (escolhido no celular, digitalizado ou compartilhado para o GALINT) entra no Ler NF."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_leitura_service
+
+    arquivo = request.files.get("arquivo")
+    if arquivo is None or not getattr(arquivo, "filename", ""):
+        return jsonify({"success": False, "message": "Falta o PDF ou a foto da NF."}), 400
+    repetidos: list[str] = []
+    try:
+        criadas = nf_leitura_service.enviar_arquivos([arquivo], usuario=current_user.matricula, repetidos=repetidos)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": {"leituras": [reading.id for reading in criadas], "avisos": repetidos}}), 200
+
+
+@blueprint.get("/nf/leituras/<int:reading_id>")
+@token_required
+def mobile_nf_leitura(current_user: Usuario, reading_id: int):
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": False, "message": "Leitura não encontrada."}), 404
+    return jsonify({"success": True, "data": nf_mobile.leitura_para_o_app(reading)}), 200
+
+
+@blueprint.post("/nf/leituras/<int:reading_id>/lancar")
+@token_required
+def mobile_nf_lancar(current_user: Usuario, reading_id: int):
+    """Itens conferidos no app: os novos vão para o pré-cadastro, os do GALINT entram no estoque (como no site)."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": False, "message": "Leitura não encontrada."}), 404
+    try:
+        feito = nf_mobile.lancar_pelo_app(reading, request.get_json(silent=True) or {},
+                                          usuario=current_user.matricula, usuario_nome=current_user.nome)
+    except ValueError as erro:
+        db.session.rollback()
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": feito}), 200
+
+
+@blueprint.post("/nf/leituras/<int:reading_id>/descartar")
+@token_required
+def mobile_nf_descartar(current_user: Usuario, reading_id: int):
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_leitura_service
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": True}), 200
+    try:
+        nf_leitura_service.descartar(reading)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True}), 200
+
+
+@blueprint.get("/pre-cadastrados")
+@token_required
+def mobile_pre_cadastrados(current_user: Usuario):
+    """Itens no pré-cadastro, por NF, com a foto (o app tira ou escolhe a foto de cada um). ?codigos=a,b filtra."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from .inventory import _build_all_pre_registered_documents_payload
+
+    filtro = {parte.strip() for parte in str(request.args.get("codigos") or "").split(",") if parte.strip()}
+    documentos = []
+    for documento in _build_all_pre_registered_documents_payload():
+        itens = [item for item in documento.get("items") or [] if not filtro or item.get("codigo") in filtro]
+        if itens:
+            documentos.append((documento, itens))
+    codigos = [item["codigo"] for _documento, itens in documentos for item in itens]
+    modelos = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(codigos)).all()} if codigos else {}
+    saida = []
+    for documento, itens in documentos:
+        linhas = []
+        for item in itens:
+            modelo = modelos.get(item["codigo"])
+            foto_path = stock_count_service.photo_static_path(modelo) if modelo is not None else None
+            linhas.append({
+                "codigo": item["codigo"],
+                "descricao": item.get("descricao") or item["codigo"],
+                "quantidade": item.get("quantidade_documento_display") or "",
+                "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
+            })
+        saida.append({
+            "numero": documento.get("numero_documento"),
+            "tipo": documento.get("tipo_documento_label") or "",
+            "fornecedor": documento.get("fornecedor_nome") or "",
+            "data": documento.get("data_recebimento") or documento.get("data_emissao"),
+            "itens": linhas,
+        })
+    return jsonify({"success": True, "data": saida}), 200
+
+
+@blueprint.post("/itens/<path:codigo>/foto")
+@token_required
+def mobile_item_foto(current_user: Usuario, codigo: str):
+    """Foto do item tirada ou escolhida no celular (pré-cadastrados, 2.9.0): "no celular não consigo colocar o link
+    da imagem do item". Mesma gravação da foto por link (reduz e grava em static/uploads)."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    item = _find_item_by_barcode(codigo)
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+    foto = request.files.get("foto")
+    dados = foto.read() if foto is not None else b""
+    if not dados:
+        return jsonify({"success": False, "message": "Falta a foto."}), 400
+    if len(dados) > 20 * 1024 * 1024:
+        return jsonify({"success": False, "message": "Foto maior que 20 MB."}), 400
+    try:
+        photo_path = ItemFotoService._process_image_bytes(dados, item.codigo_item)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro) or "Imagem inválida."}), 400
+    previous = item.foto_path
+    if previous and previous != photo_path:
+        ItemFotoService.deletar_foto(previous)
+    item.foto_path = photo_path
+    item.ultima_edicao_em = TimeService.now_db()  # a base dos celulares recebe a foto nova
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "foto_url": operation_visual_payload_service._build_photo_url(stock_count_service.photo_static_path(item)),
+    }), 200
