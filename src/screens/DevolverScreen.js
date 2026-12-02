@@ -265,6 +265,7 @@ export default function DevolverScreen({ navigation, route }) {
             const novoSaldoFormatado = formatQuantityWithPackaging(novoSaldo, item);
             const textoQuantidade = quantidadeTexto(tipo, quantidadeNum, item?.unidade);
             const mensagem = returnMessage({
+                codigo: String(item?.codigo_barras || item?.id || ''),
                 descricao: item?.descricao || item?.nome || 'Item',
                 quantidade: textoQuantidade,
                 devolvidoPor: devolvedorSelecionado?.nome,

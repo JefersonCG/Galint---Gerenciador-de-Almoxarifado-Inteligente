@@ -2,6 +2,18 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.1] - 2026-12-02 (código 47)
+
+### Mudado
+- **WhatsApp com o cartão em imagem, sem texto.** Pedido do usuário (print de um cartão de devolução do Telegram): "o
+  sistema geraria uma imagem igual a essa? tanto para retirada e devolução? ... é gerar uma imagem e não texto"; "coloca
+  até 4 imagem; acima de 4 imagem deixa só o cartão, fica até mais leve".
+  - Saída, retirada (de vários colaboradores também), devolução (uma ou várias) e o compartilhar de novo dos Avisos
+    mandam só a imagem do cartão: título colorido (saída, ferramenta, devolução), colaborador e local, cada item com
+    quantidade, código, marca e saldo atual, data e quem registrou. Até 4 itens com a foto de cada um; 5 ou mais, a lista
+    sem fotos.
+  - O GALINT desenha o cartão (/api/mobile/cartao, servidor 2.9.1); sem a rota ou sem rede, vai o texto com as fotos.
+
 ## [2.9.0] - 2026-12-02 (código 46)
 
 ### Novo

@@ -114,7 +114,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
         feitos.forEach(({ linha, quem, texto }) => {
             const nome = quem.nome || quem.matricula;
             if (!porPessoa.has(nome)) porPessoa.set(nome, []);
-            porPessoa.get(nome).push({ descricao: linha.descricao, quantidade: texto, ferramenta: linha.tipo?.tipo === 'ferramenta' });
+            porPessoa.get(nome).push({ codigo: linha.codigo, descricao: linha.descricao, quantidade: texto, ferramenta: linha.tipo?.tipo === 'ferramenta' });
         });
         const fotos = feitos.map(({ linha }) => resolvePhotoUri(linha)).filter(Boolean);
         setDone({

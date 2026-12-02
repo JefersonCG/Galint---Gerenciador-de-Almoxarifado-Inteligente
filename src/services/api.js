@@ -1112,6 +1112,15 @@ class ApiService {
         }
     }
 
+    // 2.9.1: cartão em imagem da saída/devolução para o WhatsApp (utils/shareWhatsApp.js). Devolve a url completa.
+    async cartaoEmImagem(dados) {
+        const resposta = await this.nfPedido('post', '/api/mobile/cartao', dados, { timeout: 30000 });
+        if (resposta?.success && resposta.url && !/^https?:/i.test(resposta.url)) {
+            resposta.url = `${String(this.baseURL || '').replace(/\/$/, '')}${resposta.url}`;
+        }
+        return resposta;
+    }
+
     nfChave(chave) {
         return this.nfPedido('post', '/api/mobile/nf/chave', { chave });
     }

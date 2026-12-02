@@ -609,6 +609,7 @@ export default function RetiradaScreen({ navigation, route }) {
                                 } else {
                                     const mensagem = withdrawalMessage({
                                         items: itensRetirada.map((entry) => ({
+                                            codigo: String(entry?.item?.codigo_barras || entry?.item?.id || ''),
                                             descricao: entry?.item?.descricao || entry?.item?.nome || 'Item',
                                             quantidade: `${entry.quantidade} ${unitLabel(entry.quantidade, entry?.item?.unidade)}`,
                                             ferramenta: Boolean(entry?.tipo_custodia),
@@ -807,6 +808,7 @@ export default function RetiradaScreen({ navigation, route }) {
             }
             const mensagem = withdrawalMessage({
                 items: [{
+                    codigo: String(itemAtual.item?.codigo_barras || itemAtual.item?.id || ''),
                     descricao: itemAtual.item?.descricao || itemAtual.item?.nome || 'Item',
                     quantidade: quantidadeTexto,
                     ferramenta: isFerramenta,

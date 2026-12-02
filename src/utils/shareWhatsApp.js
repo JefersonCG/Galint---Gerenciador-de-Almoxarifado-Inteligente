@@ -21,6 +21,39 @@ import { Linking, NativeModules, Share } from 'react-native';
 
 const RECUO = '      '; // a quantidade fica embaixo do nome do material
 
+// ---------- Cartão em imagem (2.9.1, 02/12/2026) ----------
+// Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... é gerar uma imagem e
+// não texto"; "coloca até 4 imagem; acima de 4 imagem deixa só o cartão". Cada mensagem montada aqui guarda os dados
+// do cartão (pela própria mensagem); o shareOnWhatsApp pede ao GALINT a imagem (/api/mobile/cartao, desenho em
+// galint_flask/services/cartao_movimento.py) e manda só ela. Sem a imagem (servidor sem a rota, sem rede), vai o
+// texto com as fotos, como antes.
+const CARTOES = new Map();
+
+function comCartao(texto, dados) {
+    CARTOES.delete(texto);
+    CARTOES.set(texto, dados);
+    if (CARTOES.size > 30) CARTOES.delete(CARTOES.keys().next().value);
+    return texto;
+}
+
+const itemDoCartao = (entry) => ({
+    codigo: String(entry?.codigo || '').trim(),
+    descricao: entry?.descricao || 'Item',
+    quantidade: String(entry?.quantidade ?? '').trim(),
+    ferramenta: Boolean(entry?.ferramenta),
+    custodia: entry?.custodia || null,
+});
+
+async function urlDoCartao(dados) {
+    try {
+        const ApiService = require('../services/api').default; // tardio: evita importação circular
+        const resposta = await ApiService.cartaoEmImagem(dados);
+        return resposta?.success && resposta.url ? resposta.url : null;
+    } catch (erro) {
+        return null;
+    }
+}
+
 function nowLabel() {
     const agora = new Date();
     const dois = (numero) => String(numero).padStart(2, '0');
@@ -71,7 +104,12 @@ export function saidaMessage({ grupos, registradoPor, quando = null }) {
         grupo.items.forEach((entry) => linhas.push(...linhasDoItem(entry)));
     });
     rodape(linhas, registradoPor, quando);
-    return linhas.join('\n');
+    return comCartao(linhas.join('\n'), {
+        tipo: 'saida',
+        grupos: lista.map((grupo) => ({ pessoa: grupo.retiradoPor || '', local: grupo.local || '', itens: grupo.items.map(itemDoCartao) })),
+        quando,
+        registrado_por: registradoPor || '',
+    });
 }
 
 // Retirada de um colaborador (tela antiga de Retirada). `custodia` vale para as ferramentas.
@@ -83,12 +121,17 @@ export function withdrawalMessage({ items, retiradoPor, local, custodia, registr
     return saidaMessage({ grupos: [{ retiradoPor, local, items: lista }], registradoPor });
 }
 
-export function returnMessage({ descricao, quantidade, devolvidoPor, ferramenta, registradoPor, quando = null }) {
+export function returnMessage({ codigo, descricao, quantidade, devolvidoPor, ferramenta, registradoPor, quando = null }) {
     const linhas = [ferramenta ? '🔧 *DEVOLUÇÃO DE FERRAMENTA*' : '📥 *DEVOLUÇÃO DE MATERIAL*', ''];
     if (devolvidoPor) linhas.push(`👤 Colaborador: ${negrito(devolvidoPor)}`, '');
     linhas.push(...linhasDoItem({ descricao, quantidade, ferramenta }));
     rodape(linhas, registradoPor, quando);
-    return linhas.join('\n');
+    return comCartao(linhas.join('\n'), {
+        tipo: 'devolucao',
+        grupos: [{ pessoa: devolvidoPor || '', local: '', itens: [itemDoCartao({ codigo, descricao, quantidade, ferramenta })] }],
+        quando,
+        registrado_por: registradoPor || '',
+    });
 }
 
 // 2.8.2: devolução de vários itens de uma vez, um bloco por colaborador (como a saída).
@@ -104,7 +147,12 @@ export function returnManyMessage({ grupos, registradoPor, quando = null }) {
         grupo.items.forEach((entry) => linhas.push(...linhasDoItem(entry)));
     });
     rodape(linhas, registradoPor, quando);
-    return linhas.join('\n');
+    return comCartao(linhas.join('\n'), {
+        tipo: 'devolucao',
+        grupos: lista.map((grupo) => ({ pessoa: grupo.devolvidoPor || '', local: '', itens: grupo.items.map(itemDoCartao) })),
+        quando,
+        registrado_por: registradoPor || '',
+    });
 }
 
 // 2.8.0: texto do compartilhamento de um aviso, a partir do que /notifications/inbox/<id>/compartilhar devolve.
@@ -120,6 +168,19 @@ export function avisoMessage(conteudo) {
 export async function shareOnWhatsApp(text, photoUrl = null, photoUrls = null) {
     const message = String(text || '');
     const nativeShare = NativeModules?.GalintShare;
+    // 2.9.1: saída, retirada e devolução vão como o cartão em imagem, só a imagem.
+    const cartao = CARTOES.get(message);
+    if (cartao && nativeShare?.shareToWhatsApp) {
+        const url = await urlDoCartao(cartao);
+        if (url) {
+            try {
+                await nativeShare.shareToWhatsApp('', url);
+                return true;
+            } catch (error) {
+                // segue para o texto com as fotos
+            }
+        }
+    }
     const fotos = Array.isArray(photoUrls) ? photoUrls.filter(Boolean) : [];
     if (fotos.length > 1 && nativeShare?.shareManyToWhatsApp) {
         try {

@@ -485,7 +485,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
             grupos: saiu.map(({ grupo, linhas }) => ({
                 retiradoPor: grupo.nome,
                 local: grupo.local,
-                items: linhas.map((l) => ({ descricao: l.descricao, quantidade: qtyText(l), ferramenta: Boolean(l.tipo_custodia) })),
+                items: linhas.map((l) => ({ codigo: l.codigo, descricao: l.descricao, quantidade: qtyText(l), ferramenta: Boolean(l.tipo_custodia) })),
             })),
             registradoPor: user?.nome,
         });
