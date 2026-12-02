@@ -104,6 +104,19 @@ def test_financeiro_sem_conferencia_antes_de_religar_e_categorias_no_resumo():
     assert 'data-bs-target="#fin-cat-1"' in html and 'id="priceSuggestionsModal"' in html and "data-fin-cm-rows" in html
 
 
+def test_central_analitica_filtros_compactos():
+    filtros = {"exercise_options": [{"label": "2026"}], "selected_exercise": "2026", "selected_start_date": "", "selected_end_date": "",
+               "selected_period_preset": "", "period_preset_options": [{"value": "hoje", "label": "Hoje"}], "locations": [],
+               "categories": [], "employees": [], "search": "", "sort_options": [{"value": "data", "label": "Data"}],
+               "sort_by": "data", "sort_dir": "desc", "per_page_options": [25, 50], "per_page": 25}
+    html = _render("analytics/index.html", analytics={"header": {"period_label": "2026"}, "filters": filtros, "context": {}},
+                   export_pdf_url="#", export_xlsx_url="#", export_csv_url="#", pdf_is_limited=False,
+                   api_urls={"overview": "/o", "charts": "/c", "table": "/t", "maintenance": "/m"})
+    for ident in ("filtro-exercicio", "filtro-data-inicio", "filtro-preset", "analytics-total-rows", "analytics-table-widget"):
+        assert f'id="{ident}"' in html
+    assert "Presets rápidos preenchem" not in html and "Camada analitica" not in html
+
+
 def test_historico_de_usuario():
     html = _render("users/history.html", usuario=MEMBROS[0], saidas=[])
     assert "Nenhuma retirada." in html
