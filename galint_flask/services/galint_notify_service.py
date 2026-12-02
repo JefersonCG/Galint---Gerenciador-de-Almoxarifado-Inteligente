@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -75,12 +76,42 @@ class GalintNotifyService:
         db.session.add_all(recipients)
         db.session.commit()
 
-        push_result = GalintNotifyService._send_push(message=message, recipient_ids=unique_ids)
+        push_result = GalintNotifyService._send_push_sem_esperar(message=message, recipient_ids=unique_ids)
         return {
             "success": True,
             "message_id": message.id,
             "push": push_result,
         }
+
+    @staticmethod
+    def _send_push_sem_esperar(*, message: GalintNotifyMessage, recipient_ids: list[str]) -> dict[str, Any]:
+        """Push para os celulares sem prender quem registrou (01/12/2026).
+
+        Reclamação do usuário: "quando vou dar baixa no material pelo modal do Dashboard, está demorando muito".
+        Cada baixa gera um aviso, e o push ia para a Expo pela internet antes de a baixa responder (até 10 s
+        por ferramenta, uma de cada vez). O aviso continua gravado na hora (o 🔔 do site e do app); só o push
+        vai numa linha de execução à parte. Nos testes (TESTING) segue na hora, para o resultado ser o mesmo.
+        """
+        app = current_app._get_current_object()
+        if app.config.get("TESTING"):
+            return GalintNotifyService._send_push(message=message, recipient_ids=recipient_ids)
+
+        message_id = message.id
+        destinatarios = list(recipient_ids)
+
+        def _enviar() -> None:
+            with app.app_context():
+                try:
+                    mensagem = db.session.get(GalintNotifyMessage, message_id)
+                    if mensagem is not None:
+                        GalintNotifyService._send_push(message=mensagem, recipient_ids=destinatarios)
+                except Exception:  # noqa: BLE001
+                    logger.exception("Falha ao enviar o push do aviso %s em segundo plano", message_id)
+                finally:
+                    db.session.remove()
+
+        threading.Thread(target=_enviar, daemon=True, name=f"galint-push-{message_id}").start()
+        return {"success": True, "queued": True}
 
     @staticmethod
     def list_inbox(*, matricula: str, page: int = 1, per_page: int = 20, dia: date | None = None) -> dict[str, Any]:
