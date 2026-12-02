@@ -2,6 +2,7 @@
 {% block title %}Itens{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202') }}">
 <style>
     /* 02/12/2026: Itens cadastrados no padrão da Documentos Fiscais (pedido do usuário: "sem verbosidade, formulários
        compactos alinhados"). Os cartões escuros de categoria viraram uma tabela; os modais e o JS são os mesmos. */
@@ -11,6 +12,32 @@
     .inv-gf #inventory-search-results { width: 100%; }
     .inv-gf tr[data-categoria-linha] { cursor: pointer; }
     .inv-gf .inv-saldo { white-space: normal; }
+    /* Cards estilo KPI pizza (02/12/2026) */
+    .inv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+    .inv-card { background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 6px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+    .inv-card:hover, .inv-card:focus { border-color: var(--gf-accent); outline: none; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); }
+    .inv-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .inv-card-nome { font-weight: 700; color: var(--gf-text); }
+    .inv-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    .inv-card-meio { display: flex; gap: 14px; align-items: center; }
+    .inv-ring { --p: 0; --c: var(--gf-accent); flex: 0 0 86px; width: 86px; height: 86px; border-radius: 50%;
+        background: conic-gradient(var(--c) calc(var(--p) * 1%), #e9edf2 0); display: grid; place-items: center; }
+    .inv-ring > div { width: 64px; height: 64px; border-radius: 50%; background: var(--gf-panel); display: grid; place-items: center; text-align: center; line-height: 1.05; }
+    .inv-ring strong { font-size: 1rem; color: var(--gf-text); display: block; }
+    .inv-ring span { font-size: 0.62rem; color: var(--gf-muted); }
+    .inv-legenda { flex: 1; display: grid; gap: 3px; font-size: 0.82rem; }
+    .inv-legenda > div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--gf-panel-line); padding-bottom: 2px; }
+    .inv-legenda span { color: var(--gf-muted); }
+    .inv-fotos { display: flex; gap: 5px; align-items: center; min-height: 42px; }
+    .inv-fotos img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; border: 1px solid var(--gf-panel-line); background: #f1f3f5; }
+    .inv-mais { font-size: 0.75rem; color: var(--gf-muted); }
+    .inv-card .inv-saldo { font-size: 0.78rem; }
+    /* O tema escuro do sistema pinta span/strong de claro; aqui o texto é escuro sobre o branco. */
+    .inv-gf .inv-card :is(.inv-legenda span, .inv-ring span, .inv-mais, .inv-saldo) { color: #6b7280 !important; }
+    .inv-gf .inv-card :is(.inv-legenda strong:not(.text-warning), .inv-ring strong, .inv-card-nome) { color: #1f2937 !important; }
+    .inv-gf .form-check-label { color: #1f2937 !important; }
+    /* Verbosidade zero nos modais (regra do usuário, 02/12/2026): dicas e textos de ajuda saem. */
+    .modal :is(.photo-assistant-subtitle, .photo-assistant-inline-hint, .photo-assistant-kicker, .form-text, .scope-report-subtitle) { display: none !important; }
 </style>
 {% endblock %}
 {% block page_header %}{% endblock %}
@@ -1274,7 +1301,42 @@
         <div class="gf-stat"><span>Reposição</span><strong>{{ _repos|currency_br }}</strong></div>
         <div class="gf-stat {{ 'is-warn' if _sem_preco else '' }}"><span>Sem preço de compra</span><strong>{{ _sem_preco }}</strong></div>
     </div>
-    <div class="gf-panel p-0">
+    {# 02/12/2026: "coloca uma opção deslizante (toggle) entre Lista de categorias como está e cards como era só que
+       estilo kpi pizza" (pedido do usuário). A escolha fica no navegador (localStorage galint-itens-vista). #}
+    <div class="d-flex justify-content-end mb-2">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="invVistaCards" role="switch">
+            <label class="form-check-label" for="invVistaCards">Cards</label>
+        </div>
+    </div>
+    {% set _cores = ['#0ea5e9', '#22c55e', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6', '#ec4899', '#6366f1', '#84cc16', '#f97316', '#06b6d4', '#a855f7'] %}
+    <div class="inv-cards" id="invCards" hidden>
+        {% for category in category_cards %}
+        {% set _pct = (((category.valor_estoque_compra_total or 0) / _compra * 100) if _compra else 0) %}
+        {% set _cor = _cores[loop.index0 % (_cores|length)] %}
+        {% set _fotos = (itens or [])|selectattr('categoria', 'equalto', category.categoria)|selectattr('foto_path')|list %}
+        <article class="inv-card" data-categoria-linha data-category="{{ category.categoria }}" role="button" tabindex="0">
+            <div class="inv-card-top">
+                <div class="inv-card-nome"><span class="inv-dot" style="background: {{ _cor }}"></span>{{ category.categoria }}</div>
+                <span class="gf-chip">{{ category.total }}</span>
+            </div>
+            <div class="inv-card-meio">
+                <div class="inv-ring" style="--p: {{ _pct|round(1) }}; --c: {{ _cor }}"><div><strong>{{ _pct|round|int }}%</strong><span>do valor</span></div></div>
+                <div class="inv-legenda">
+                    <div><span>Compra</span><strong>{{ category.valor_estoque_compra_total|currency_br if category.valor_estoque_compra_total is not none else '—' }}</strong></div>
+                    <div><span>Reposição</span><strong>{{ category.valor_estoque_reposicao_total|currency_br if category.valor_estoque_reposicao_total is not none else '—' }}</strong></div>
+                    <div><span>Sem preço</span><strong class="{{ 'text-warning' if category.itens_sem_preco_compra else '' }}">{{ category.itens_sem_preco_compra or 0 }}</strong></div>
+                </div>
+            </div>
+            <div class="inv-fotos">
+                {% for item in _fotos[:6] %}<img src="{{ url_for('static', filename=(item.foto_path|string).lstrip('/').replace('static/', '', 1)) }}" alt="" loading="lazy" title="{{ item.descricao }}">{% else %}<span class="gf-muted">—</span>{% endfor %}
+                {% if _fotos|length > 6 %}<span class="inv-mais">+{{ _fotos|length - 6 }}</span>{% endif %}
+            </div>
+            <div class="inv-saldo gf-muted">{% if category.balance_summary_preview %}{{ category.balance_summary_preview|map(attribute='display')|join(' · ') }}{% endif %}</div>
+        </article>
+        {% endfor %}
+    </div>
+    <div class="gf-panel p-0" id="invLista">
         <table class="gf-table table table-hover align-middle mb-0">
             <thead>
                 <tr><th>Categoria</th><th class="text-end">Itens</th><th>Saldo físico</th><th class="text-end">Valor (compra)</th><th class="text-end">Reposição</th><th class="text-end">Sem preço</th></tr>
@@ -9179,7 +9241,7 @@
             ? categoryItems.map(renderCategoryItemRow).join('')
             : '<div class="list-group-item text-muted">Nenhum item encontrado nesta categoria.</div>';
         return `
-            <p class="text-muted small mb-2">${escapeHtml(totalLabel)} nesta categoria.</p>
+            <p class="text-muted small mb-2">${escapeHtml(totalLabel)}</p>
             <div class="category-modal-list">${listHtml}</div>
         `;
     };
@@ -9298,6 +9360,25 @@
             }
         });
     }
+
+    // 02/12/2026: chave Lista / Cards (KPI pizza); a escolha fica no navegador.
+    (function () {
+        const chave = document.getElementById('invVistaCards');
+        const cards = document.getElementById('invCards');
+        const lista = document.getElementById('invLista');
+        if (!chave || !cards || !lista) return;
+        let vista = 'lista';
+        try { vista = localStorage.getItem('galint-itens-vista') || 'lista'; } catch (erro) { /* navegador sem armazenamento */ }
+        const aplicar = (valor) => {
+            const emCards = valor === 'cards';
+            chave.checked = emCards;
+            cards.hidden = !emCards;
+            lista.hidden = emCards;
+            try { localStorage.setItem('galint-itens-vista', valor); } catch (erro) { /* sem armazenamento */ }
+        };
+        chave.addEventListener('change', () => aplicar(chave.checked ? 'cards' : 'lista'));
+        aplicar(vista);
+    })();
 
     // 02/12/2026: as categorias viraram linhas de tabela ([data-categoria-linha]); o cartão antigo continua aceito.
     document.querySelectorAll('.category-card, [data-categoria-linha]').forEach((card) => {
