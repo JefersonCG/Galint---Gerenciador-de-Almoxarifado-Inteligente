@@ -11,6 +11,7 @@ from flask import Blueprint, Response, abort, current_app, jsonify, render_templ
 from flask_login import current_user, login_required
 
 from ..services.analytics_service import analytics_service
+from ..services import dashboard_destaques
 from ..services.category_catalog import category_catalog_service
 from ..services.inventory import inventory_service
 from ..extensions import db
@@ -38,20 +39,25 @@ _DASHBOARD_MONTH_NAMES = (
     "Dezembro",
 )
 
-_DASHBOARD_MONTH_ICONS = (
-    "❄️",
-    "🎡",
-    "🍀",
-    "🌸",
-    "🌩️",
-    "☀️",
-    "🏖️",
-    "🏘️",
-    "🍂",
-    "🎂",
-    "🪺",
-    "🎄",
+# Cartão do relógio (01/12/2026, pedido do usuário: "o relógio de um lado, no outro o mês e a data, e esse
+# iconezinho do mês bem personalizado"): ícone, assunto e cor de cada mês. Única lista: o servidor desenha e o
+# script do relógio usa a mesma (antes o navegador trocava o ícone por outro de uma segunda lista).
+_DASHBOARD_MONTH_THEMES = (
+    {"abbr": "JAN", "icon": "🏖️", "note": "Verão", "color": "#f59e0b"},
+    {"abbr": "FEV", "icon": "🎭", "note": "Carnaval", "color": "#a855f7"},
+    {"abbr": "MAR", "icon": "🌧️", "note": "Águas de março", "color": "#0ea5e9"},
+    {"abbr": "ABR", "icon": "🐣", "note": "Páscoa", "color": "#f97316"},
+    {"abbr": "MAI", "icon": "💐", "note": "Mês das mães", "color": "#ec4899"},
+    {"abbr": "JUN", "icon": "🌽", "note": "Festa junina", "color": "#eab308"},
+    {"abbr": "JUL", "icon": "🧣", "note": "Inverno", "color": "#38bdf8"},
+    {"abbr": "AGO", "icon": "👔", "note": "Mês dos pais", "color": "#6366f1"},
+    {"abbr": "SET", "icon": "🌻", "note": "Primavera", "color": "#84cc16"},
+    {"abbr": "OUT", "icon": "🎀", "note": "Outubro Rosa", "color": "#db2777"},
+    {"abbr": "NOV", "icon": "💙", "note": "Novembro Azul", "color": "#2563eb"},
+    {"abbr": "DEZ", "icon": "🎄", "note": "Natal", "color": "#16a34a"},
 )
+_DASHBOARD_MONTH_ICONS = tuple(theme["icon"] for theme in _DASHBOARD_MONTH_THEMES)
+_DASHBOARD_WEEKDAYS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
 
 
 def _require_admin() -> None:
@@ -68,25 +74,31 @@ def _format_codigo_barra(value: object) -> str:
     return text[-4:] if len(text) >= 4 else text
 
 
-def _build_dashboard_now_context() -> dict[str, str]:
+def _build_dashboard_now_context() -> dict[str, Any]:
     now_local = TimeService.now_local()
     month_index = now_local.month - 1
+    theme = _DASHBOARD_MONTH_THEMES[month_index]
+    month_name = _DASHBOARD_MONTH_NAMES[month_index]
     return {
         "dashboard_now_iso": now_local.isoformat(),
         "dashboard_clock_display": now_local.strftime("%H:%M:%S"),
-        "dashboard_month_name": _DASHBOARD_MONTH_NAMES[month_index],
-        "dashboard_month_icon": _DASHBOARD_MONTH_ICONS[month_index],
+        "dashboard_month_name": month_name,
+        "dashboard_month_icon": theme["icon"],
+        "dashboard_month_theme": theme,
+        "dashboard_day": f"{now_local.day:02d}",
+        "dashboard_year": now_local.year,
+        "dashboard_date_long": f"{_DASHBOARD_WEEKDAYS[now_local.weekday()]}, {now_local.day} de {month_name.lower()} de {now_local.year}",
+        # Para o script do relógio trocar de mês/dia sem recarregar a página.
+        "dashboard_calendar_js": {
+            "months": list(_DASHBOARD_MONTH_NAMES),
+            "themes": [dict(item) for item in _DASHBOARD_MONTH_THEMES],
+            "weekdays": list(_DASHBOARD_WEEKDAYS),
+        },
     }
 
 
-def _dashboard_context(
-    *,
-    shared_view: bool = False,
-    header_title: str | None = None,
-    header_subtitle: str | None = None,
-    tag_label: str | None = None,
-) -> dict[str, Any]:
-    snapshot = inventory_service.dashboard_snapshot()
+def _categorias_contexto(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Linhas da "Distribuição por categoria" com até 2 fotos sorteadas por categoria."""
     category_summary: list[dict[str, Any]] = []
     for row in snapshot["category_summary"]:
         payload = dict(row)
@@ -104,7 +116,18 @@ def _dashboard_context(
         ]
         payload["photo_urls"] = photo_urls
         category_summary.append(payload)
+    return category_summary
 
+
+def _dashboard_context(
+    *,
+    shared_view: bool = False,
+    header_title: str | None = None,
+    header_subtitle: str | None = None,
+    tag_label: str | None = None,
+) -> dict[str, Any]:
+    snapshot = inventory_service.dashboard_snapshot()
+    category_summary = _categorias_contexto(snapshot)
     resumo = snapshot["resumo"]
     total_quantity = snapshot["total_quantity"]
     competencia = date.today().strftime("%m-%Y")
@@ -141,7 +164,15 @@ def _dashboard_context(
     except Exception:
         projection_cards = []
 
+    # Saídas de hoje e quem mais retira material (01/12/2026), no lugar de Registros de entradas e Alertas de estoque.
+    try:
+        destaques = dashboard_destaques.destaques()
+    except Exception:
+        current_app.logger.exception("Falha ao montar os destaques do Dashboard.")
+        destaques = {"saidas_hoje": None, "ranking": []}
+
     return {
+        "destaques": destaques,
         "resumo": resumo,
         "competencia": competencia,
         "total_quantity": total_quantity,
@@ -167,6 +198,25 @@ def _dashboard_context(
 @login_required
 def index():
     return render_template("dashboard/index.html", **_dashboard_context(shared_view=False))
+
+
+@blueprint.get("/painel/destaques")
+@login_required
+def destaques_json():
+    """Saídas de hoje e ranking do mês, para os cartões do Dashboard se atualizarem sozinhos (01/12/2026)."""
+    return jsonify({"success": True, **dashboard_destaques.destaques()})
+
+
+@blueprint.get("/painel/categorias")
+@login_required
+def categorias_palco():
+    """Só o miolo da "Distribuição por categoria", com o estoque do momento (atualizado a cada minuto)."""
+    snapshot = inventory_service.dashboard_snapshot()
+    return render_template(
+        "dashboard/_categorias_palco.html",
+        category_summary=_categorias_contexto(snapshot),
+        category_visual_catalog=category_catalog_service.list_visual_catalog(include_inactive=True),
+    )
 
 
 @blueprint.get("/projecoes-futuras", endpoint="projecoes_futuras")
