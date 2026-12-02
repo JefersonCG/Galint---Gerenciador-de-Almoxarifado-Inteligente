@@ -1806,3 +1806,18 @@ def gerar_pdf_alertas_estoque():
         flash(f'Erro ao gerar PDF: {str(e)}', 'danger')
         return redirect(url_for('dashboard.index'))
 
+
+@blueprint.post("/cartao")
+@login_required
+def cartao_saida():
+    """Cartão em imagem da saída para o WhatsApp do site (02/12/2026, o mesmo do app: services/cartao_movimento.py).
+    Pedido do usuário: "gerar uma imagem ... e compartilhar ela para o whatsapp ... e não texto"; até 4 itens com foto."""
+    from io import BytesIO
+
+    from ..services import cartao_movimento
+
+    try:
+        imagem = cartao_movimento.desenhar(request.get_json(silent=True) or {})
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return send_file(BytesIO(imagem), mimetype="image/png", download_name="saida.png", max_age=0)

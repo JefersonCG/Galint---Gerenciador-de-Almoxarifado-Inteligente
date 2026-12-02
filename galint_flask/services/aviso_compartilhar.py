@@ -66,6 +66,7 @@ def _saidas(saida_ids: list[int]) -> dict[str, Any]:
             grupos.append(grupo)
         ferramenta = _e_ferramenta(item)
         grupo["items"].append({
+            "codigo": saida.codigo_item or "",
             "descricao": item.descricao if item else (saida.codigo_item or "Item"),
             "quantidade": visual.format_saida_quantity_display(saida, item) or "",
             "ferramenta": ferramenta,
@@ -94,6 +95,7 @@ def _devolucao(evento_id: int) -> dict[str, Any]:
     return {
         "tipo": "devolucao",
         "devolucao": {
+            "codigo": evento.codigo_item or "",
             "descricao": item.descricao if item else (evento.codigo_item or "Item"),
             "quantidade": visual._format_balance(evento.quantidade, item.unidade if item else None) or "",
             "ferramenta": tipo == "devolucao_ferramenta" or _e_ferramenta(item),

@@ -77,3 +77,14 @@ def test_whatsapp_on_computer_opens_the_app_directly():
     assert re.search(r"if \(!NO_COMPUTADOR\) \{\s+window\.open\('https://wa\.me/\?text=' \+ parametro", html)
     inicio = html.index("async function compartilharSaida(")
     assert html.index("copiarTexto(texto);", inicio) < html.index("navigator.share({ files: arquivos, text: texto })", inicio)
+
+
+def test_whatsapp_sends_the_image_card():
+    """02/12/2026: "gerar uma imagem ... e compartilhar ela para o whatsapp ... e não texto". A Saída pede o cartão ao
+    GALINT (POST /movimentos/cartao) e manda só a imagem; sem o cartão, o texto com as fotos de antes."""
+    html = _render(True)
+    assert 'const URL_CARTAO = "/movements.cartao_saida";' in html
+    assert "navigator.share({ files: [cartao] })" in html
+    assert "return compartilharComTexto(listaGrupos);" in html
+    assert "cartaoDaSaida(gruposRegistrados)" in html  # a prévia da janela Saídas registradas é o cartão
+

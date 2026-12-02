@@ -1,0 +1,277 @@
+"""Cartão em imagem da saída/retirada e da devolução, para o WhatsApp (02/12/2026).
+
+Pedido do usuário (print de um cartão de devolução do Telegram): "o sistema geraria uma imagem igual a essa? tanto para
+retirada e devolução? tipo gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp? ... é gerar uma imagem
+e não texto como é feito!". E depois: "quando for 4 imagem? 10 imagens? como será? coloca até 4 imagem; acima de 4
+imagem deixa só o cartão, fica até mais leve".
+
+Um desenho só, no servidor, para o app (todas as telas que compartilham passam por shareOnWhatsApp), o site (Saída) e o
+"compartilhar de novo" dos Avisos. Até 4 itens: cada item com a foto; 5 ou mais: a lista sem fotos. Tudo em MAIÚSCULAS
+e sem frase explicativa. Sem emoji (rótulos coloridos no lugar), para sair igual em qualquer fonte.
+
+Entrada (montar_cartao): {tipo: "saida" | "devolucao", grupos: [{pessoa, local, itens: [{codigo, descricao,
+quantidade (texto pronto), ferramenta, custodia}]}], quando ("02/12/2026 às 17:30"), registrado_por}. Pelo código, o
+servidor acrescenta foto, marca, categoria e o saldo atual do item.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import time
+import uuid
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from flask import current_app
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from ..extensions import db
+from ..models import Item
+from ..utils.time_service import TimeService
+
+logger = logging.getLogger(__name__)
+
+LARGURA = 1000
+MARGEM = 44
+MAX_FOTOS = 4
+FOTO = 190
+GUARDAR_POR_SEGUNDOS = 2 * 24 * 3600
+_NOME_ARQUIVO = re.compile(r"^[0-9a-f]{32}$")
+
+COR_TEXTO = (17, 24, 39)
+COR_SUAVE = (75, 85, 99)
+COR_LINHA = (226, 232, 240)
+COR_FUNDO = (255, 255, 255)
+COR_FUNDO_FOTO = (248, 250, 252)
+CORES = {
+    "saida": (14, 116, 144),
+    "ferramenta": (180, 83, 9),
+    "devolucao": (21, 128, 61),
+}
+
+
+def _fonte(tamanho: int, negrito: bool = False) -> ImageFont.FreeTypeFont:
+    nomes = ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf") if negrito else ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf")
+    pasta = Path(os.environ.get("WINDIR") or "C:/Windows") / "Fonts"
+    for nome in nomes:
+        for caminho in (pasta / nome, Path(nome)):
+            try:
+                return ImageFont.truetype(str(caminho), tamanho)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=tamanho)
+
+
+def _maiusculo(texto: Any) -> str:
+    return re.sub(r"\s+", " ", str(texto or "")).strip().upper()
+
+
+def _quebrar(draw: ImageDraw.ImageDraw, texto: str, fonte, largura: int, max_linhas: int = 3) -> list[str]:
+    palavras = texto.split()
+    linhas: list[str] = []
+    atual = ""
+    for palavra in palavras:
+        tentativa = f"{atual} {palavra}".strip()
+        if draw.textlength(tentativa, font=fonte) <= largura or not atual:
+            atual = tentativa
+        else:
+            linhas.append(atual)
+            atual = palavra
+    if atual:
+        linhas.append(atual)
+    if len(linhas) > max_linhas:
+        linhas = linhas[:max_linhas]
+        ultima = linhas[-1]
+        while ultima and draw.textlength(ultima + "…", font=fonte) > largura:
+            ultima = ultima[:-1]
+        linhas[-1] = ultima.rstrip() + "…"
+    return linhas or [""]
+
+
+def _titulo(tipo: str, itens: list[dict[str, Any]]) -> tuple[str, tuple[int, int, int]]:
+    so_ferramentas = bool(itens) and all(item.get("ferramenta") for item in itens)
+    if tipo == "devolucao":
+        return ("DEVOLUÇÃO DE FERRAMENTA" if so_ferramentas else "DEVOLUÇÃO DE MATERIAL"), CORES["devolucao"]
+    if so_ferramentas:
+        return ("RETIRADA DE FERRAMENTA" if len(itens) == 1 else "RETIRADA DE FERRAMENTAS"), CORES["ferramenta"]
+    return "SAÍDA DE MATERIAL", CORES["saida"]
+
+
+def _dados_do_item(codigo: str) -> dict[str, Any]:
+    """Foto (arquivo em static), marca, categoria e saldo atual do item, pelo código."""
+    if not codigo:
+        return {}
+    item = db.session.get(Item, codigo)
+    if item is None:
+        return {}
+    extra: dict[str, Any] = {"marca": item.marca or "", "categoria": item.categoria or ""}
+    foto = str(item.foto_path or "").strip().lstrip("/")
+    if foto.lower().startswith("static/"):
+        foto = foto[len("static/"):]
+    if foto:
+        caminho = Path(current_app.root_path) / "static" / foto
+        if caminho.is_file():
+            extra["foto"] = caminho
+    try:
+        from .balance_provider import BalanceProvider
+        from .operation_visual_payload import OperationVisualPayloadService
+
+        saldo = BalanceProvider.get_balances([codigo], items_by_id={codigo: item}).get(codigo)
+        valor = float(getattr(saldo, "quantity_base", 0.0) or 0.0)
+        extra["saldo"] = OperationVisualPayloadService.format_balance_display(valor, item) or ""
+    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o saldo
+        logger.exception("Cartão: saldo de %s", codigo)
+    return extra
+
+
+def _colar_foto(cartao: Image.Image, caminho: Path | None, x: int, y: int) -> None:
+    caixa = Image.new("RGB", (FOTO, FOTO), COR_FUNDO_FOTO)
+    if caminho is not None:
+        try:
+            with Image.open(caminho) as original:
+                foto = ImageOps.exif_transpose(original).convert("RGB")
+                foto.thumbnail((FOTO - 12, FOTO - 12))
+                caixa.paste(foto, ((FOTO - foto.width) // 2, (FOTO - foto.height) // 2))
+        except Exception:  # noqa: BLE001 - foto ilegível: fica a caixa vazia
+            logger.exception("Cartão: foto %s", caminho)
+    cartao.paste(caixa, (x, y))
+    ImageDraw.Draw(cartao).rounded_rectangle((x, y, x + FOTO, y + FOTO), radius=14, outline=COR_LINHA, width=3)
+
+
+def desenhar(dados: dict[str, Any]) -> bytes:
+    tipo = "devolucao" if str(dados.get("tipo") or "") == "devolucao" else "saida"
+    grupos = []
+    for grupo in dados.get("grupos") or []:
+        itens = [dict(item) for item in (grupo.get("itens") or []) if isinstance(item, dict)]
+        if itens:
+            grupos.append({"pessoa": _maiusculo(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")), "itens": itens})
+    todos = [item for grupo in grupos for item in grupo["itens"]]
+    if not todos:
+        raise ValueError("Nada para desenhar.")
+    com_fotos = len(todos) <= MAX_FOTOS
+    for item in todos:
+        item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip()).items()
+                     if valor not in (None, "")})
+    titulo, cor = _titulo(tipo, todos)
+
+    f_titulo = _fonte(46, True)
+    f_rotulo = _fonte(22, True)
+    f_pessoa = _fonte(36, True)
+    f_local = _fonte(30)
+    f_nome = _fonte(33 if com_fotos else 29, True)
+    f_qtd = _fonte(33 if com_fotos else 29, True)
+    f_meta = _fonte(23)
+    f_rodape = _fonte(26)
+    f_rodape_b = _fonte(26, True)
+
+    cartao = Image.new("RGB", (LARGURA, 8000), COR_FUNDO)
+    draw = ImageDraw.Draw(cartao)
+    y = 0
+    draw.rectangle((0, 0, LARGURA, 118), fill=cor)
+    draw.text((MARGEM, 59), titulo, font=f_titulo, fill=(255, 255, 255), anchor="lm")
+    y = 118 + 26
+    largura_util = LARGURA - 2 * MARGEM
+
+    for indice, grupo in enumerate(grupos):
+        if indice:
+            draw.line((MARGEM, y, LARGURA - MARGEM, y), fill=COR_LINHA, width=3)
+            y += 24
+        if grupo["pessoa"]:
+            draw.text((MARGEM, y), "COLABORADOR", font=f_rotulo, fill=cor)
+            y += 30
+            for linha in _quebrar(draw, grupo["pessoa"], f_pessoa, largura_util, 2):
+                draw.text((MARGEM, y), linha, font=f_pessoa, fill=COR_TEXTO)
+                y += 44
+        if grupo["local"]:
+            y += 6
+            draw.text((MARGEM, y), "LOCAL", font=f_rotulo, fill=cor)
+            y += 30
+            for linha in _quebrar(draw, grupo["local"], f_local, largura_util, 3):
+                draw.text((MARGEM, y), linha, font=f_local, fill=COR_TEXTO)
+                y += 38
+        y += 14
+        for item in grupo["itens"]:
+            nome = _maiusculo(item.get("descricao") or item.get("codigo") or "ITEM")
+            qtd = _maiusculo(item.get("quantidade"))
+            meta = " · ".join(p for p in (_maiusculo(item.get("codigo")), _maiusculo(item.get("marca"))) if p)
+            saldo = _maiusculo(item.get("saldo"))
+            custodia = _maiusculo(item.get("custodia"))
+            if com_fotos:
+                topo = y
+                _colar_foto(cartao, item.get("foto"), MARGEM, y)
+                x = MARGEM + FOTO + 26
+                largura_texto = LARGURA - MARGEM - x
+                for linha in _quebrar(draw, nome, f_nome, largura_texto, 3):
+                    draw.text((x, y), linha, font=f_nome, fill=COR_TEXTO)
+                    y += 41
+                if qtd:
+                    draw.text((x, y + 2), qtd, font=f_qtd, fill=cor)
+                    y += 44
+                for texto in (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else ""):
+                    if texto:
+                        for linha in _quebrar(draw, texto, f_meta, largura_texto, 2):
+                            draw.text((x, y + 4), linha, font=f_meta, fill=COR_SUAVE)
+                            y += 31
+                y = max(y, topo + FOTO) + 24
+            else:
+                largura_qtd = int(draw.textlength(qtd, font=f_qtd)) if qtd else 0
+                largura_nome = largura_util - 26 - (largura_qtd + 24 if qtd else 0)
+                draw.ellipse((MARGEM, y + 13, MARGEM + 12, y + 25), fill=cor)
+                linhas = _quebrar(draw, nome, f_nome, largura_nome, 2)
+                if qtd:
+                    draw.text((LARGURA - MARGEM, y), qtd, font=f_qtd, fill=cor, anchor="ra")
+                for linha in linhas:
+                    draw.text((MARGEM + 26, y), linha, font=f_nome, fill=COR_TEXTO)
+                    y += 37
+                detalhe = " · ".join(p for p in (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "") if p)
+                if detalhe:
+                    draw.text((MARGEM + 26, y), _quebrar(draw, detalhe, f_meta, largura_util - 26, 1)[0], font=f_meta, fill=COR_SUAVE)
+                    y += 31
+                y += 16
+
+    draw.line((MARGEM, y, LARGURA - MARGEM, y), fill=COR_LINHA, width=3)
+    y += 22
+    quando = _maiusculo(dados.get("quando")) or TimeService.now_local().strftime("%d/%m/%Y ÀS %H:%M")
+    draw.text((MARGEM, y), quando, font=f_rodape_b, fill=COR_TEXTO)
+    draw.text((LARGURA - MARGEM, y), "GALINT", font=f_rodape_b, fill=cor, anchor="ra")
+    y += 36
+    quem = _maiusculo(dados.get("registrado_por"))
+    if quem:
+        draw.text((MARGEM, y), f"REGISTRADO POR: {quem}", font=f_rodape, fill=COR_SUAVE)
+        y += 36
+    y += 18
+    draw.rectangle((0, y - 8, LARGURA, y), fill=cor)
+
+    saida = BytesIO()
+    cartao.crop((0, 0, LARGURA, y)).save(saida, "PNG", optimize=True)
+    return saida.getvalue()
+
+
+def _pasta() -> Path:
+    pasta = Path(current_app.instance_path) / "cartoes"
+    pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
+
+
+def guardar(dados: dict[str, Any]) -> str:
+    """Desenha, guarda em instance/cartoes e devolve o nome (32 hex). Os de mais de 2 dias são apagados."""
+    pasta = _pasta()
+    limite = time.time() - GUARDAR_POR_SEGUNDOS
+    for antigo in pasta.glob("*.png"):
+        try:
+            if antigo.stat().st_mtime < limite:
+                antigo.unlink()
+        except OSError:
+            pass
+    nome = uuid.uuid4().hex
+    (pasta / f"{nome}.png").write_bytes(desenhar(dados))
+    return nome
+
+
+def caminho(nome: str) -> Path | None:
+    if not _NOME_ARQUIVO.match(str(nome or "")):
+        return None
+    arquivo = _pasta() / f"{nome}.png"
+    return arquivo if arquivo.is_file() else None

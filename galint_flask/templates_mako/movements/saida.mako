@@ -3252,8 +3252,80 @@ ${parent.scripts()}
         setTimeout(() => URL.revokeObjectURL(endereco), 60000);
     }
 
+    // ---------- Cartão em imagem (02/12/2026) ----------
+    // Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... é gerar uma imagem e
+    // não texto"; "coloca até 4 imagem; acima de 4 imagem deixa só o cartão". O GALINT desenha (POST /movimentos/cartao,
+    // services/cartao_movimento.py, o mesmo do app) e vai só a imagem. Sem o cartão (servidor ainda sem a rota), segue o
+    // texto com as fotos de antes (compartilharComTexto).
+    const URL_CARTAO = ${tojson(url_for('movements.cartao_saida') if endpoint_exists('movements.cartao_saida') else '')|n};
+
+    function dadosDoCartao(listaGrupos) {
+        const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0).map((grupo) => ({
+            pessoa: grupo.usuario || '',
+            local: grupo.local || '',
+            itens: grupo.itens.map((item) => ({
+                codigo: String(item.codigo || ''),
+                descricao: item.descricao || item.codigo || 'Item',
+                quantidade: quantidadeParaMensagem(item),
+                ferramenta: String(item.categoria || '').toLowerCase().indexOf('ferrament') >= 0,
+            })),
+        }));
+        return { tipo: 'saida', grupos: grupos, quando: dataHoraAgora(), registrado_por: REGISTRADO_POR };
+    }
+
+    async function cartaoDaSaida(listaGrupos) {
+        if (!URL_CARTAO) {
+            return null;
+        }
+        try {
+            const resposta = await fetch(URL_CARTAO, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(dadosDoCartao(listaGrupos)),
+            });
+            if (!resposta.ok || !String(resposta.headers.get('Content-Type') || '').startsWith('image/')) {
+                return null;
+            }
+            const agora = new Date();
+            const dois = (numero) => String(numero).padStart(2, '0');
+            const nome = 'saida-' + agora.getFullYear() + dois(agora.getMonth() + 1) + dois(agora.getDate()) + '-' + dois(agora.getHours()) + dois(agora.getMinutes()) + '.png';
+            return new File([await resposta.blob()], nome, { type: 'image/png' });
+        } catch (erro) {
+            return null;
+        }
+    }
+
+    // `cartaoPronto`: o cartão já pedido (janela "Saídas registradas"), para mandar na hora do clique.
+    async function compartilharSaida(listaGrupos, cartaoPronto) {
+        const cartao = cartaoPronto || await cartaoDaSaida(listaGrupos);
+        if (!cartao) {
+            return compartilharComTexto(listaGrupos);
+        }
+        if (window.isSecureContext && navigator.share && navigator.canShare && navigator.canShare({ files: [cartao] })) {
+            try {
+                await navigator.share({ files: [cartao] });
+                return;
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') {
+                    return; // fechou a janela de compartilhar
+                }
+            }
+        }
+        // Sem a janela de compartilhar: a imagem fica copiada (Ctrl+V na conversa) e baixada, e o WhatsApp abre.
+        try {
+            if (window.isSecureContext && navigator.clipboard && window.ClipboardItem) {
+                await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': cartao })]);
+            }
+        } catch (erro) {
+            // sem cópia: fica o arquivo baixado
+        }
+        baixarArquivo(cartao);
+        abrirWhatsAppComTexto('');
+    }
+
     // `colagemPronta`: o canvas já montado (janela "Saídas registradas"), para não montar de novo.
-    async function compartilharSaida(listaGrupos, colagemPronta) {
+    async function compartilharComTexto(listaGrupos, colagemPronta) {
         const texto = montarMensagemSaida(listaGrupos);
         const fotos = fotosDaSaida(listaGrupos);
         copiarTexto(texto);
@@ -3303,27 +3375,22 @@ ${parent.scripts()}
         }
         const modal = window.bootstrap.Modal.getOrCreateInstance(modalElemento);
         const previa = document.getElementById('saida-registrada-colagem');
-        let colagem = null;
-        const fotos = fotosDaSaida(gruposRegistrados);
-        if (previa && fotos.length) {
-            montarColagem(fotos).then((canvas) => {
-                if (!canvas) {
-                    return;
-                }
-                colagem = canvas;
-                try {
-                    previa.src = canvas.toDataURL('image/jpeg', 0.85);
-                    previa.classList.remove('d-none');
-                } catch (erro) {
-                    // sem prévia: o compartilhar continua
-                }
-            }).catch(() => null);
-        }
+        // 02/12/2026: a prévia é o próprio cartão que vai para o WhatsApp.
+        let cartao = null;
+        const pedidoDoCartao = cartaoDaSaida(gruposRegistrados).then((arquivo) => {
+            cartao = arquivo;
+            if (arquivo && previa) {
+                previa.src = URL.createObjectURL(arquivo);
+                previa.classList.remove('d-none');
+            }
+            return arquivo;
+        });
         const botaoWhatsApp = document.getElementById('btn-saida-registrada-whatsapp');
         botaoWhatsApp.onclick = () => {
             botaoWhatsApp.disabled = true;
-            // A página recarrega ao fechar: espera o download da imagem começar antes.
-            compartilharSaida(gruposRegistrados, colagem).finally(() => setTimeout(() => modal.hide(), 1500));
+            // A página recarrega ao fechar: espera o compartilhar (ou o download da imagem) começar antes.
+            const enviar = cartao ? compartilharSaida(gruposRegistrados, cartao) : pedidoDoCartao.then((arquivo) => compartilharSaida(gruposRegistrados, arquivo));
+            enviar.finally(() => setTimeout(() => modal.hide(), 1500));
         };
         document.getElementById('btn-saida-registrada-ok').onclick = () => modal.hide();
         modalElemento.addEventListener('hidden.bs.modal', recarregar, { once: true });

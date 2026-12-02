@@ -4802,3 +4802,29 @@ def mobile_item_foto(current_user: Usuario, codigo: str):
         "success": True,
         "foto_url": operation_visual_payload_service._build_photo_url(stock_count_service.photo_static_path(item)),
     }), 200
+
+
+# ---------- Cartão em imagem para o WhatsApp (app 2.9.1, 02/12/2026) ----------
+# Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... e não texto"; até 4
+# itens com foto, acima disso só a lista. O desenho é services/cartao_movimento.py (o mesmo do site e dos Avisos).
+@blueprint.post("/cartao")
+@token_required
+def mobile_cartao(current_user: Usuario):
+    from ..services import cartao_movimento
+
+    try:
+        nome = cartao_movimento.guardar(request.get_json(silent=True) or {})
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    # O módulo nativo baixa a imagem sem o token: o nome (32 hex aleatórios) é a senha, e o arquivo some em 2 dias.
+    return jsonify({"success": True, "url": f"/api/mobile/cartao/{nome}.png"}), 200
+
+
+@blueprint.get("/cartao/<nome>.png")
+def mobile_cartao_imagem(nome: str):
+    from ..services import cartao_movimento
+
+    arquivo = cartao_movimento.caminho(nome)
+    if arquivo is None:
+        return jsonify({"success": False, "message": "Cartão não encontrado."}), 404
+    return send_file(arquivo, mimetype="image/png", max_age=3600)
