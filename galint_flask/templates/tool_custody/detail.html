@@ -237,6 +237,14 @@
             <button class="btn btn-primary ms-auto" type="submit"><i class="bi bi-check-lg me-1"></i>Salvar</button>
         </div>
     </form>
+    <div class="gf-panel d-flex flex-wrap gap-3 align-items-center">
+        <img src="{{ url_for('users.user_qrcode_png', matricula=c.matricula) }}" alt="QR Code" style="width: 110px; background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px; image-rendering: pixelated;">
+        <img src="/usuarios/{{ c.matricula }}/barcode.png?v=2" alt="Código de barras" style="width: 240px; background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px;">
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" href="{{ url_for('users.user_qrcode_png', matricula=c.matricula) }}">QR PNG</a>
+            <a class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener" href="/usuarios/{{ c.matricula }}/barcode.png?v=2">Barras PNG</a>
+        </div>
+    </div>
     {% endif %}
 </div>
 
