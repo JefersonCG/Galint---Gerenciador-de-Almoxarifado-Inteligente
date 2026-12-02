@@ -4,30 +4,30 @@
 
 <%block name="extra_css">
 <style>
+    /* 01/12/2026 (prints do usuário): sem a moldura clara de cantos redondos em volta do formulário (deixava ver o
+       fundo nas laterais); a aba escolhida fica na cor de destaque da Aparência; o formulário só aparece pronto. */
     .hub-container {
-        max-width: 1360px;
+        max-width: 1240px;
         margin: 0 auto;
-        padding: 1rem;
+        padding: 0.5rem 1rem 1rem;
     }
 
     .hub-shell {
-        background: linear-gradient(180deg, #eef2f7 0%, var(--galint-neutro-050, #f8fafc) 100%);
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        border-radius: 30px;
-        padding: 1rem;
-        box-shadow: 0 24px 54px rgba(15, 23, 42, 0.1);
+        background: transparent;
     }
 
     .saida-mode-picker {
-        margin: 0 auto 0.75rem;
+        margin: 0 auto 1rem;
         max-width: 820px;
     }
 
     .saida-mode-label {
         display: block;
-        margin-bottom: 0.65rem;
-        color: var(--galint-neutro-700, #334155);
+        margin-bottom: 0.5rem;
+        color: var(--skin-muted, var(--galint-neutro-700, #334155));
+        font-size: 0.85rem;
         font-weight: 700;
+        text-align: center;
     }
 
     .saida-mode-track {
@@ -40,7 +40,9 @@
         gap: 0;
         padding: 4px;
         border-radius: 999px;
-        background: #f4f1ea;
+        background: #ffffff;
+        border: 1px solid #dfe4ea;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
         isolation: isolate;
     }
 
@@ -53,10 +55,10 @@
         left: 4px;
         width: var(--mode-width);
         border-radius: 999px;
-        background: #fff;
-        box-shadow: 0 1px 5px rgba(0, 0, 0, 0.16);
+        background: var(--skin-accent, var(--galint-azul-500, #2563eb));
+        box-shadow: 0 2px 8px color-mix(in srgb, var(--skin-accent, #2563eb) 35%, transparent);
         transform: translateX(var(--mode-shift));
-        transition: transform 320ms cubic-bezier(.3, .8, .25, 1);
+        transition: transform 320ms cubic-bezier(.3, .8, .25, 1), background-color 250ms ease;
     }
 
     .saida-mode-button {
@@ -73,26 +75,25 @@
     }
 
     .saida-mode-button[aria-checked="true"] {
-        color: #1e293b;
+        color: var(--skin-on-accent, #ffffff);
     }
 
     .saida-mode-button:focus-visible {
-        outline: 2px solid #1e293b;
+        outline: 2px solid var(--skin-accent, #2563eb);
         outline-offset: 3px;
     }
 
     .saida-mode-description {
-        margin: 0.35rem 0 0;
-        color: #475569;
+        margin: 0.45rem 0 0;
+        color: var(--skin-muted, #475569);
         text-align: center;
-        font-size: 0.92rem;
+        font-size: 0.88rem;
     }
 
     .saida-form-panel {
-        overflow: hidden;
+        position: relative;
         min-height: 320px;
-        border-radius: 18px;
-        background: var(--galint-neutro-050, #f8fafc);
+        background: transparent;
     }
 
     .saida-form-frame {
@@ -101,16 +102,34 @@
         min-height: 320px;
         border: 0;
         background: transparent;
+        /* Igual ao das páginas (galint-tokens.css): com esquemas diferentes o navegador pinta um fundo opaco atrás
+           do quadro, e aparecia uma faixa clara atrás dos cartões. */
+        color-scheme: light;
     }
 
     .saida-form-frame[hidden] {
         display: none !important;
     }
 
+    /* Até o formulário estar pronto (sem menu e molduras), o quadro não aparece: só o "Carregando" no meio. */
+    .saida-form-frame:not(.is-ready) {
+        visibility: hidden;
+    }
+
     .saida-form-loading {
-        padding: 3rem 1rem;
-        color: #475569;
-        text-align: center;
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.5rem;
+        min-height: 320px;
+        color: var(--skin-muted, #475569);
+        font-size: 0.92rem;
+    }
+
+    .saida-form-loading .spinner-border {
+        color: var(--skin-accent, #2563eb);
     }
 
     .saida-form-loading[hidden] {
@@ -309,6 +328,7 @@
                     observer.observe(doc.body);
                     frame.dataset.observing = 'true';
                 }
+                frame.classList.add('is-ready');
                 if (activeMode === frame.dataset.mode) {
                     panel.setAttribute('aria-busy', 'false');
                     loading.hidden = true;
