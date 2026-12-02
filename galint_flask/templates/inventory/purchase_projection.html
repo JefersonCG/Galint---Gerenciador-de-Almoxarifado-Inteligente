@@ -1,6 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Projeção de Compras{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-paginas-claras.css', v='20261202') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202') }}">
+{% endblock %}
 {% block content %}
+{# 02/12/2026: visual claro (galint-paginas-claras.css), regra do usuário para todo o sistema. #}
+<div class="gf-claro">
 {% set catalog_mode = not filters.search and not filters.category and not filters.brand and filters.status == 'all' and summary.selected_items == 0 %}
 {% macro brl(value) -%}
     {%- if value is none -%}
@@ -1237,6 +1244,7 @@
         </form>
         {% endif %}
     </section>
+</div>
 </div>
 {% endblock %}
 

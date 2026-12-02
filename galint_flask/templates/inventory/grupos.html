@@ -2,6 +2,9 @@
 {# Grupos de itens (produto genérico), 24/11/2026. Regras em services/item_grupo_service.py. #}
 {% block title %}Grupos de itens{% endblock %}
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-paginas-claras.css', v='20261202') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202') }}">
 <style>
     .grupo-foto { width: 40px; height: 40px; border-radius: 8px; background: #fff; border: 1px solid rgba(148,163,184,.35); display: inline-flex; align-items: center; justify-content: center; overflow: hidden; color: #94a3b8; flex: 0 0 40px; }
     .grupo-foto img { width: 100%; height: 100%; object-fit: contain; }
@@ -19,6 +22,8 @@
 {%- endmacro %}
 {% macro data_br(iso) -%}{% if iso %}{{ iso[8:10] }}/{{ iso[5:7] }}/{{ iso[0:4] }}{% else %}—{% endif %}{%- endmacro %}
 {% block content %}
+{# 02/12/2026: visual claro (galint-paginas-claras.css), regra do usuário para todo o sistema. #}
+<div class="gf-claro">
 <div class="container-fluid py-3">
     <h1 class="h4 mb-3">Grupos de itens</h1>
 
@@ -102,6 +107,7 @@
     </form>
     {% endfor %}
     {% endif %}
+</div>
 </div>
 {% endblock %}
 

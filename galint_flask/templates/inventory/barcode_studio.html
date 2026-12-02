@@ -5,10 +5,15 @@
 {% block body_class %}barcode-studio-page{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-paginas-claras.css', v='20261202') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/barcode-studio.css', v='20260511a') }}">
 {% endblock %}
 
 {% block content %}
+{# 02/12/2026: visual claro (galint-paginas-claras.css), regra do usuário para todo o sistema. #}
+<div class="gf-claro">
 <div class="barcode-studio-shell">
     <section class="barcode-studio-hero">
         <div>
@@ -415,6 +420,7 @@
             </div>
         </aside>
     </div>
+</div>
 </div>
 {% endblock %}
 
