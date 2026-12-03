@@ -70,7 +70,9 @@ def test_projection_page_has_tabs_compact_filters_and_no_long_texts(catalogo):
     assert html.count("Zerados</button>") == 1 and html.count("Exportar XLS</button>") == 1
     assert ('id="projection-export-button"' in abas) == (not catalogo)
     if not catalogo:
-        assert 'form="projection-operational-form"' in abas
+        # 03/12/2026: "ao clicar me dê 2 opções: salvar no computador e mandar direto para WhatsApp".
+        assert 'data-proj-xls-acao="salvar"' in abas and 'data-proj-xls-acao="whatsapp"' in abas
+        assert "Salvar no computador" in abas and "Mandar para o WhatsApp" in abas
         for ident in IDS_DO_JAVASCRIPT:
             assert f'id="{ident}"' in html, ident
 

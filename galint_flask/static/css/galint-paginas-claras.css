@@ -9,7 +9,11 @@
  * Seletor composto sempre numa linha só (quebra entre :not() vira combinador de descendente).
  */
 html body .gf-claro { color: #1f2937; }
-html body .gf-claro *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not(.form-check-input):not(img):not(svg):not(svg *):not(.progress-bar):not(.spinner-border):not([class*="dot"]):not([class*="swatch"]):not([style*="background"]):not(.alert):not(.alert *):not(:is(.card, .list-group-item, .modal-content, [class*="panel"], [class*="surface"], section, article, .form-control, .form-select, .input-group-text, textarea)) {
+/* 03/12/2026: o menu suspenso (Exportar XLS da Projeção) ficava transparente por cima dos filtros; fica branco. */
+html body .gf-claro .dropdown-menu { background-color: #fff !important; color: #1f2937 !important; border: 1px solid #e3e7ec !important; box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14) !important; }
+html body .gf-claro .dropdown-item { color: #1f2937 !important; background-color: transparent !important; }
+html body .gf-claro .dropdown-item:is(:hover, :focus) { background-color: #eef2f6 !important; }
+html body .gf-claro *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not(.form-check-input):not(img):not(svg):not(svg *):not(.progress-bar):not(.spinner-border):not([class*="dot"]):not([class*="swatch"]):not([style*="background"]):not(.alert):not(.alert *):not(:is(.card, .list-group-item, .modal-content, [class*="panel"], [class*="surface"], section, article, .form-control, .form-select, .input-group-text, textarea, .dropdown-menu, .dropdown-item)) {
     background-image: none !important;
     background-color: transparent !important;
     text-shadow: none !important;

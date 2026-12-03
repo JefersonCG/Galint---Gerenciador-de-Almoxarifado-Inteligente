@@ -3329,11 +3329,20 @@ def purchase_projection_api():
 @blueprint.post("/projecao-compras/export.xlsx")
 @login_required
 def purchase_projection_export_xlsx():
+    """Pedido do carrinho em XLS. 03/12/2026, pedido do usuário: duas opções no botão (salvar no computador e mandar
+    direto para o WhatsApp) e o nome "MATERIAIS COMPRA-dd.mm.aa". Com destino=whatsapp a planilha fica guardada e volta
+    o link (services/planilha_compartilhada.py); sem ele, o arquivo, como antes."""
+    from ..services import planilha_compartilhada
+
     _require_admin()
     filters = _request_purchase_projection_filters(request.form)
     report, _ = _sync_purchase_projection_report(filters, request.form, flash_feedback=False)
+    para_whatsapp = (request.form.get("destino") or "").strip().lower() == "whatsapp"
     if not int((report.get("cart") or {}).get("selected_count") or 0):
-        flash("Selecione pelo menos um item com quantidade final positiva para exportar o pedido.", "warning")
+        mensagem = "Selecione pelo menos um item com quantidade final positiva para exportar o pedido."
+        if para_whatsapp:
+            return jsonify({"success": False, "message": mensagem}), 400
+        flash(mensagem, "warning")
         return redirect(url_for("inventory.purchase_projection_page", **filters))
 
     requested_by = {
@@ -3344,17 +3353,44 @@ def purchase_projection_export_xlsx():
         "requested_at": TimeService.now_local().strftime("%d/%m/%Y %H:%M"),
     }
     workbook = purchase_projection_service.build_workbook(report, requested_by=requested_by)
-    filename = (
-        f"projecao_compras_"
-        f"{_sanitize_filename_component(str(filters.get('status') or 'all'))}_"
-        f"{TimeService.now_local().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    )
+    nome = planilha_compartilhada.nome_da_compra(TimeService.now_local())
+    if para_whatsapp:
+        token = planilha_compartilhada.guardar(workbook.getvalue(), nome)
+        cart = report.get("cart") or {}
+        return jsonify({
+            "success": True,
+            "nome": nome,
+            "url": planilha_compartilhada.endereco(url_for("inventory.purchase_projection_shared_xlsx", token=token)),
+            "itens": int(cart.get("selected_count") or 0),
+            "total": float(cart.get("requested_value_total") or 0.0),
+        }), 200
     return send_file(
         workbook,
         as_attachment=True,
-        download_name=filename,
+        download_name=f"{nome}.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
+@blueprint.get("/compra/<token>.xlsx")
+def purchase_projection_shared_xlsx(token: str):
+    """Link do pedido mandado pelo WhatsApp (03/12/2026): abre sem login, de qualquer lugar; o token (32 hex
+    aleatórios) é a senha e a planilha some em 7 dias (services/planilha_compartilhada.py)."""
+    from ..services import planilha_compartilhada
+
+    achado = planilha_compartilhada.abrir(token)
+    if achado is None:
+        abort(404)
+    arquivo, nome = achado
+    resposta = send_file(
+        arquivo,
+        as_attachment=True,
+        download_name=nome,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        max_age=0,
+    )
+    resposta.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resposta
 
 
 @blueprint.post("/projecao-compras/itens-zerados.xlsx")

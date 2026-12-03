@@ -2,7 +2,7 @@
 {% block title %}Projeção de Compras{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-paginas-claras.css', v='20261202') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-paginas-claras.css', v='20261203') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202b') }}">
 {% endblock %}
 {% block content %}
@@ -712,7 +712,15 @@
             {% if catalog_mode %}
             <button class="btn btn-success btn-sm" type="button" disabled title="Carrinho vazio"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
             {% else %}
-            <button class="btn btn-success btn-sm" id="projection-export-button" type="submit" form="projection-operational-form" formaction="{{ url_for('inventory.purchase_projection_export_xlsx') }}" title="Pedido do carrinho (XLS)"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
+            {# 03/12/2026, pedido do usuário: "ao clicar me dê 2 opções: salvar no computador e mandar direto para WhatsApp";
+               nome "MATERIAIS COMPRA-dd.mm.aa". O script no fim da página faz as duas (fetch do mesmo formulário). #}
+            <div class="dropdown" data-proj-xls data-url="{{ url_for('inventory.purchase_projection_export_xlsx') }}">
+                <button class="btn btn-success btn-sm dropdown-toggle" id="projection-export-button" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Pedido do carrinho (XLS)"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button class="dropdown-item" type="button" data-proj-xls-acao="salvar"><i class="bi bi-download me-2"></i>Salvar no computador</button></li>
+                    <li><button class="dropdown-item" type="button" data-proj-xls-acao="whatsapp"><i class="bi bi-whatsapp me-2 text-success"></i>Mandar para o WhatsApp</button></li>
+                </ul>
+            </div>
             {% endif %}
             <a class="btn btn-outline-secondary btn-sm" title="API JSON" href="{{ url_for('inventory.purchase_projection_api', window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search, category=filters.category, brand=filters.brand, status=filters.status, include_inactive='1' if filters.include_inactive else None) }}"><i class="bi bi-braces"></i></a>
             {% if endpoint_exists('pages.sobre') %}<a class="btn btn-outline-secondary btn-sm" title="Sobre esta página" href="{{ url_for('pages.sobre') }}#about-projection"><i class="bi bi-question-circle"></i></a>{% endif %}
@@ -1105,6 +1113,133 @@
 
 {% block scripts %}
 {{ super() }}
+<script>
+// Exportar XLS (03/12/2026), pedido do usuário: "ao clicar me dê 2 opções: salvar no computador e mandar direto para
+// WhatsApp", com o nome "MATERIAIS COMPRA-dd.mm.aa". O navegador não anexa .xlsx no WhatsApp (o compartilhamento do
+// Chrome só aceita imagem, PDF, texto e mídia): vai o link da planilha (destino=whatsapp, services/planilha_compartilhada.py).
+// Onde o aparelho aceitar o arquivo, vai o próprio arquivo.
+(function () {
+    const caixa = document.querySelector('[data-proj-xls]');
+    const form = document.getElementById('projection-operational-form');
+    if (!caixa || !(form instanceof HTMLFormElement)) return;
+    const URL_XLS = caixa.dataset.url;
+    const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const botao = document.getElementById('projection-export-button');
+    const icone = botao ? botao.querySelector('i') : null;
+    const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const dois = (numero) => String(numero).padStart(2, '0');
+    const nomeDaCompra = () => {
+        const hoje = new Date();
+        return 'MATERIAIS COMPRA-' + dois(hoje.getDate()) + '.' + dois(hoje.getMonth() + 1) + '.' + String(hoje.getFullYear()).slice(-2);
+    };
+    const ocupado = (sim) => {
+        if (botao) botao.classList.toggle('disabled', sim);
+        if (icone) icone.className = sim ? 'spinner-border spinner-border-sm me-1' : 'bi bi-file-earmark-excel me-1';
+    };
+    const pedir = (destino) => {
+        const dados = new FormData(form);
+        if (destino) dados.set('destino', destino);
+        return fetch(URL_XLS, { method: 'POST', body: dados, credentials: 'same-origin', headers: destino ? { Accept: 'application/json' } : {} });
+    };
+    const ehPlanilha = (resposta) => resposta.ok && (resposta.headers.get('Content-Type') || '').includes('spreadsheet');
+    const baixar = (blob, nome) => {
+        const endereco = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = endereco;
+        link.download = nome + '.xlsx';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+    };
+    // No computador o WhatsApp abre direto pelo whatsapp:// (o wa.me estraga emojis; ver a Saída); no celular, wa.me.
+    const abrirWhatsApp = (texto) => {
+        const parametro = encodeURIComponent(texto);
+        if (!NO_COMPUTADOR) {
+            window.open('https://wa.me/?text=' + parametro, '_blank', 'noopener');
+            return;
+        }
+        const link = document.createElement('a');
+        link.href = 'whatsapp://send?text=' + parametro;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    };
+    // Sem a planilha (carrinho vazio, sessão vencida): o envio normal do formulário mostra o motivo, como antes.
+    const enviarFormulario = () => {
+        const antes = form.getAttribute('action');
+        form.setAttribute('action', URL_XLS);
+        form.submit();
+        if (antes === null) form.removeAttribute('action'); else form.setAttribute('action', antes);
+    };
+    const aceitaArquivo = () => {
+        try {
+            return Boolean(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.xlsx', { type: XLSX })] }));
+        } catch (erro) {
+            return false;
+        }
+    };
+
+    async function salvar() {
+        const resposta = await pedir('');
+        if (!ehPlanilha(resposta)) { enviarFormulario(); return; }
+        baixar(await resposta.blob(), nomeDaCompra());
+    }
+
+    async function whatsapp() {
+        const nome = nomeDaCompra();
+        if (aceitaArquivo()) {
+            const resposta = await pedir('');
+            if (!ehPlanilha(resposta)) { enviarFormulario(); return; }
+            const blob = await resposta.blob();
+            try {
+                await navigator.share({ files: [new File([blob], nome + '.xlsx', { type: XLSX })], title: nome });
+                return;
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') return;
+            }
+            baixar(blob, nome);
+            abrirWhatsApp('*' + nome + '*');
+            return;
+        }
+        const resposta = await pedir('whatsapp');
+        if ((resposta.headers.get('Content-Type') || '').includes('json')) {
+            const dados = await resposta.json().catch(() => ({}));
+            if (resposta.ok && dados.success && dados.url) {
+                abrirWhatsApp('*' + (dados.nome || nome) + '*\n' + (dados.itens || 0) + ' ITENS · ' + moeda.format(Number(dados.total || 0)) + '\n' + dados.url);
+                return;
+            }
+            window.alert(dados.message || 'Não deu para gerar a planilha.');
+            return;
+        }
+        // Servidor ainda sem o link (antes de religar o GALINT): veio a planilha; baixa e abre o WhatsApp para anexar.
+        if (ehPlanilha(resposta)) {
+            baixar(await resposta.blob(), nome);
+            abrirWhatsApp('*' + nome + '*');
+            return;
+        }
+        enviarFormulario();
+    }
+
+    caixa.addEventListener('click', async (evento) => {
+        const opcao = evento.target.closest('[data-proj-xls-acao]');
+        if (!opcao || caixa.dataset.ocupado) return;
+        evento.preventDefault();
+        caixa.dataset.ocupado = '1';
+        ocupado(true);
+        try {
+            await (opcao.dataset.projXlsAcao === 'whatsapp' ? whatsapp() : salvar());
+        } catch (erro) {
+            window.alert('Não deu para gerar a planilha. Tente de novo.');
+        } finally {
+            delete caixa.dataset.ocupado;
+            ocupado(false);
+        }
+    });
+})();
+</script>
 <script>
 // Abas da Projeção (03/12/2026): Projeção, Carrinho e Resumos salvos no lugar das seções empilhadas (menos rolagem).
 // A aba fica lembrada no navegador (depois de remover do carrinho, salvar ou abrir um resumo a página volta nela).
