@@ -682,6 +682,16 @@
         <a href="#carrinho" data-proj-aba="carrinho"><i class="bi bi-cart3 me-1"></i>Carrinho <span class="gf-chip" id="projection-cart-chip">{{ summary.selected_items }}</span></a>
         <a href="#resumos" data-proj-aba="resumos"><i class="bi bi-clock-history me-1"></i>Resumos salvos <span class="gf-chip">{{ summary_history|length }}</span></a>
         <div class="gf-tabs-end">
+            {# 03/12/2026: "isso xls... onde está agora" — os XLS ficavam só na barra da tabela, que some no modo cards
+               (sem filtro e com o carrinho vazio). Agora ficam aqui, à vista em todas as abas e nos dois modos. #}
+            <form method="post" action="{{ url_for('inventory.purchase_projection_zero_stock_export_xlsx') }}" class="m-0">
+                <button class="btn btn-outline-success btn-sm" type="submit" title="Itens zerados (XLS)"><i class="bi bi-file-earmark-excel me-1"></i>Zerados</button>
+            </form>
+            {% if catalog_mode %}
+            <button class="btn btn-success btn-sm" type="button" disabled title="Carrinho vazio"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
+            {% else %}
+            <button class="btn btn-success btn-sm" id="projection-export-button" type="submit" form="projection-operational-form" formaction="{{ url_for('inventory.purchase_projection_export_xlsx') }}" title="Pedido do carrinho (XLS)"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
+            {% endif %}
             <a class="btn btn-outline-secondary btn-sm" title="API JSON" href="{{ url_for('inventory.purchase_projection_api', window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search, category=filters.category, brand=filters.brand, status=filters.status, include_inactive='1' if filters.include_inactive else None) }}"><i class="bi bi-braces"></i></a>
             {% if endpoint_exists('pages.sobre') %}<a class="btn btn-outline-secondary btn-sm" title="Sobre esta página" href="{{ url_for('pages.sobre') }}#about-projection"><i class="bi bi-question-circle"></i></a>{% endif %}
         </div>
@@ -932,8 +942,6 @@
                 <span class="projection-sync-status gf-muted" id="projection-sync-status">Carrinho salvo automaticamente.</span>
                 <div class="ms-auto d-flex gap-2 flex-wrap">
                     <button class="btn btn-outline-primary btn-sm" type="submit" formaction="{{ url_for('inventory.purchase_projection_potential_suppliers_sync') }}"><i class="bi bi-arrow-repeat me-1"></i>Potenciais</button>
-                    <button class="btn btn-outline-success btn-sm" type="submit" formaction="{{ url_for('inventory.purchase_projection_zero_stock_export_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Zerados</button>
-                    <button class="btn btn-success btn-sm" id="projection-export-button" type="submit" formaction="{{ url_for('inventory.purchase_projection_export_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
                     <noscript>
                         <button class="btn btn-primary btn-sm" type="submit">Salvar seleção</button>
                     </noscript>

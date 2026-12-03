@@ -64,6 +64,12 @@ def test_projection_page_has_tabs_compact_filters_and_no_long_texts(catalogo):
                   "O carrinho agora é sincronizado automaticamente", "Categoria e marca agora entram"):
         assert texto not in html, texto
     assert ">Críticos</option>" in html  # rótulo com acento (o servidor manda "Criticos")
+    # 03/12/2026 ("isso xls... onde está agora"): os XLS ficam no canto das abas, nos dois modos, uma vez só.
+    abas = html.split('class="gf-tabs-end"')[1].split("</nav>")[0]
+    assert "Zerados</button>" in abas and "Exportar XLS</button>" in abas
+    assert html.count("Zerados</button>") == 1 and html.count("Exportar XLS</button>") == 1
+    assert ('id="projection-export-button"' in abas) == (not catalogo)
     if not catalogo:
+        assert 'form="projection-operational-form"' in abas
         for ident in IDS_DO_JAVASCRIPT:
             assert f'id="{ident}"' in html, ident
