@@ -721,6 +721,7 @@
                     <li><button class="dropdown-item" type="button" data-proj-xls-acao="whatsapp"><i class="bi bi-whatsapp me-2 text-success"></i>Mandar para o WhatsApp</button></li>
                 </ul>
             </div>
+            <button type="button" class="btn btn-success btn-sm" data-proj-xls-enviar hidden><i class="bi bi-whatsapp me-1"></i>Enviar ao WhatsApp</button>
             {% endif %}
             <a class="btn btn-outline-secondary btn-sm" title="API JSON" href="{{ url_for('inventory.purchase_projection_api', window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search, category=filters.category, brand=filters.brand, status=filters.status, include_inactive='1' if filters.include_inactive else None) }}"><i class="bi bi-braces"></i></a>
             {% if endpoint_exists('pages.sobre') %}<a class="btn btn-outline-secondary btn-sm" title="Sobre esta página" href="{{ url_for('pages.sobre') }}#about-projection"><i class="bi bi-question-circle"></i></a>{% endif %}
@@ -1115,9 +1116,12 @@
 {{ super() }}
 <script>
 // Exportar XLS (03/12/2026), pedido do usuário: "ao clicar me dê 2 opções: salvar no computador e mandar direto para
-// WhatsApp", com o nome "MATERIAIS COMPRA-dd.mm.aa". O navegador não anexa .xlsx no WhatsApp (o compartilhamento do
-// Chrome só aceita imagem, PDF, texto e mídia): vai o link da planilha (destino=whatsapp, services/planilha_compartilhada.py).
-// Onde o aparelho aceitar o arquivo, vai o próprio arquivo.
+// WhatsApp", com o nome "MATERIAIS COMPRA-dd.mm.aa".
+// WhatsApp: a planilha vai ANEXADA pelo compartilhar do sistema (Windows ou Android → WhatsApp); o Chrome e o Edge
+// aceitam .xlsx (navigator.canShare). O compartilhar só abre até uns 5 s depois do clique, e montar a planilha pode
+// passar disso; o 1º teste (print do usuário) caiu no "Salvar como" e foi só o nome. Por isso a planilha é preparada
+// quando o menu abre e, se ainda assim o tempo passar, aparece "Enviar ao WhatsApp" para um toque novo. Onde o
+// navegador não compartilha arquivo, vai o link da planilha (destino=whatsapp, services/planilha_compartilhada.py).
 (function () {
     const caixa = document.querySelector('[data-proj-xls]');
     const form = document.getElementById('projection-operational-form');
@@ -1127,6 +1131,7 @@
     const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     const botao = document.getElementById('projection-export-button');
     const icone = botao ? botao.querySelector('i') : null;
+    const enviar = document.querySelector('[data-proj-xls-enviar]');
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
     const dois = (numero) => String(numero).padStart(2, '0');
     const nomeDaCompra = () => {
@@ -1176,34 +1181,47 @@
     };
     const aceitaArquivo = () => {
         try {
-            return Boolean(navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.xlsx', { type: XLSX })] }));
+            return Boolean(navigator.share && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'a.xlsx', { type: XLSX })] }));
         } catch (erro) {
             return false;
         }
     };
 
-    async function salvar() {
-        const resposta = await pedir('');
-        if (!ehPlanilha(resposta)) { enviarFormulario(); return; }
-        baixar(await resposta.blob(), nomeDaCompra());
-    }
+    // Planilha preparada ao abrir o menu (a mesma serve para as duas opções enquanto o carrinho não muda).
+    let pronta = null;
+    const chaveDoCarrinho = () => new URLSearchParams(new FormData(form)).toString();
+    const preparar = () => {
+        const chave = chaveDoCarrinho();
+        if (pronta && pronta.chave === chave && !pronta.falhou) return pronta;
+        const atual = { chave, nome: nomeDaCompra(), blob: null, falhou: false };
+        atual.promessa = pedir('')
+            .then((resposta) => (ehPlanilha(resposta) ? resposta.blob() : null))
+            .catch(() => null)
+            .then((blob) => {
+                atual.blob = blob;
+                atual.falhou = !blob;
+                return blob;
+            });
+        pronta = atual;
+        return atual;
+    };
+    caixa.addEventListener('show.bs.dropdown', () => {
+        if (!botao || !botao.disabled) preparar();
+    });
 
-    async function whatsapp() {
-        const nome = nomeDaCompra();
-        if (aceitaArquivo()) {
-            const resposta = await pedir('');
-            if (!ehPlanilha(resposta)) { enviarFormulario(); return; }
-            const blob = await resposta.blob();
-            try {
-                await navigator.share({ files: [new File([blob], nome + '.xlsx', { type: XLSX })], title: nome });
-                return;
-            } catch (erro) {
-                if (erro && erro.name === 'AbortError') return;
-            }
-            baixar(blob, nome);
-            abrirWhatsApp('*' + nome + '*');
-            return;
+    // 'ok' (enviado ou desistiu), 'sem-toque' (o tempo do clique passou) ou 'falhou'.
+    const compartilhar = async (arquivo) => {
+        try {
+            await navigator.share({ files: [arquivo] });
+            return 'ok';
+        } catch (erro) {
+            if (erro && erro.name === 'AbortError') return 'ok';
+            if (erro && erro.name === 'NotAllowedError') return 'sem-toque';
+            return 'falhou';
         }
+    };
+
+    async function pelaLigacao(nome) {
         const resposta = await pedir('whatsapp');
         if ((resposta.headers.get('Content-Type') || '').includes('json')) {
             const dados = await resposta.json().catch(() => ({}));
@@ -1223,10 +1241,48 @@
         enviarFormulario();
     }
 
+    async function salvar() {
+        const atual = preparar();
+        const blob = atual.blob || await atual.promessa;
+        if (!blob) { enviarFormulario(); return; }
+        baixar(blob, atual.nome);
+    }
+
+    async function whatsapp() {
+        if (!aceitaArquivo()) {
+            await pelaLigacao(nomeDaCompra());
+            return;
+        }
+        const atual = preparar();
+        const blob = atual.blob || await atual.promessa;
+        if (!blob) { enviarFormulario(); return; }
+        const arquivo = new File([blob], atual.nome + '.xlsx', { type: XLSX });
+        const resultado = await compartilhar(arquivo);
+        if (resultado === 'sem-toque' && enviar) {
+            enviar.arquivo = arquivo;
+            enviar.hidden = false;
+            enviar.focus();
+            return;
+        }
+        if (resultado === 'falhou') await pelaLigacao(atual.nome);
+    }
+
+    if (enviar) {
+        enviar.addEventListener('click', async () => {
+            const arquivo = enviar.arquivo;
+            enviar.hidden = true;
+            enviar.arquivo = null;
+            if (!arquivo) return;
+            const resultado = await compartilhar(arquivo);
+            if (resultado !== 'ok') await pelaLigacao(arquivo.name.replace(/\.xlsx$/i, ''));
+        });
+    }
+
     caixa.addEventListener('click', async (evento) => {
         const opcao = evento.target.closest('[data-proj-xls-acao]');
         if (!opcao || caixa.dataset.ocupado) return;
         evento.preventDefault();
+        if (enviar) enviar.hidden = true;
         caixa.dataset.ocupado = '1';
         ocupado(true);
         try {
