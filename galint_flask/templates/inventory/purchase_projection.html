@@ -640,363 +640,210 @@
             display: grid;
         }
     }
+    /* 03/12/2026: abas, filtros numa linha, indicadores iguais e carrinho em colunas (menos rolagem). */
+    .projection-shell.gf { max-width: none; }
+    .proj-abas { margin-bottom: 8px; }
+    .proj-abas a[data-proj-aba] { cursor: pointer; }
+    .proj-filtros { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 10px; margin-bottom: 8px; }
+    .proj-filtros .proj-busca { flex: 1 1 14rem; min-width: 11rem; }
+    .proj-filtros > select { flex: 0 1 11rem; width: auto; min-width: 8rem; }
+    .proj-filtros .proj-dias { flex: 0 0 10.5rem; }
+    .proj-filtros .proj-inativos { white-space: nowrap; }
+    .proj-stats { margin-bottom: 8px; }
+    .proj-stats .gf-stat { flex: 1 1 0; }
+    .proj-stats a.gf-stat { text-decoration: none; color: inherit; }
+    .proj-stats a.gf-stat:hover { filter: brightness(0.97); }
+    .proj-painel[hidden] { display: none !important; }
+    .proj-barra { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .proj-barra .proj-titulo { flex: 1 1 16rem; max-width: 28rem; }
+    .proj-carrinho { columns: 2 26rem; column-gap: 12px; }
+    .proj-carrinho .projection-cart-group { break-inside: avoid; margin-bottom: 10px; }
+    .proj-carrinho .projection-cart-group h3 { font-size: 0.95rem; font-weight: 700; margin-bottom: 4px; }
+    .proj-carrinho .proj-total-geral { column-span: all; }
+    .proj-resumos { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 8px; }
+    .proj-resumos .projection-history-card { margin: 0; }
+    #projection-operational-list .projection-card-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+    .proj-stats .gf-stat.is-danger strong { color: var(--gf-danger, #c62828) !important; }
+    .proj-stats .gf-stat.is-warn strong { color: var(--gf-warn, #b26a00) !important; }
+    .proj-stats .gf-stat.is-ok strong { color: var(--gf-ok, #2e7d32) !important; }
+    .proj-stats .gf-stat.is-accent strong { color: var(--gf-accent, #0e7490) !important; }
+    #projection-operational-list .projection-table td { padding: 6px 6px; }
+    #projection-operational-list .projection-table .projection-value { white-space: nowrap; }
+    @media (max-width: 900px) { .proj-stats .gf-stat { flex: 1 1 30%; } }
 </style>
-<div class="projection-shell">
-    <section class="projection-panel">
-        <div class="projection-hero">
-            <div>
-                <div class="projection-kicker">Motor de Decisão</div>
-                <h1 class="h3 mb-2">Projeção de Compras</h1>
-                <p class="text-muted mb-0">
-                    Saldo lido do ledger, consumo calculado em unidade base e pedido consolidado apenas quando fornecedor e preço forem semanticamente coerentes.
-                </p>
-            </div>
-            <div class="d-flex gap-2 flex-wrap">
-                {% if endpoint_exists('pages.sobre') %}
-                <a class="btn btn-outline-info" href="{{ url_for('pages.sobre') }}#about-projection">Sobre esta página</a>
-                {% endif %}
-                <a class="btn btn-outline-primary" href="{{ url_for('inventory.purchase_projection_api', window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search, category=filters.category, brand=filters.brand, status=filters.status, include_inactive='1' if filters.include_inactive else None) }}">API JSON</a>
-                <a class="btn btn-outline-secondary" href="{{ url_for('inventory.list_items') }}">Voltar aos itens</a>
-            </div>
+<div class="projection-shell gf">
+    {# 03/12/2026, pedido do usuário: "o mesmo estilo na página de projeção. zere a verbosidade, formulários mais compactos,
+       divisões de cards mais organizadas e homogêneas, otimizando os espaços, e acabando com o excesso de rolagem da
+       página". Três abas (Projeção, Carrinho, Resumos salvos) no lugar das seções empilhadas; filtros numa linha;
+       indicadores iguais; explicações (motor de decisão, regras) só no Sobre. Os ids que o JavaScript usa ficam. #}
+    {% set rotulos_status = {'all': 'Todos', 'actionable': 'Acionáveis', 'critical': 'Críticos', 'attention': 'Atenção', 'no_history': 'Sem histórico', 'no_consumption': 'Sem consumo', 'ok': 'Estáveis'} %}
+    <nav class="gf-tabs proj-abas" aria-label="Projeção de compras">
+        <a href="#itens" class="active" data-proj-aba="itens"><i class="bi bi-graph-up-arrow me-1"></i>Projeção <span class="gf-chip">{{ summary.visible_items }}</span></a>
+        <a href="#carrinho" data-proj-aba="carrinho"><i class="bi bi-cart3 me-1"></i>Carrinho <span class="gf-chip" id="projection-cart-chip">{{ summary.selected_items }}</span></a>
+        <a href="#resumos" data-proj-aba="resumos"><i class="bi bi-clock-history me-1"></i>Resumos salvos <span class="gf-chip">{{ summary_history|length }}</span></a>
+        <div class="gf-tabs-end">
+            <a class="btn btn-outline-secondary btn-sm" title="API JSON" href="{{ url_for('inventory.purchase_projection_api', window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search, category=filters.category, brand=filters.brand, status=filters.status, include_inactive='1' if filters.include_inactive else None) }}"><i class="bi bi-braces"></i></a>
+            {% if endpoint_exists('pages.sobre') %}<a class="btn btn-outline-secondary btn-sm" title="Sobre esta página" href="{{ url_for('pages.sobre') }}#about-projection"><i class="bi bi-question-circle"></i></a>{% endif %}
         </div>
-        <details class="projection-disclosure mt-3">
-            <summary class="projection-disclosure-summary">
-                <div class="projection-disclosure-copy">
-                    <span class="projection-disclosure-kicker">Leitura opcional</span>
-                    <strong>Motor de decisão, fórmulas e compatibilidade</strong>
-                    <span class="projection-muted">A lógica saiu da leitura principal da página. Expanda só quando quiser revisar o racional técnico.</span>
+    </nav>
+
+    <form method="get" class="gf-panel proj-filtros">
+        <input class="form-control form-control-sm proj-busca" id="projection-search" name="search" value="{{ filters.search }}" placeholder="Código ou descrição" aria-label="Busca">
+        <select class="form-select form-select-sm" id="projection-category" name="category" aria-label="Categoria">
+            <option value="">Categoria</option>
+            {% for option in filter_options.categories %}
+            <option value="{{ option }}" {% if filters.category == option %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+        </select>
+        <select class="form-select form-select-sm" id="projection-brand" name="brand" aria-label="Marca">
+            <option value="">Marca</option>
+            {% for option in filter_options.brands %}
+            <option value="{{ option }}" {% if filters.brand == option %}selected{% endif %}>{{ option }}</option>
+            {% endfor %}
+        </select>
+        <div class="input-group input-group-sm proj-dias" title="Janela de consumo">
+            <span class="input-group-text">Janela</span>
+            <input class="form-control" id="projection-window" type="number" name="window_days" min="1" max="365" value="{{ filters.window_days }}" aria-label="Janela de consumo (dias)">
+            <span class="input-group-text">d</span>
+        </div>
+        <div class="input-group input-group-sm proj-dias" title="Dias de cobertura">
+            <span class="input-group-text">Cobertura</span>
+            <input class="form-control" id="projection-coverage" type="number" name="coverage_days" min="1" max="365" value="{{ filters.coverage_days }}" aria-label="Dias de cobertura">
+            <span class="input-group-text">d</span>
+        </div>
+        <select class="form-select form-select-sm" id="projection-status" name="status" aria-label="Status">
+            {% for option in status_options %}
+            <option value="{{ option.value }}" {% if filters.status == option.value %}selected{% endif %}>{{ rotulos_status.get(option.value, option.label) }}</option>
+            {% endfor %}
+        </select>
+        <div class="form-check form-switch mb-0 proj-inativos">
+            <input class="form-check-input" type="checkbox" id="projection-inactive" name="include_inactive" value="1" {% if filters.include_inactive %}checked{% endif %}>
+            <label class="form-check-label" for="projection-inactive">Inativos</label>
+        </div>
+        <button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-arrow-repeat me-1"></i>Atualizar</button>
+    </form>
+
+    {% macro filtro_status(valor) -%}
+        {{ url_for('inventory.purchase_projection_page', status=valor, window_days=filters.window_days, coverage_days=filters.coverage_days, search=filters.search or None, category=filters.category or None, brand=filters.brand or None, include_inactive='1' if filters.include_inactive else None) }}
+    {%- endmacro %}
+    <div class="gf-stats proj-stats">
+        <div class="gf-stat"><span>Itens</span><strong>{{ summary.visible_items }}</strong></div>
+        <a class="gf-stat is-danger" href="{{ filtro_status('critical') }}"><span>Críticos</span><strong>{{ summary.critical_items }}</strong></a>
+        <a class="gf-stat is-warn" href="{{ filtro_status('attention') }}"><span>Atenção</span><strong>{{ summary.attention_items }}</strong></a>
+        <a class="gf-stat" href="{{ filtro_status('no_history') }}"><span>Sem histórico</span><strong>{{ summary.no_history_items }}</strong></a>
+        <div class="gf-stat is-ok"><span>No carrinho</span><strong id="projection-selected-count">{{ summary.selected_items }}</strong>
+            <small class="d-none" id="projection-selected-note" data-default-note="{{ summary.selected_categories }} categoria(s) e {{ summary.selected_groups }} fornecedor(es) no carrinho.">{{ summary.selected_categories }} categoria(s) e {{ summary.selected_groups }} fornecedor(es) no carrinho.</small></div>
+        <div class="gf-stat is-accent"><span>Total do carrinho</span><strong id="projection-selected-total">{{ brl(summary.selected_value_total) }}</strong>
+            <small class="d-none" id="projection-selected-total-note" data-default-note="{{ qty(summary.selected_quantity_total) }} em unidade base.">{{ qty(summary.selected_quantity_total) }} em unidade base.</small></div>
+    </div>
+
+    <section class="gf-panel proj-painel" data-proj-painel="carrinho" hidden>
+        <div class="proj-barra">
+            {% if active_saved_summary %}<span class="gf-chip accent" title="Criado em {{ active_saved_summary.created_at_display }} · {{ active_saved_summary.revision_count }} revisão(ões)">Editando: {{ active_saved_summary.title }}</span>{% endif %}
+            <input class="form-control form-control-sm proj-titulo" id="projection-summary-title" type="text" name="summary_title" maxlength="160" value="{{ summary_form_title }}" form="projection-operational-form" aria-label="Título do resumo" {% if not cart.category_groups or catalog_mode %}disabled{% endif %}>
+            <button class="btn btn-primary btn-sm" type="submit" name="save_mode" value="new" form="projection-operational-form" formaction="{{ url_for('inventory.purchase_projection_summary_save') }}" {% if not cart.category_groups or catalog_mode %}disabled{% endif %}><i class="bi bi-save me-1"></i>Salvar resumo</button>
+            {% if active_saved_summary %}
+            <button class="btn btn-outline-primary btn-sm" type="submit" name="save_mode" value="update" form="projection-operational-form" formaction="{{ url_for('inventory.purchase_projection_summary_save') }}" {% if not cart.category_groups or catalog_mode %}disabled{% endif %}>Salvar revisão</button>
+            <button class="btn btn-outline-secondary btn-sm" type="submit" form="projection-operational-form" formaction="{{ url_for('inventory.purchase_projection_summary_detach') }}" {% if not cart.category_groups or catalog_mode %}disabled{% endif %}>Sem vínculo</button>
+            {% endif %}
+            <form method="post" class="m-0 ms-auto">
+                {{ projection_hidden_filters(filters) }}
+                <input type="hidden" name="clear_projection_cart" value="1">
+                <button class="btn btn-outline-danger btn-sm" type="submit" {% if not cart.category_groups %}disabled{% endif %}><i class="bi bi-trash me-1"></i>Limpar</button>
+            </form>
+        </div>
+        <div id="projection-cart-messages">
+        {% if cart.messages %}
+            <div class="alert alert-warning py-2 mb-2">
+                {% for message in cart.messages %}
+                <div>{{ message }}</div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        </div>
+        <div id="projection-cart-summary" class="proj-carrinho" data-empty-message="Carrinho vazio.">
+        {% if cart.category_groups %}
+            {% for group in cart.category_groups %}
+            <div class="projection-cart-group">
+                <h3>{{ group.category_name }} <span class="gf-muted">{{ group['items']|length }}</span></h3>
+                {% for item in group['items'] %}
+                <div class="projection-cart-item">
+                    <span class="projection-cart-item-copy">
+                        <span>{{ item.descricao }} <span class="projection-muted">{{ item.requested_quantity_display }}</span></span>
+                        {% if item.requested_quantity_base_display and item.requested_quantity_base_display != item.requested_quantity_display %}
+                        <span class="projection-cart-item-meta">= {{ item.requested_quantity_base_display }}</span>
+                        {% endif %}
+                        <span class="projection-cart-item-meta">{{ item.supplier.name or 'Sem fornecedor' }}{% if item.marca %} • {{ item.marca }}{% endif %}{% if item.selected_potential_quote and item.selected_potential_quote.supplier %} • Potencial: {{ item.selected_potential_quote.supplier.display_name }} {{ item.selected_potential_quote.unit_price_base_display }}{% endif %}</span>
+                    </span>
+                    <span class="projection-cart-item-actions">
+                        <span>{{ brl(item.requested_total_value) }}</span>
+                        <form method="post" class="m-0">
+                            {{ projection_hidden_filters(filters) }}
+                            <input type="hidden" name="remove_projection_item" value="{{ item.codigo_item }}">
+                            <button class="btn btn-outline-danger btn-sm" type="submit" title="Remover"><i class="bi bi-x-lg"></i></button>
+                        </form>
+                    </span>
                 </div>
-                <span class="projection-disclosure-pill">Expandir leitura</span>
-            </summary>
-            <div class="projection-disclosure-body">
-                <div class="projection-chip-row">
-                    <span class="projection-chip">dias_restantes = saldo_base / consumo_medio</span>
-                    <span class="projection-chip">quantidade_sugerida = max((consumo_medio x dias_cobertura) - saldo_base, 0)</span>
-                    <span class="projection-chip">consumo_medio = consumo_liquido_periodo / janela_dias</span>
-                </div>
-                <div class="projection-inline-note">
-                    Esta explicação agora também foi movida para o Sobre, em uma aba própria, para a tela operacional ficar mais limpa sem perder o critério técnico.
-                </div>
-                <div>
-                    <div class="projection-kicker text-warning-emphasis">Compatibilidade obrigatória</div>
-                    <h2 class="h5 mb-2">Resposta arquitetural</h2>
-                    <div class="alert alert-warning mb-3">
-                        <strong>Não é compatível de forma totalmente irrestrita.</strong>
-                        {{ compatibility.answer }}
-                        {{ compatibility.safe_because[0] }}
-                    </div>
-                    <div class="projection-compat-grid">
-                        <div class="projection-compat-card">
-                            <div class="projection-compat-title">Conflitos</div>
-                            <ul>
-                                {% for text in compatibility.conflicts %}
-                                <li>{{ text }}</li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                        <div class="projection-compat-card">
-                            <div class="projection-compat-title">Adaptações aplicadas</div>
-                            <ul>
-                                {% for text in compatibility.required_adaptations %}
-                                <li>{{ text }}</li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                        <div class="projection-compat-card">
-                            <div class="projection-compat-title">Risco evitado</div>
-                            <ul>
-                                {% for text in compatibility.risk_of_repeating_existing_inconsistencies %}
-                                <li>{{ text }}</li>
-                                {% endfor %}
-                            </ul>
-                        </div>
-                    </div>
+                {% endfor %}
+                <div class="projection-cart-item projection-cart-total-row fw-semibold">
+                    <span>Subtotal</span>
+                    <span>{{ brl(group.requested_value_total) }}</span>
                 </div>
             </div>
-        </details>
+            {% endfor %}
+            <div class="projection-cart-item projection-cart-total-row fw-semibold proj-total-geral">
+                <span>Total</span>
+                <span>{{ brl(cart.requested_value_total) }}</span>
+            </div>
+        {% else %}
+        <p class="text-muted mb-0">Carrinho vazio.</p>
+        {% endif %}
+        </div>
     </section>
 
-    <section class="projection-panel">
-        <form method="get" class="projection-form-grid align-items-end">
-            <div class="projection-form-search">
-                <label class="form-label" for="projection-search">Busca livre</label>
-                <input class="form-control" id="projection-search" name="search" value="{{ filters.search }}" placeholder="Código ou descrição do item">
-            </div>
-            <div>
-                <label class="form-label" for="projection-category">Categoria</label>
-                <select class="form-select" id="projection-category" name="category">
-                    <option value="">Todas as categorias</option>
-                    {% for option in filter_options.categories %}
-                    <option value="{{ option }}" {% if filters.category == option %}selected{% endif %}>{{ option }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="form-label" for="projection-brand">Marca</label>
-                <select class="form-select" id="projection-brand" name="brand">
-                    <option value="">Todas as marcas</option>
-                    {% for option in filter_options.brands %}
-                    <option value="{{ option }}" {% if filters.brand == option %}selected{% endif %}>{{ option }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="form-label" for="projection-window">Janela de consumo</label>
-                <input class="form-control" id="projection-window" type="number" name="window_days" min="1" max="365" value="{{ filters.window_days }}">
-            </div>
-            <div>
-                <label class="form-label" for="projection-coverage">Dias de cobertura</label>
-                <input class="form-control" id="projection-coverage" type="number" name="coverage_days" min="1" max="365" value="{{ filters.coverage_days }}">
-            </div>
-            <div>
-                <label class="form-label" for="projection-status">Status</label>
-                <select class="form-select" id="projection-status" name="status">
-                    {% for option in status_options %}
-                    <option value="{{ option.value }}" {% if filters.status == option.value %}selected{% endif %}>{{ option.label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <div class="form-check mb-2">
-                    <input class="form-check-input" type="checkbox" id="projection-inactive" name="include_inactive" value="1" {% if filters.include_inactive %}checked{% endif %}>
-                    <label class="form-check-label" for="projection-inactive">Incluir itens inativos</label>
+    <section class="gf-panel proj-painel" data-proj-painel="resumos" id="projection-cart-history" hidden>
+        {% if summary_history %}
+        <div class="proj-resumos">
+            {% for entry in summary_history %}
+            <div class="projection-history-card{% if entry.is_active %} is-active{% endif %}">
+                <div class="projection-history-card-head">
+                    <div class="projection-history-title">{{ entry.title }}</div>
+                    <span class="gf-chip {{ 'accent' if entry.is_active else '' }}">{% if entry.is_active %}Em edição{% else %}Salvo{% endif %}</span>
                 </div>
-                <button class="btn btn-primary w-100" type="submit">Atualizar projeção</button>
-            </div>
-        </form>
-        <div class="projection-filter-hint">Categoria e marca agora entram por seleção guiada, no mesmo padrão do status, para reduzir digitação e ruído na filtragem.</div>
-    </section>
-
-    <section class="projection-summary-grid">
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Itens visíveis</div>
-            <div class="projection-summary-value">{{ summary.visible_items }}</div>
-            <div class="projection-summary-note">{{ summary.total_items }} itens avaliados na consulta.</div>
-        </article>
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Críticos</div>
-            <div class="projection-summary-value text-danger">{{ summary.critical_items }}</div>
-            <div class="projection-summary-note">Ruptura ou dado bloqueante.</div>
-        </article>
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Atenção</div>
-            <div class="projection-summary-value text-warning-emphasis">{{ summary.attention_items }}</div>
-            <div class="projection-summary-note">Risco de cobertura ou fornecedor pendente.</div>
-        </article>
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Sem histórico</div>
-            <div class="projection-summary-value text-secondary">{{ summary.no_history_items }}</div>
-            <div class="projection-summary-note">Sem saída registrada no ledger.</div>
-        </article>
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Selecionados</div>
-            <div class="projection-summary-value text-success" id="projection-selected-count">{{ summary.selected_items }}</div>
-            <div class="projection-summary-note" id="projection-selected-note" data-default-note="{{ summary.selected_categories }} categoria(s) e {{ summary.selected_groups }} fornecedor(es) no carrinho.">{{ summary.selected_categories }} categoria(s) e {{ summary.selected_groups }} fornecedor(es) no carrinho.</div>
-        </article>
-        <article class="projection-summary-card">
-            <div class="projection-summary-label">Total do carrinho</div>
-            <div class="projection-summary-value" id="projection-selected-total">{{ brl(summary.selected_value_total) }}</div>
-            <div class="projection-summary-note" id="projection-selected-total-note" data-default-note="{{ qty(summary.selected_quantity_total) }} em unidade base.">{{ qty(summary.selected_quantity_total) }} em unidade base.</div>
-        </article>
-    </section>
-
-    <section class="projection-panel">
-        <div class="projection-cart-grid">
-            <div>
-                <div class="projection-cart-toolbar">
-                    <div>
-                        <div class="projection-kicker">Carrinho Consolidado</div>
-                        <h2 class="h5 mb-1">Resumo por categoria</h2>
-                        <div class="projection-muted">Selecionar o item com quantidade positiva já coloca no carrinho automaticamente. Desmarcar remove da consolidação.</div>
-                    </div>
-                    <form method="post" class="m-0">
+                <div class="projection-history-stats">
+                    <span>{{ entry.selected_count }} itens</span>
+                    <span>{{ entry.selected_categories }} categ.</span>
+                    <span>{{ entry.selected_groups }} forn.</span>
+                    <strong>{{ brl(entry.requested_value_total) }}</strong>
+                </div>
+                <div class="projection-history-meta" title="Criado por {{ entry.created_by_name }} · última alteração por {{ entry.updated_by_name }}">
+                    <span>{{ entry.updated_at_display }}</span>
+                    <span>{{ entry.revision_count }} rev.</span>
+                </div>
+                <div class="projection-history-actions">
+                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_open', summary_id=entry.id) }}">
                         {{ projection_hidden_filters(filters) }}
-                        <input type="hidden" name="clear_projection_cart" value="1">
-                        <button class="btn btn-outline-secondary btn-sm" type="submit" {% if not cart.category_groups %}disabled{% endif %}>Limpar carrinho</button>
+                        <button class="btn btn-outline-primary btn-sm" type="submit">{% if entry.is_active %}Reabrir{% else %}Editar{% endif %}</button>
+                    </form>
+                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_duplicate', summary_id=entry.id) }}">
+                        {{ projection_hidden_filters(filters) }}
+                        <button class="btn btn-outline-secondary btn-sm" type="submit" title="Duplicar"><i class="bi bi-files"></i></button>
+                    </form>
+                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_delete', summary_id=entry.id) }}" onsubmit="return confirm('Excluir este resumo?');">
+                        {{ projection_hidden_filters(filters) }}
+                        <button class="btn btn-outline-danger btn-sm" type="submit" title="Excluir"><i class="bi bi-trash"></i></button>
                     </form>
                 </div>
-                <div id="projection-cart-messages">
-                {% if cart.messages %}
-                    <div class="alert alert-warning">
-                        {% for message in cart.messages %}
-                        <div>{{ message }}</div>
-                        {% endfor %}
-                    </div>
-                {% endif %}
-                </div>
-                <div id="projection-cart-summary" data-empty-message="Selecione itens com quantidade positiva para montar o carrinho automaticamente. O resumo fica salvo enquanto você alterna os filtros da projeção.">
-                {% if cart.category_groups %}
-                    {% for group in cart.category_groups %}
-                    <div class="projection-cart-group">
-                        <h3>{{ group.category_name }}</h3>
-                        <div class="projection-muted mb-2">{{ group['items']|length }} item(ns) no carrinho desta categoria</div>
-                        {% for item in group['items'] %}
-                        <div class="projection-cart-item">
-                            <span class="projection-cart-item-copy">
-                                <span>{{ item.descricao }} <span class="projection-muted">{{ item.requested_quantity_display }}</span></span>
-                                {% if item.requested_quantity_base_display and item.requested_quantity_base_display != item.requested_quantity_display %}
-                                <span class="projection-cart-item-meta">Equivale a {{ item.requested_quantity_base_display }} na unidade base</span>
-                                {% endif %}
-                                <span class="projection-cart-item-meta">{{ item.supplier.name or 'Sem fornecedor identificado' }}{% if item.marca %} • {{ item.marca }}{% endif %}</span>
-                                {% if item.selected_potential_quote and item.selected_potential_quote.supplier %}
-                                <span class="projection-cart-item-meta">Potencial: {{ item.selected_potential_quote.supplier.display_name }} • {{ item.selected_potential_quote.unit_price_base_display }}</span>
-                                {% endif %}
-                            </span>
-                            <span class="projection-cart-item-actions">
-                                <span>{{ brl(item.requested_total_value) }}</span>
-                                <form method="post" class="m-0">
-                                    {{ projection_hidden_filters(filters) }}
-                                    <input type="hidden" name="remove_projection_item" value="{{ item.codigo_item }}">
-                                    <button class="btn btn-outline-danger btn-sm" type="submit">Remover</button>
-                                </form>
-                            </span>
-                        </div>
-                        {% endfor %}
-                        <div class="projection-cart-item projection-cart-total-row mt-2 fw-semibold">
-                            <span>Subtotal da categoria</span>
-                            <span>{{ brl(group.requested_value_total) }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                    <div class="projection-cart-item projection-cart-total-row mt-3 fw-semibold">
-                        <span>Subtotal geral do carrinho</span>
-                        <span>{{ brl(cart.requested_value_total) }}</span>
-                    </div>
-                {% else %}
-                <p class="text-muted mb-0">Selecione itens com quantidade positiva para montar o carrinho automaticamente. O resumo fica salvo enquanto você alterna os filtros da projeção.</p>
-                {% endif %}
-                </div>
-
-                <div class="projection-history-shell" id="projection-cart-history">
-                    <div>
-                        <div class="projection-kicker">Histórico de Resumos</div>
-                        <h2 class="h5 mb-1">Salvar, reabrir e revisar o carrinho</h2>
-                        <div class="projection-muted">O carrinho continua autosalvo na sessão. O histórico abaixo só muda quando você salva um resumo novo ou uma revisão.</div>
-                    </div>
-
-                    {% if active_saved_summary %}
-                    <div class="projection-inline-note">
-                        <strong>Editando resumo salvo:</strong> {{ active_saved_summary.title }}.
-                        <div class="mt-1 small">Criado em {{ active_saved_summary.created_at_display }} • última revisão em {{ active_saved_summary.updated_at_display }} • {{ active_saved_summary.revision_count }} revisão(ões).</div>
-                    </div>
-                    {% endif %}
-
-                    <div class="projection-history-form">
-                        <div>
-                            <label class="form-label" for="projection-summary-title">Título do resumo</label>
-                            <input
-                                class="form-control form-control-sm"
-                                id="projection-summary-title"
-                                type="text"
-                                name="summary_title"
-                                maxlength="160"
-                                value="{{ summary_form_title }}"
-                                form="projection-operational-form"
-                                {% if not cart.category_groups or catalog_mode %}disabled{% endif %}
-                            >
-                        </div>
-                        <div class="projection-history-actions">
-                            <button
-                                class="btn btn-primary btn-sm"
-                                type="submit"
-                                name="save_mode"
-                                value="new"
-                                form="projection-operational-form"
-                                formaction="{{ url_for('inventory.purchase_projection_summary_save') }}"
-                                {% if not cart.category_groups or catalog_mode %}disabled{% endif %}
-                            >Salvar novo resumo</button>
-                            {% if active_saved_summary %}
-                            <button
-                                class="btn btn-outline-primary btn-sm"
-                                type="submit"
-                                name="save_mode"
-                                value="update"
-                                form="projection-operational-form"
-                                formaction="{{ url_for('inventory.purchase_projection_summary_save') }}"
-                                {% if not cart.category_groups or catalog_mode %}disabled{% endif %}
-                            >Salvar revisão</button>
-                            <button
-                                class="btn btn-outline-secondary btn-sm"
-                                type="submit"
-                                form="projection-operational-form"
-                                formaction="{{ url_for('inventory.purchase_projection_summary_detach') }}"
-                                {% if not cart.category_groups or catalog_mode %}disabled{% endif %}
-                            >Trabalhar sem vínculo</button>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="projection-history-list">
-                        {% if summary_history %}
-                            {% for entry in summary_history %}
-                            <div class="projection-history-card{% if entry.is_active %} is-active{% endif %}">
-                                <div class="projection-history-card-head">
-                                    <div>
-                                        <div class="projection-history-title">{{ entry.title }}</div>
-                                        <div class="projection-history-meta">
-                                            <span>Criado em {{ entry.created_at_display }}</span>
-                                            <span>Última revisão em {{ entry.updated_at_display }}</span>
-                                        </div>
-                                    </div>
-                                    <span class="badge {% if entry.is_active %}text-bg-primary{% else %}text-bg-light{% endif %}">{% if entry.is_active %}Em edição{% else %}Salvo{% endif %}</span>
-                                </div>
-                                <div class="projection-history-stats">
-                                    <span>{{ entry.selected_count }} item(ns)</span>
-                                    <span>{{ entry.selected_categories }} categoria(s)</span>
-                                    <span>{{ entry.selected_groups }} fornecedor(es)</span>
-                                    <span>{{ brl(entry.requested_value_total) }}</span>
-                                </div>
-                                <div class="projection-history-meta">
-                                    <span>{{ entry.revision_count }} revisão(ões)</span>
-                                    <span>Criado por {{ entry.created_by_name }}</span>
-                                    <span>Última alteração por {{ entry.updated_by_name }}</span>
-                                </div>
-                                <div class="projection-history-actions">
-                                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_open', summary_id=entry.id) }}">
-                                        {{ projection_hidden_filters(filters) }}
-                                        <button class="btn btn-outline-primary btn-sm" type="submit">{% if entry.is_active %}Reabrir{% else %}Editar{% endif %}</button>
-                                    </form>
-                                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_duplicate', summary_id=entry.id) }}">
-                                        {{ projection_hidden_filters(filters) }}
-                                        <button class="btn btn-outline-secondary btn-sm" type="submit">Duplicar</button>
-                                    </form>
-                                    <form method="post" action="{{ url_for('inventory.purchase_projection_summary_delete', summary_id=entry.id) }}" onsubmit="return confirm('Excluir permanentemente este resumo do histórico?');">
-                                        {{ projection_hidden_filters(filters) }}
-                                        <button class="btn btn-outline-danger btn-sm" type="submit">Excluir</button>
-                                    </form>
-                                </div>
-                            </div>
-                            {% endfor %}
-                        {% else %}
-                        <p class="text-muted mb-0">Nenhum resumo salvo ainda. Monte o carrinho atual e use o botão de salvar para começar o histórico.</p>
-                        {% endif %}
-                    </div>
-                </div>
             </div>
-            <div>
-                <div class="projection-kicker">Controles</div>
-                <h2 class="h5 mb-2">Regras operacionais</h2>
-                <ul class="small text-muted mb-0">
-                    <li>Saldo é sempre a soma do ledger.</li>
-                    <li>Caixa, pacote e embalagem similar viram unidade principal do pedido quando houver quantidade interna.</li>
-                    <li>Unidade interna fica apenas como conferência visual.</li>
-                    <li>Preço sempre é tratado por unidade base.</li>
-                    <li>Fornecedor/preço sem coerência explícita viram alerta, não pedido automático.</li>
-                    <li>O carrinho persiste entre categorias até você limpar ou exportar.</li>
-                </ul>
-            </div>
+            {% endfor %}
         </div>
+        {% else %}
+        <div class="text-muted">Nenhum resumo salvo.</div>
+        {% endif %}
     </section>
 
-    <section class="projection-panel" id="projection-operational-list">
+    <section class="gf-panel proj-painel" id="projection-operational-list" data-proj-painel="itens">
         {% if catalog_mode %}
-        <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
-            <div>
-                <div class="projection-kicker">Catálogo Operacional</div>
-                <h2 class="h5 mb-0">Itens projetados em cards</h2>
-            </div>
-        </div>
-        <div class="projection-operational-note">Sem filtros ativos, a projeção abre em cards para leitura mais leve. Abra um item para ver a ficha completa, ajustar quantidade e selecionar para o carrinho.</div>
         <div class="projection-card-grid">
             {% for row in rows %}
             <article class="projection-item-card {% if row.status == 'critical' %}is-critical{% elif row.status == 'attention' %}is-attention{% endif %}">
@@ -1069,40 +916,29 @@
                 {% endif %}
 
                 <div class="projection-item-card-actions">
-                    <a class="btn btn-primary btn-sm" href="{{ url_for('inventory.purchase_projection_page', search=row.codigo_item, window_days=filters.window_days, coverage_days=filters.coverage_days, status=None if filters.status == 'all' else filters.status, include_inactive='1' if filters.include_inactive else None) }}#projection-operational-list">Abrir item para selecionar</a>
+                    <a class="btn btn-primary btn-sm" href="{{ url_for('inventory.purchase_projection_page', search=row.codigo_item, window_days=filters.window_days, coverage_days=filters.coverage_days, status=None if filters.status == 'all' else filters.status, include_inactive='1' if filters.include_inactive else None) }}#itens">Selecionar</a>
                 </div>
             </article>
             {% else %}
-            <div class="projection-operational-note">Nenhum item projetado disponível para o modo em cards.</div>
+            <div class="text-muted">Nenhum item.</div>
             {% endfor %}
         </div>
         {% else %}
         <form method="post" id="projection-operational-form" data-sync-url="{{ url_for('inventory.purchase_projection_sync') if endpoint_exists('inventory.purchase_projection_sync') else '/itens/projecao-compras/sync' }}" data-persisted-selected-count="{{ summary.selected_items }}" data-persisted-selected-quantity="{{ summary.selected_quantity_total }}" data-persisted-selected-value="{{ summary.selected_value_total }}">
             {{ projection_hidden_filters(filters) }}
-            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3">
-                <div>
-                    <div class="projection-kicker">Tabela Operacional</div>
-                    <h2 class="h5 mb-0">Itens projetados</h2>
-                </div>
-                <div class="d-flex gap-2 flex-wrap align-items-center">
-                    <button
-                        class="btn btn-outline-primary"
-                        id="projection-toggle-selection"
-                        type="button"
-                        data-select-label="Selecionar todos"
-                        data-clear-label="Desmarcar todos"
-                    >Selecionar todos</button>
-                    <button class="d-none" type="submit" aria-hidden="true" tabindex="-1">Salvar seleção</button>
-                    <span class="projection-sync-status" id="projection-sync-status">Carrinho salvo automaticamente.</span>
-                    <button class="btn btn-outline-primary" type="submit" formaction="{{ url_for('inventory.purchase_projection_potential_suppliers_sync') }}">Atualizar potenciais</button>
-                    <button class="btn btn-outline-success" type="submit" formaction="{{ url_for('inventory.purchase_projection_zero_stock_export_xlsx') }}">Planilha de itens zerados</button>
-                    <button class="btn btn-success" id="projection-export-button" type="submit" formaction="{{ url_for('inventory.purchase_projection_export_xlsx') }}">Exportar XLS final</button>
+            <div class="proj-barra">
+                <button class="btn btn-outline-primary btn-sm" id="projection-toggle-selection" type="button" data-select-label="Selecionar todos" data-clear-label="Desmarcar todos">Selecionar todos</button>
+                <button class="d-none" type="submit" aria-hidden="true" tabindex="-1">Salvar seleção</button>
+                <span class="projection-sync-status gf-muted" id="projection-sync-status">Carrinho salvo automaticamente.</span>
+                <div class="ms-auto d-flex gap-2 flex-wrap">
+                    <button class="btn btn-outline-primary btn-sm" type="submit" formaction="{{ url_for('inventory.purchase_projection_potential_suppliers_sync') }}"><i class="bi bi-arrow-repeat me-1"></i>Potenciais</button>
+                    <button class="btn btn-outline-success btn-sm" type="submit" formaction="{{ url_for('inventory.purchase_projection_zero_stock_export_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Zerados</button>
+                    <button class="btn btn-success btn-sm" id="projection-export-button" type="submit" formaction="{{ url_for('inventory.purchase_projection_export_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Exportar XLS</button>
                     <noscript>
-                        <button class="btn btn-primary" type="submit">Salvar seleção</button>
+                        <button class="btn btn-primary btn-sm" type="submit">Salvar seleção</button>
                     </noscript>
                 </div>
             </div>
-            <div class="projection-operational-note">O carrinho agora é sincronizado automaticamente. Marcar um item com quantidade positiva adiciona na hora; desmarcar remove; mudar a quantidade atualiza a consolidação sem botões extras.</div>
             <div class="table-responsive">
                 <table class="table table-sm align-middle projection-table">
                     <thead>
@@ -1187,10 +1023,7 @@
                                 {% if row.price_display_base and row.price_display_base != row.price_display %}
                                 <div class="projection-muted">base: {{ row.price_display_base }}</div>
                                 {% endif %}
-                                <div class="projection-muted">{{ row.price_source_label }}</div>
-                                {% if row.price_reference_document %}
-                                <div class="projection-muted">{{ row.price_reference_type or '' }} {{ row.price_reference_document }}</div>
-                                {% endif %}
+                                <div class="projection-muted">{{ row.price_source_label }}{% if row.price_reference_document %} · {{ row.price_reference_type or '' }} {{ row.price_reference_document }}{% endif %}</div>
                             </td>
                             <td>
                                 {% if row.potential_quotes %}
@@ -1235,7 +1068,7 @@
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="12" class="text-center text-muted py-4">Nenhum item encontrado para os filtros atuais.</td>
+                            <td colspan="12" class="text-center text-muted py-4">Nenhum item.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -1250,6 +1083,30 @@
 
 {% block scripts %}
 {{ super() }}
+<script>
+// Abas da Projeção (03/12/2026): Projeção, Carrinho e Resumos salvos no lugar das seções empilhadas (menos rolagem).
+// A aba fica lembrada no navegador (depois de remover do carrinho, salvar ou abrir um resumo a página volta nela).
+(function () {
+    const abas = Array.from(document.querySelectorAll('[data-proj-aba]'));
+    const paineis = Array.from(document.querySelectorAll('[data-proj-painel]'));
+    if (!abas.length) return;
+    const CHAVE = 'galint-projecao-aba';
+    const mostrar = (nome) => {
+        if (!paineis.some((p) => p.dataset.projPainel === nome)) nome = 'itens';
+        abas.forEach((a) => a.classList.toggle('active', a.dataset.projAba === nome));
+        paineis.forEach((p) => { p.hidden = p.dataset.projPainel !== nome; });
+        try { localStorage.setItem(CHAVE, nome); } catch (erro) { /* sem armazenamento */ }
+    };
+    abas.forEach((a) => a.addEventListener('click', (evento) => { evento.preventDefault(); mostrar(a.dataset.projAba); }));
+    let inicial = (window.location.hash || '').replace('#', '');
+    if (!inicial) { try { inicial = localStorage.getItem(CHAVE) || 'itens'; } catch (erro) { inicial = 'itens'; } }
+    mostrar(inicial);
+    // O número do carrinho na aba acompanha o contador que o carrinho automático atualiza.
+    const contador = document.getElementById('projection-selected-count');
+    const chip = document.getElementById('projection-cart-chip');
+    if (contador && chip) new MutationObserver(() => { chip.textContent = contador.textContent; }).observe(contador, { childList: true, characterData: true, subtree: true });
+})();
+</script>
 <script>
     (() => {
         const form = document.getElementById('projection-operational-form');
