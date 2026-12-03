@@ -73,3 +73,19 @@ def test_projection_page_has_tabs_compact_filters_and_no_long_texts(catalogo):
         assert 'form="projection-operational-form"' in abas
         for ident in IDS_DO_JAVASCRIPT:
             assert f'id="{ident}"' in html, ident
+
+
+def test_projection_table_fits_the_screen_and_shows_the_date_in_brazilian_format():
+    """03/12/2026 (print do usuário: os XLS, o fim dos filtros e o último indicador fora da tela): a grade da página
+    crescia com a tabela larga; a última saída vinha crua (2026-11-30T16:59:24.359641) e alargava a coluna."""
+    app, chamados = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    contexto = _contexto(False)
+    contexto["rows"][0].last_saida_at = "2026-11-30T16:59:24.359641"
+    contexto["rows"][0].request_quantity_note = "1 rolo = 100 m; unidade interna apenas para controle"
+    with app.test_request_context("/itens/projecao-compras"):
+        html = app.jinja_env.get_template("inventory/purchase_projection.html").render(**contexto)
+    assert chamados == [], sorted(set(chamados))
+    assert "última saída 30/11/2026" in html and "2026-11-30T16" not in html
+    assert ".projection-shell.gf { grid-template-columns: minmax(0, 1fr); }" in html
+    assert '>1 rolo = 100 m</div>' in html  # o resto da frase fica só na dica (title)

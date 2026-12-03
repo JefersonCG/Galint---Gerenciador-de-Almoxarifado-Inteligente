@@ -9,6 +9,14 @@
 {# 02/12/2026: visual claro (galint-paginas-claras.css), regra do usuário para todo o sistema. #}
 <div class="gf-claro">
 {% set catalog_mode = not filters.search and not filters.category and not filters.brand and filters.status == 'all' and summary.selected_items == 0 %}
+{# 03/12/2026: a última saída vinha crua (2026-11-30T16:59:24.359641) e alargava a coluna. #}
+{% macro data_br(valor) -%}
+    {%- set s = (valor or '')|string -%}
+    {%- if s|length >= 10 and s[4] == '-' and s[7] == '-' -%}{{ s[8:10] }}/{{ s[5:7] }}/{{ s[0:4] }}
+    {%- elif s -%}{{ s }}
+    {%- else -%}nenhuma
+    {%- endif -%}
+{%- endmacro %}
 {% macro brl(value) -%}
     {%- if value is none -%}
         -
@@ -669,6 +677,20 @@
     .proj-stats .gf-stat.is-accent strong { color: var(--gf-accent, #0e7490) !important; }
     #projection-operational-list .projection-table td { padding: 6px 6px; }
     #projection-operational-list .projection-table .projection-value { white-space: nowrap; }
+    /* 03/12/2026 (print do usuário: botões de XLS, fim dos filtros e último indicador fora da tela): a grade da
+       página crescia junto com a tabela larga. A coluna da grade fica presa à largura da tela e a tabela encolhe. */
+    .projection-shell.gf { grid-template-columns: minmax(0, 1fr); }
+    #projection-operational-list .projection-table th { white-space: normal; letter-spacing: 0.03em; }
+    #projection-operational-list .projection-table { font-size: 0.85rem; }
+    #projection-operational-list .projection-table td { padding: 5px 5px; }
+    #projection-operational-list .projection-table td.proj-col-fornecedor .projection-muted { white-space: nowrap; }
+    #projection-operational-list .projection-item-title[title] { cursor: help; }
+    #projection-operational-list .projection-item-identity { min-width: 12rem; }
+    #projection-operational-list .projection-table td.proj-col-consumo .projection-value { white-space: normal; }
+    #projection-operational-list .projection-table td.proj-col-fornecedor .projection-value { white-space: normal; }
+    #projection-operational-list .projection-potential-select { min-width: 0; width: 10rem; }
+    #projection-operational-list .projection-manual-input { min-width: 0; width: 7.5rem; flex-wrap: nowrap; }
+    #projection-operational-list .projection-manual-input input { min-width: 0; }
     @media (max-width: 900px) { .proj-stats .gf-stat { flex: 1 1 30%; } }
 </style>
 <div class="projection-shell gf">
@@ -956,13 +978,13 @@
                             <th>Saldo</th>
                             <th>Consumo</th>
                             <th>Média/dia</th>
-                            <th>Dias restantes</th>
+                            <th>Dias</th>
                             <th>Sugestão</th>
                             <th>Qtd. pedido</th>
                             <th>Fornecedor</th>
                             <th>Preço</th>
-                            <th>Potencial Fornecedor</th>
-                            <th>Status e validações</th>
+                            <th>Potencial</th>
+                            <th>Status</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -977,11 +999,8 @@
                                 <div class="projection-item-identity">
                                     {{ projection_item_photo(row) }}
                                     <div class="projection-item-copy">
-                                        <div class="projection-item-title">{{ row.descricao }}</div>
+                                        <div class="projection-item-title"{% if row.procurement_note %} title="{{ row.procurement_note }}"{% endif %}>{{ row.descricao }}</div>
                                         <div class="projection-item-meta">{{ row.codigo_item }}{% if row.categoria %} • {{ row.categoria }}{% endif %}{% if row.marca %} • {{ row.marca }}{% endif %}</div>
-                                        {% if row.procurement_note %}
-                                        <div class="projection-muted mt-1">{{ row.procurement_note }}</div>
-                                        {% endif %}
                                     </div>
                                 </div>
                             </td>
@@ -989,9 +1008,9 @@
                                 <div class="projection-value">{{ row.balance_display }}</div>
                                 <div class="projection-muted">base: {{ row.balance_base }}</div>
                             </td>
-                            <td>
+                            <td class="proj-col-consumo">
                                 <div class="projection-value">{{ row.consumption_window_display }}</div>
-                                <div class="projection-muted">saída registrada: {{ row.last_saida_at or 'nenhuma' }}</div>
+                                <div class="projection-muted">última saída {{ data_br(row.last_saida_at) }}</div>
                             </td>
                             <td>
                                 <div class="projection-value">{{ row.consumption_average_display }}</div>
@@ -1020,9 +1039,9 @@
                                     >
                                     <span class="input-group-text">{{ row.request_quantity_short_label or row.request_quantity_unit_label_plural or row.request_quantity_unit_label or row.unit_base_label }}</span>
                                 </div>
-                                <div class="projection-muted mt-1">{{ row.request_quantity_note }}</div>
+                                {% if row.request_quantity_note %}<div class="projection-muted mt-1" title="{{ row.request_quantity_note }}">{{ (row.request_quantity_note|string).split(';')[0] }}</div>{% endif %}
                             </td>
-                            <td>
+                            <td class="proj-col-fornecedor">
                                 <div class="projection-value">{{ row.supplier.name or 'Sem fornecedor identificado' }}</div>
                                 <div class="projection-muted">{% if row.supplier.cnpj %}{{ row.supplier.cnpj }}{% else %}sem CNPJ{% endif %}</div>
                             </td>
@@ -1063,12 +1082,7 @@
                                 {% if row.validation_notes %}
                                 <div class="projection-badges">
                                     {% for note in row.validation_notes %}
-                                    <span class="badge text-bg-{% if note.blocking %}danger{% else %}secondary{% endif %}">{{ note.code }}</span>
-                                    {% endfor %}
-                                </div>
-                                <div class="projection-muted mt-2">
-                                    {% for note in row.validation_notes %}
-                                    <div>{{ note.message }}</div>
+                                    <span class="badge text-bg-{% if note.blocking %}danger{% else %}secondary{% endif %}" title="{{ note.message }}">{{ note.code }}</span>
                                     {% endfor %}
                                 </div>
                                 {% endif %}
