@@ -136,6 +136,8 @@ def test_login_page_renders_with_the_qr(publico, gestao):
     assert 'id="login-qr"' in html and "Entrar no computador" in html
     assert ('data-modulo="gestao"' in html) == gestao
     assert ("login-so-qr" in html.split("</style>")[-1]) == publico  # pela internet, a senha some da tela
+    # 03/12/2026: menu circular QR Code / Digitável, como o do app; pela internet só existe o QR, então não aparece.
+    assert ('id="login-radial"' in html) == (not publico and not gestao)
 
 
 def test_login_page_without_the_qr_route_keeps_the_html_balanced():
