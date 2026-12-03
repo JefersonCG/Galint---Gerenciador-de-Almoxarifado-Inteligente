@@ -124,3 +124,5 @@ def load_config(app, config_name: str | None) -> None:
     app.config["MAINTENANCE_MODE"] = _env_flag("GALINT_MAINTENANCE_MODE", False) or _env_flag("GALINT_SYSTEM_MAINTENANCE", False)
     app.config["MAINTENANCE_LOCK_FILE"] = os.environ.get("GALINT_MAINTENANCE_LOCK_FILE") or str(BASE_DIR / "instance" / "system_maintenance.lock")
     app.config["MAINTENANCE_MESSAGE"] = (os.environ.get("GALINT_MAINTENANCE_MESSAGE") or "").strip()
+    # 03/12/2026: o link "APP GALINT" do login (download do APK) sai pelo endereço publicado, para abrir fora da rede.
+    app.config["GALINT_PUBLIC_URL"] = (os.environ.get("GALINT_PUBLIC_URL") or "").strip().rstrip("/")

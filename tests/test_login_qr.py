@@ -133,7 +133,10 @@ def test_login_page_renders_with_the_qr(publico, gestao):
     with tela.test_request_context("/auth/login" + ("?gestao=1" if gestao else "")):
         html = tela.jinja_env.get_template("auth/login.html").render()
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
-    assert 'id="login-qr"' in html and "Entrar no computador" in html
+    # 03/12/2026: sem as frases; em cima "SOMENTE PARA APP GALINT" (link do APK), o número embaixo do QR.
+    assert 'id="login-qr"' in html and "SOMENTE PARA <a class=\"login-qr-app\"" in html and "Entrar no computador" not in html
+    qr = html.split('id="login-qr"')[1]
+    assert qr.index("login-qr-topo") < qr.index("login-qr-caixa") < qr.index('class="login-qr-numero"')
     assert ('data-modulo="gestao"' in html) == gestao
     assert ("login-so-qr" in html.split("</style>")[-1]) == publico  # pela internet, a senha some da tela
     # 03/12/2026: menu circular (QR Code / Digitável) sempre à vista no canto onde era a engrenagem, que saiu; pela
@@ -142,6 +145,8 @@ def test_login_page_renders_with_the_qr(publico, gestao):
     assert ('data-so-qr="1"' in html) == (publico and not gestao)
     if not gestao:
         assert 'class="login-management-entry"' not in html and "login-sob-menu" in html
+        # O menu começa fechado: o ◆ é um botão que abre as fatias; nenhum modo é aplicado ao abrir a página.
+        assert '<button type="button" class="login-radial-centro"' in html and "aplicar(lerModo())" not in html
 
 
 def test_login_page_without_the_qr_route_keeps_the_html_balanced():

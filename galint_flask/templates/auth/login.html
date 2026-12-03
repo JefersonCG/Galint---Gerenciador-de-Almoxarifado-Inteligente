@@ -1007,9 +1007,21 @@
        de acesso" saiu, e o QR ou a matrícula e senha aparecem logo abaixo, conforme a fatia escolhida (em âmbar). */
     body.auth-login-page .login-shell[data-modo="qr"] .login-form .login-field { display: none; }
     body.auth-login-page .login-shell[data-modo="digitavel"] .login-qr { display: none; }
+    /* 3ª (pedido do usuário, print com o QR riscado): "esse menu tem que iniciar fechado ... o certo é clicar e abrir os
+       submenus. quero que remova as frases que tem no QR Code. e que quando clicarmos em QR Code ele abra centralizado e
+       o número na parte inferior. e na parte superior escrito: SOMENTE PARA APP GALINT", com "APP GALINT" levando ao APK.
+       O menu abre e fecha no ◆; nada aparece até escolher; o QR (ou a matrícula e senha) abre no meio da tela. */
     body.auth-login-page .login-shell.login-sob-menu {
-        top: var(--menu-painel-topo, 226px) !important; right: 12px !important; left: auto !important; bottom: auto !important;
-        transform: none !important; width: min(21rem, calc(100vw - 24px)); }
+        top: 50% !important; left: 50% !important; right: auto !important; bottom: auto !important;
+        transform: translate(-50%, -50%) !important; width: min(17.5rem, calc(100vw - 24px)); }
+    body.auth-login-page .login-shell.login-sob-menu:not([data-modo]) { display: none !important; }
+    .login-qr { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 0.6rem; padding: 0.9rem 1rem 0.85rem; }
+    .login-qr-topo { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; color: rgba(226, 232, 240, 0.92); }
+    .login-qr-app { color: #fbbf24; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .login-qr-app:hover { color: #fcd34d; }
+    .login-qr-caixa { width: 12rem; height: 12rem; }
+    .login-qr-numero { font-size: 2.8rem; }
+    .login-qr-aviso:empty { display: none; }
     body.auth-login-page .login-shell.login-sob-menu :is(.login-brand, .login-form-intro, .login-shell-controls, .login-drag-tip) { display: none !important; }
     body.auth-login-page .login-shell.login-sob-menu .login-shell-inner { grid-template-columns: 1fr; padding-top: 0.6rem; }
     body.auth-login-page .login-shell.login-sob-menu[data-modo="qr"] .login-form { display: none; }
@@ -1027,6 +1039,10 @@
     .login-radial-centro { position: absolute; width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(103, 232, 249, 0.45);
         background: #06101b; color: var(--skin-accent, #22d3ee); font-size: 1.6rem; font-weight: 900; line-height: 1;
         display: grid; place-items: center; box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55); }
+    .login-radial-centro { pointer-events: auto; cursor: pointer; padding: 0; transition: border-color 0.15s, color 0.15s; }
+    .login-radial-centro:hover { border-color: rgba(103, 232, 249, 0.9); }
+    .login-radial.is-aberto .login-radial-centro { border-color: #fbbf24; color: #fbbf24; }
+    .login-radial:not(.is-aberto) :is(.login-radial-anel, .login-radial-rotulo) { display: none; }
 </style>
 {% endblock %}
 {% block content %}
@@ -1040,15 +1056,13 @@
             <img src="{{ login_portal_icon_url }}" alt="" loading="lazy">
         </div>
         {% if endpoint_exists('auth.qr_novo') %}<div class="login-qr" id="login-qr" data-novo="{{ url_for('auth.qr_novo') }}" data-estado="{{ url_for('auth.qr_estado') }}" data-modulo="gestao">
+            <div class="login-qr-topo">SOMENTE PARA <a class="login-qr-app" href="#" data-atualizacao="{{ url_for('api_mobile.mobile_app_update') if endpoint_exists('api_mobile.mobile_app_update') else '/api/mobile/app/atualizacao' }}" data-publico="{{ config.get('GALINT_PUBLIC_URL') or '' }}">APP GALINT</a></div>
             <div class="login-qr-caixa">
                 <img class="login-qr-imagem" alt="QR para entrar pelo app GALINT">
                 <button type="button" class="login-qr-renovar" aria-label="Gerar outro QR"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
             </div>
-            <div class="login-qr-texto">
-                <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
-                <div class="login-qr-dica"><i class="bi bi-phone" aria-hidden="true"></i> App GALINT › ☰ › Entrar no computador</div>
-                <div class="login-qr-aviso" role="status"></div>
-            </div>
+            <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
+            <div class="login-qr-aviso" role="status"></div>
         </div>{% endif %}
         <form class="management-login-form{% if config.get('GALINT_PUBLICO') and endpoint_exists('auth.qr_novo') %} login-so-qr{% endif %}" method="post" action="{{ url_for('auth.login_submit') }}" autocomplete="on">
             <input type="hidden" name="modulo" value="gestao">
@@ -1121,24 +1135,22 @@
             </div>
         </form>
         {% if endpoint_exists('auth.qr_novo') %}<div class="login-qr" id="login-qr" data-novo="{{ url_for('auth.qr_novo') }}" data-estado="{{ url_for('auth.qr_estado') }}">
+            <div class="login-qr-topo">SOMENTE PARA <a class="login-qr-app" href="#" data-atualizacao="{{ url_for('api_mobile.mobile_app_update') if endpoint_exists('api_mobile.mobile_app_update') else '/api/mobile/app/atualizacao' }}" data-publico="{{ config.get('GALINT_PUBLIC_URL') or '' }}">APP GALINT</a></div>
             <div class="login-qr-caixa">
                 <img class="login-qr-imagem" alt="QR para entrar pelo app GALINT">
                 <button type="button" class="login-qr-renovar" aria-label="Gerar outro QR"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i></button>
             </div>
-            <div class="login-qr-texto">
-                <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
-                <div class="login-qr-dica"><i class="bi bi-phone" aria-hidden="true"></i> App GALINT › ☰ › Entrar no computador</div>
-                <div class="login-qr-aviso" role="status"></div>
-            </div>
+            <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
+            <div class="login-qr-aviso" role="status"></div>
         </div>{% endif %}
         <span class="login-drag-tip" aria-hidden="true"></span>
     </div>
 </div>
-{# Menu circular (03/12/2026): QR Code ou Digitável, sempre à vista no canto de cima. Pela internet só existe o QR. #}
+{# Menu circular (03/12/2026): QR Code ou Digitável no canto de cima; começa fechado e abre no ◆. Pela internet só o QR. #}
 {% if endpoint_exists('auth.qr_novo') %}
 <div class="login-radial" id="login-radial" data-so-qr="{{ '1' if config.get('GALINT_PUBLICO') else '0' }}" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
     <div class="login-radial-anel"><svg viewBox="0 0 312 312" aria-hidden="true"></svg></div>
-    <div class="login-radial-centro" aria-hidden="true">◆</div>
+    <button type="button" class="login-radial-centro" aria-label="Formas de entrar" aria-expanded="false">◆</button>
 </div>
 {% endif %}
 {% endif %}
@@ -1709,6 +1721,9 @@ document.addEventListener('DOMContentLoaded', function () {
         gerados = 0;
         caixa.classList.remove('is-parado');
         venceEm = 0;
+        if (!ocupado && caixa.offsetParent !== null) {
+            novo();
+        }
     });
 
     setInterval(() => {
@@ -1731,16 +1746,15 @@ document.addEventListener('DOMContentLoaded', function () {
 })();
 </script>
 <script>
-// Menu circular do login (03/12/2026), no molde do menu do app: semicírculo sempre à vista no canto de cima, com QR Code e
-// Digitável (pela internet, só QR Code). A fatia escolhida fica em âmbar e o QR, ou a matrícula e senha, aparece logo
-// abaixo (guardado no navegador). O quadro antigo não arrasta nem recolhe mais.
+// Menu circular do login (03/12/2026), no molde do menu do app: QR Code e Digitável (pela internet, só QR Code) no canto
+// de cima. Começa fechado e abre no ◆ (pedido do usuário: "o certo é clicar e abrir os submenus"); escolhida a fatia, o
+// menu fecha e o QR, ou a matrícula e senha, abre no meio da tela. O quadro antigo não arrasta nem recolhe mais.
 (function () {
     const menu = document.getElementById('login-radial');
     const shell = document.getElementById('login-shell');
     if (!menu || !shell) {
         return;
     }
-    const CHAVE = 'galint-login-modo';
     const ANEL = [42, 148];
     const C = 156;
     const soQr = menu.dataset.soQr === '1';
@@ -1766,27 +1780,17 @@ document.addEventListener('DOMContentLoaded', function () {
             + ' L ' + ponto(ANEL[0], a1) + ' A ' + ANEL[0] + ' ' + ANEL[0] + ' 0 ' + grande + ' 0 ' + ponto(ANEL[0], a0) + ' Z';
     }
 
-    function lerModo() {
-        if (soQr) {
-            return 'qr';
-        }
-        try {
-            return localStorage.getItem(CHAVE) === 'digitavel' ? 'digitavel' : 'qr';
-        } catch (erro) {
-            return 'qr';
-        }
+    function abrirMenu(aberto) {
+        menu.classList.toggle('is-aberto', aberto);
+        centro.setAttribute('aria-expanded', aberto ? 'true' : 'false');
     }
 
     function aplicar(modo) {
+        abrirMenu(false);
         shell.dataset.modo = modo;
         shell.classList.remove('is-collapsed');
         menu.querySelectorAll('.login-radial-fatia').forEach((el) => el.classList.toggle('is-ativa', el.dataset.modo === modo));
         menu.querySelectorAll('.login-radial-icone').forEach((el) => el.classList.toggle('is-sobre-fatia-normal', el.dataset.modo !== modo));
-        try {
-            localStorage.setItem(CHAVE, modo);
-        } catch (erro) {
-            // sem armazenamento: vale até fechar a página
-        }
         window.dispatchEvent(new CustomEvent('galint:modo-login', { detail: modo }));
         if (modo === 'digitavel') {
             const campo = document.getElementById('matricula');
@@ -1844,12 +1848,78 @@ document.addEventListener('DOMContentLoaded', function () {
             el.style.right = (window.innerWidth - (cx + Number(el.dataset.x)) + 6) + 'px';
             el.style.top = (cy + Number(el.dataset.y) - 12) + 'px';
         });
-        shell.style.setProperty('--menu-painel-topo', (cy + ANEL[1] + 34) + 'px');
     }
 
+    centro.addEventListener('click', (evento) => {
+        evento.stopPropagation();
+        abrirMenu(!menu.classList.contains('is-aberto'));
+    });
+    // Tocar fora do menu ou Esc fecha o menu (o quadro já aberto fica).
+    document.addEventListener('click', (evento) => {
+        if (menu.classList.contains('is-aberto') && !evento.target.closest('.login-radial-fatia, .login-radial-rotulo, .login-radial-centro')) {
+            abrirMenu(false);
+        }
+    });
+    document.addEventListener('keydown', (evento) => {
+        if (evento.key === 'Escape') {
+            abrirMenu(false);
+        }
+    });
     window.addEventListener('resize', posicionar);
     posicionar();
-    aplicar(lerModo());
+})();
+</script>
+<script>
+// "SOMENTE PARA APP GALINT" (03/12/2026): "APP GALINT" é o link do APK mais novo (o mesmo que o app usa para se
+// atualizar), pelo endereço publicado. Pedido do usuário: "vai abrir o compartilhar e envia o APK direto pro WhatsApp",
+// para a pessoa baixar direto no celular. O navegador não compartilha arquivo .apk: vai o link. Sem o compartilhar do
+// sistema, abre o WhatsApp com o link (no computador pelo whatsapp://, no celular pelo wa.me, como na Saída).
+(function () {
+    const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    const abrirWhatsApp = (texto) => {
+        const parametro = encodeURIComponent(texto);
+        if (!NO_COMPUTADOR) {
+            window.open('https://wa.me/?text=' + parametro, '_blank', 'noopener');
+            return;
+        }
+        const link = document.createElement('a');
+        link.href = 'whatsapp://send?text=' + parametro;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    };
+    document.querySelectorAll('.login-qr-app').forEach((link) => {
+        const base = (link.dataset.publico || window.location.origin).replace(/\/+$/, '');
+        const endereco = fetch(link.dataset.atualizacao + '?code=0', { headers: { Accept: 'application/json' } })
+            .then((resposta) => resposta.json())
+            .then((dados) => {
+                const url = dados && dados.url ? base + dados.url : '';
+                if (url) {
+                    link.href = url;
+                }
+                return url;
+            })
+            .catch(() => '');
+        link.addEventListener('click', async (evento) => {
+            evento.preventDefault();
+            const url = await endereco;
+            if (!url) {
+                return;
+            }
+            if (navigator.share) {
+                try {
+                    await navigator.share({ title: 'APP GALINT', text: 'APP GALINT', url });
+                    return;
+                } catch (erro) {
+                    if (erro && erro.name === 'AbortError') {
+                        return;
+                    }
+                }
+            }
+            abrirWhatsApp('APP GALINT\n' + url);
+        });
+    });
 })();
 </script>
 {% endblock %}
