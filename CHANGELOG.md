@@ -2,6 +2,22 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.3] - 2026-12-02 (código 49)
+
+### Mudado
+- **Menu circular com submenu, em fatias, como o do AnyDesk.** Pedido do usuário (print do AnyDesk): "tem submenu, olha o
+  print. o que vc acha? ... tenta".
+  - Anel de dentro, em fatias, com os grupos: 🔄 Movimento (Retirada, Devolução, Custódia), 🧾 Notas (Digitalizar NF,
+    Ler NF, Pré-cadastrados), 📦 Estoque (Início, Será que temos!?), 🔔 Avisos (direto) e ⚙️ Mais (Entrar no computador,
+    Relatórios, Painel).
+  - O grupo com mais de uma opção abre o anel de fora (submenu) centrado nele, com a fatia do grupo realçada; tocar de
+    novo fecha o submenu; grupo de uma opção só vai direto. Nomes por fora do anel (tocar no nome também vale).
+  - "Digitalizar NF" abre o Ler NF já com o scanner.
+  - Fatias desenhadas com react-native-svg (15.12.1, a versão do Expo 54); o toque é medido pelo ângulo e pela distância
+    do centro do botão. Cores do tema (anel de dentro = cor principal forte, submenu = cor principal, fatia aberta =
+    âmbar, ✕ = vermelho).
+  - Volta a caber tudo (o limite de 7 atalhos da 2.9.2 saiu): os grupos organizam as opções.
+
 ## [2.9.2] - 2026-12-02 (código 48)
 
 ### Novo

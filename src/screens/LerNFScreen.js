@@ -125,6 +125,11 @@ export default function LerNFScreen({ navigation, route }) {
         }
     }, [enviar]);
 
+    // 2.9.3: o atalho "Digitalizar NF" do menu circular abre o scanner direto.
+    useEffect(() => {
+        if (route.params?.acao === 'digitalizar' && !route.params?.arquivo && !route.params?.leituraId && !chaveLida) pegar('digitalizar');
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
     const mudar = (n, campo, valor) => setLinhas((atuais) => atuais.map((linha) => (linha.n === n ? { ...linha, [campo]: valor } : linha)));
 
     const marcadas = linhas.filter((linha) => linha.incluir && !linha.lancado);
