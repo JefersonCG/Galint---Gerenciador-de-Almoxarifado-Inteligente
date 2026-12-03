@@ -71,7 +71,9 @@ def test_login_page_has_no_module_buttons_and_opens_the_panel(qr_existe):
     assert chamados == [], sorted(set(chamados))
     corpo = html.split("</style>")[-1]
     assert 'class="login-module-button' not in corpo and "condominium_portal" not in corpo
-    assert 'class="login-shell" id="login-shell"' in corpo and 'aria-hidden="false"' in corpo
+    # 03/12/2026: com o QR, o quadro fica embaixo do menu circular (login-sob-menu); sem a rota do QR, como era.
+    classe = 'login-shell login-sob-menu' if qr_existe else 'login-shell'
+    assert f'class="{classe}" id="login-shell"' in corpo and 'aria-hidden="false"' in corpo
     assert "revealLoginShell(initialModuleName || 'almoxarifado');" in corpo
     assert "const initialModuleName = 'almoxarifado';" in corpo  # ?module=mensageria não vale mais
     assert ('id="login-qr"' in corpo) == qr_existe

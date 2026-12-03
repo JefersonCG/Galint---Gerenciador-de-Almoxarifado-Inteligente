@@ -1000,31 +1000,33 @@
     .login-qr-aviso { font-size: 0.72rem; color: #fbbf24; min-height: 0.9rem; }
     .login-so-qr { display: none !important; }
 
-    /* Menu circular do login (03/12/2026), igual ao do app (galint-mobile/src/components/MenuRadial.js). Pedido do
-       usuário: "quero que faça um menu igual ao do apk nessa página, com duas opções: QRcode e digitável". O ◆ na
-       beirada abre o semicírculo em fatias; a escolhida fica em âmbar e o quadro mostra só aquele jeito de entrar. */
+    /* Menu circular do login (03/12/2026), no molde do menu do app. 1ª versão: botão ◆ na beirada que abria o semicírculo.
+       2ª (pedido do usuário, print com as marcações): "o menu tem que ficar onde está a engrenagem. a engrenagem não vai
+       mais existir e o antigo menu com o X vermelho será removido. só ficará o semicírculo. e pode deixar ele maior um
+       pouco". Agora o semicírculo fica sempre à vista no canto de cima (onde era a engrenagem), maior; o quadro "Portal
+       de acesso" saiu, e o QR ou a matrícula e senha aparecem logo abaixo, conforme a fatia escolhida (em âmbar). */
     body.auth-login-page .login-shell[data-modo="qr"] .login-form .login-field { display: none; }
     body.auth-login-page .login-shell[data-modo="digitavel"] .login-qr { display: none; }
+    body.auth-login-page .login-shell.login-sob-menu {
+        top: var(--menu-painel-topo, 226px) !important; right: 12px !important; left: auto !important; bottom: auto !important;
+        transform: none !important; width: min(21rem, calc(100vw - 24px)); }
+    body.auth-login-page .login-shell.login-sob-menu :is(.login-brand, .login-form-intro, .login-shell-controls, .login-drag-tip) { display: none !important; }
+    body.auth-login-page .login-shell.login-sob-menu .login-shell-inner { grid-template-columns: 1fr; padding-top: 0.6rem; }
+    body.auth-login-page .login-shell.login-sob-menu[data-modo="qr"] .login-form { display: none; }
     .login-radial { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
-    .login-radial-fundo { position: absolute; inset: 0; background: rgba(2, 6, 23, 0.55); opacity: 0; transition: opacity 0.18s; }
-    .login-radial.is-aberto .login-radial-fundo { opacity: 1; pointer-events: auto; }
-    .login-radial-anel { position: absolute; width: 232px; height: 232px; transform: scale(0.25); opacity: 0;
-        transition: transform 0.28s cubic-bezier(0.2, 1.4, 0.4, 1), opacity 0.18s; pointer-events: none; }
-    .login-radial.is-aberto .login-radial-anel { transform: scale(1); opacity: 1; }
+    .login-radial-anel { position: absolute; width: 312px; height: 312px; animation: login-radial-entra 0.35s cubic-bezier(0.2, 1.4, 0.4, 1); }
+    @keyframes login-radial-entra { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
     .login-radial-anel svg { width: 100%; height: 100%; overflow: visible; }
-    .login-radial-fatia { cursor: pointer; pointer-events: auto; fill: var(--skin-accent, #22d3ee); stroke: #06101b; stroke-width: 1.5; transition: filter 0.12s; }
+    .login-radial-fatia { cursor: pointer; pointer-events: auto; fill: var(--skin-accent, #22d3ee); stroke: #06101b; stroke-width: 1.5; transition: filter 0.12s, fill 0.15s; }
     .login-radial-fatia:hover { filter: brightness(1.12); }
     .login-radial-fatia.is-ativa { fill: #fbbf24; }
-    .login-radial-icone { position: absolute; width: 30px; height: 30px; pointer-events: none; object-fit: contain; }
-    .login-radial.is-fatia-escura .login-radial-icone { filter: invert(1); }
-    .login-radial-rotulo { position: absolute; color: #fff; font-weight: 900; font-size: 0.95rem; white-space: nowrap; cursor: pointer;
-        pointer-events: auto; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); opacity: 0; transition: opacity 0.2s 0.1s; }
-    .login-radial.is-aberto .login-radial-rotulo { opacity: 1; }
-    .login-radial:not(.is-aberto) .login-radial-rotulo, .login-radial:not(.is-aberto) .login-radial-fatia { pointer-events: none; }
-    .login-radial-botao { position: absolute; width: 58px; height: 58px; border-radius: 50%; border: 2px solid rgba(103, 232, 249, 0.45);
-        background: var(--skin-accent, #22d3ee); color: #06101b; font-size: 1.5rem; font-weight: 900; line-height: 1; pointer-events: auto;
-        box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55); transition: transform 0.25s, background 0.2s; display: grid; place-items: center; }
-    .login-radial.is-aberto .login-radial-botao { background: #fb7185; color: #fff; border-color: rgba(255, 255, 255, 0.35); transform: rotate(90deg); }
+    .login-radial-icone { position: absolute; width: 34px; height: 34px; pointer-events: none; object-fit: contain; }
+    .login-radial.is-fatia-escura .login-radial-icone.is-sobre-fatia-normal { filter: invert(1); }
+    .login-radial-rotulo { position: absolute; color: #fff; font-weight: 900; font-size: 1rem; white-space: nowrap; cursor: pointer;
+        pointer-events: auto; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); }
+    .login-radial-centro { position: absolute; width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(103, 232, 249, 0.45);
+        background: #06101b; color: var(--skin-accent, #22d3ee); font-size: 1.6rem; font-weight: 900; line-height: 1;
+        display: grid; place-items: center; box-shadow: 0 8px 22px rgba(2, 6, 23, 0.55); }
 </style>
 {% endblock %}
 {% block content %}
@@ -1062,9 +1064,7 @@
     </div>
 </section>
 {% else %}
-<a class="login-management-entry" href="{{ url_for('auth.login_form') }}?gestao=1" data-module="gestao" data-module-title="Configurações" aria-label="Acesso às configurações do sistema">
-    <i class="bi bi-gear-fill" aria-hidden="true"></i>
-</a>
+{# 03/12/2026: a engrenagem (login de gestão) saiu da tela, a pedido do usuário; o endereço /auth/login?gestao=1 continua. #}
 <div class="login-module-feedback" id="login-module-feedback" role="status" aria-live="polite"></div>
 {# EM ESPERA desde 01/12/2026. Pedido do usuário: "vai remover todos esses! O login será via QR Code; deixa Morador,
    Mensageria e Administração em total standby no código" (o SGP vai pegar carona no mesmo domínio, fora do GALINT).
@@ -1089,7 +1089,7 @@
 </nav>
 #}
 
-<div class="login-shell" id="login-shell" aria-label="Painel de login arrastável e recolhível" aria-hidden="false">
+<div class="login-shell{% if endpoint_exists('auth.qr_novo') %} login-sob-menu{% endif %}" id="login-shell" aria-label="Painel de login" aria-hidden="false">
     <div class="login-shell-controls">
         <button class="login-shell-control" type="button" id="login-shell-toggle" aria-expanded="true" aria-label="Recolher painel de login">
             <i class="bi bi-arrows-angle-contract"></i>
@@ -1134,12 +1134,11 @@
         <span class="login-drag-tip" aria-hidden="true"></span>
     </div>
 </div>
-{# Menu circular (03/12/2026): QR Code ou Digitável. Pela internet só existe o QR, então o menu não aparece lá. #}
-{% if endpoint_exists('auth.qr_novo') and not config.get('GALINT_PUBLICO') %}
-<div class="login-radial" id="login-radial" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
-    <div class="login-radial-fundo"></div>
-    <div class="login-radial-anel"><svg viewBox="0 0 232 232" aria-hidden="true"></svg></div>
-    <button type="button" class="login-radial-botao" aria-label="Escolher como entrar" aria-expanded="false">◆</button>
+{# Menu circular (03/12/2026): QR Code ou Digitável, sempre à vista no canto de cima. Pela internet só existe o QR. #}
+{% if endpoint_exists('auth.qr_novo') %}
+<div class="login-radial" id="login-radial" data-so-qr="{{ '1' if config.get('GALINT_PUBLICO') else '0' }}" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
+    <div class="login-radial-anel"><svg viewBox="0 0 312 312" aria-hidden="true"></svg></div>
+    <div class="login-radial-centro" aria-hidden="true">◆</div>
 </div>
 {% endif %}
 {% endif %}
@@ -1732,8 +1731,9 @@ document.addEventListener('DOMContentLoaded', function () {
 })();
 </script>
 <script>
-// Menu circular do login (03/12/2026), no molde do menu do app: o ◆ na beirada direita abre duas fatias, QR Code e
-// Digitável; a escolhida fica em âmbar e o quadro de login mostra só aquele jeito de entrar (guardado no navegador).
+// Menu circular do login (03/12/2026), no molde do menu do app: semicírculo sempre à vista no canto de cima, com QR Code e
+// Digitável (pela internet, só QR Code). A fatia escolhida fica em âmbar e o QR, ou a matrícula e senha, aparece logo
+// abaixo (guardado no navegador). O quadro antigo não arrasta nem recolhe mais.
 (function () {
     const menu = document.getElementById('login-radial');
     const shell = document.getElementById('login-shell');
@@ -1741,18 +1741,24 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
     }
     const CHAVE = 'galint-login-modo';
-    const ANEL = [36, 116];
-    const OPCOES = [
-        { modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 180, ate: 265 },
-        { modo: 'digitavel', rotulo: 'Digitável', icone: menu.dataset.iconeDigitavel, de: 95, ate: 180 },
-    ];
-    const botao = menu.querySelector('.login-radial-botao');
+    const ANEL = [42, 148];
+    const C = 156;
+    const soQr = menu.dataset.soQr === '1';
+    const OPCOES = soQr
+        ? [{ modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 88, ate: 182 }]
+        : [
+            { modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 135, ate: 182 },
+            { modo: 'digitavel', rotulo: 'Digitável', icone: menu.dataset.iconeDigitavel, de: 88, ate: 135 },
+        ];
     const anel = menu.querySelector('.login-radial-anel');
+    const centro = menu.querySelector('.login-radial-centro');
     const svg = anel.querySelector('svg');
     const SVG = 'http://www.w3.org/2000/svg';
-    const C = 116;
     const rad = (g) => (g * Math.PI) / 180;
     const ponto = (r, g) => (C + r * Math.cos(rad(g))).toFixed(2) + ' ' + (C + r * Math.sin(rad(g))).toFixed(2);
+
+    shell.classList.add('login-sob-menu');
+    shell.classList.remove('is-collapsed');
 
     function fatia(a0, a1) {
         const grande = a1 - a0 > 180 ? 1 : 0;
@@ -1761,9 +1767,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function lerModo() {
+        if (soQr) {
+            return 'qr';
+        }
         try {
-            const salvo = localStorage.getItem(CHAVE);
-            return salvo === 'digitavel' ? 'digitavel' : 'qr';
+            return localStorage.getItem(CHAVE) === 'digitavel' ? 'digitavel' : 'qr';
         } catch (erro) {
             return 'qr';
         }
@@ -1771,7 +1779,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function aplicar(modo) {
         shell.dataset.modo = modo;
+        shell.classList.remove('is-collapsed');
         menu.querySelectorAll('.login-radial-fatia').forEach((el) => el.classList.toggle('is-ativa', el.dataset.modo === modo));
+        menu.querySelectorAll('.login-radial-icone').forEach((el) => el.classList.toggle('is-sobre-fatia-normal', el.dataset.modo !== modo));
         try {
             localStorage.setItem(CHAVE, modo);
         } catch (erro) {
@@ -1786,12 +1796,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    function abrir(sim) {
-        menu.classList.toggle('is-aberto', sim);
-        botao.setAttribute('aria-expanded', sim ? 'true' : 'false');
-        botao.textContent = sim ? '✕' : '◆';
-    }
-
     OPCOES.forEach((opcao) => {
         const caminho = document.createElementNS(SVG, 'path');
         caminho.setAttribute('d', fatia(opcao.de + 0.8, opcao.ate - 0.8));
@@ -1799,7 +1803,7 @@ document.addEventListener('DOMContentLoaded', function () {
         caminho.dataset.modo = opcao.modo;
         caminho.setAttribute('role', 'button');
         caminho.setAttribute('aria-label', opcao.rotulo);
-        caminho.addEventListener('click', () => { aplicar(opcao.modo); abrir(false); });
+        caminho.addEventListener('click', () => aplicar(opcao.modo));
         svg.appendChild(caminho);
 
         const meio = rad((opcao.de + opcao.ate) / 2);
@@ -1807,8 +1811,10 @@ document.addEventListener('DOMContentLoaded', function () {
         icone.className = 'login-radial-icone';
         icone.alt = '';
         icone.src = opcao.icone;
-        icone.dataset.x = String(C + ((ANEL[0] + ANEL[1]) / 2 + 6) * Math.cos(meio));
-        icone.dataset.y = String(C + ((ANEL[0] + ANEL[1]) / 2 + 6) * Math.sin(meio));
+        icone.dataset.modo = opcao.modo;
+        const raio = (ANEL[0] + ANEL[1]) / 2 + 8;
+        icone.style.left = (C + raio * Math.cos(meio) - 17) + 'px';
+        icone.style.top = (C + raio * Math.sin(meio) - 17) + 'px';
         anel.appendChild(icone);
 
         const rotulo = document.createElement('span');
@@ -1816,48 +1822,33 @@ document.addEventListener('DOMContentLoaded', function () {
         rotulo.textContent = opcao.rotulo;
         rotulo.dataset.x = String((ANEL[1] + 12) * Math.cos(meio));
         rotulo.dataset.y = String((ANEL[1] + 12) * Math.sin(meio));
-        rotulo.addEventListener('click', () => { aplicar(opcao.modo); abrir(false); });
+        rotulo.addEventListener('click', () => aplicar(opcao.modo));
         menu.appendChild(rotulo);
     });
 
-    // Os ícones ficam dentro do anel (crescem junto com ele); a posição deles é relativa ao anel.
-    menu.querySelectorAll('.login-radial-icone').forEach((el) => {
-        el.style.left = (Number(el.dataset.x) - 15) + 'px';
-        el.style.top = (Number(el.dataset.y) - 15) + 'px';
-    });
-    function posicionarFora() {
-        const cy = Math.round(Math.min(window.innerHeight - 150, Math.max(window.innerHeight * 0.72, 430)));
-        const cx = window.innerWidth - 6 - 29;
-        botao.style.left = (cx - 29) + 'px';
-        botao.style.top = (cy - 29) + 'px';
-        anel.style.left = (cx - C) + 'px';
-        anel.style.top = (cy - C) + 'px';
-        menu.querySelectorAll('.login-radial-rotulo').forEach((el) => {
-            el.style.right = (window.innerWidth - (cx + Number(el.dataset.x))) + 'px';
-            el.style.top = (cy + Number(el.dataset.y) - 11) + 'px';
-        });
+    // Ícone claro ou escuro conforme a cor da fatia, que vem do tema da Aparência (--skin-accent).
+    const amostra = svg.querySelector('.login-radial-fatia');
+    const rgb = ((amostra ? getComputedStyle(amostra).fill : '').match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
+    if (rgb.length === 3) {
+        menu.classList.toggle('is-fatia-escura', (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255 <= 0.55);
     }
 
-    // Ícone (traço preto) claro ou escuro conforme a cor da fatia, que vem do tema da Aparência (--skin-accent).
-    (function () {
-        const amostra = svg.querySelector('.login-radial-fatia:not(.is-ativa)') || svg.querySelector('.login-radial-fatia');
-        const cor = amostra ? getComputedStyle(amostra).fill : '';
-        const rgb = (cor.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number);
-        if (rgb.length === 3) {
-            const luz = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-            menu.classList.toggle('is-fatia-escura', luz <= 0.55);
-        }
-    })();
+    function posicionar() {
+        const cx = window.innerWidth - 12 - 32;
+        const cy = 12 + 32;
+        anel.style.left = (cx - C) + 'px';
+        anel.style.top = (cy - C) + 'px';
+        centro.style.left = (cx - 32) + 'px';
+        centro.style.top = (cy - 32) + 'px';
+        menu.querySelectorAll('.login-radial-rotulo').forEach((el) => {
+            el.style.right = (window.innerWidth - (cx + Number(el.dataset.x)) + 6) + 'px';
+            el.style.top = (cy + Number(el.dataset.y) - 12) + 'px';
+        });
+        shell.style.setProperty('--menu-painel-topo', (cy + ANEL[1] + 34) + 'px');
+    }
 
-    botao.addEventListener('click', () => abrir(!menu.classList.contains('is-aberto')));
-    menu.querySelector('.login-radial-fundo').addEventListener('click', () => abrir(false));
-    document.addEventListener('keydown', (evento) => {
-        if (evento.key === 'Escape') {
-            abrir(false);
-        }
-    });
-    window.addEventListener('resize', posicionarFora);
-    posicionarFora();
+    window.addEventListener('resize', posicionar);
+    posicionar();
     aplicar(lerModo());
 })();
 </script>
