@@ -15,6 +15,10 @@
 // 2.9.4 (03/12/2026): ícones de traço como os do AnyDesk, escolhidos do zip "ICONES GALINT" do usuário (Streamline Core,
 // CC BY 4.0: assets/menu/CREDITOS.txt), pintados de escuro ou de branco conforme o contraste com a fatia (o tema muda a
 // cor da fatia, o ícone acompanha).
+// 2.9.5 (03/12/2026), pedidos do usuário: "coloque nos menus a opção de escolher o semicírculo e o três traços, no caso
+// é um toggle" (services/tipoMenu.js: com os três traços escolhidos, este menu some) e os grupos com os nomes do ☰:
+// Fiscal (Ler NF, Pré-cadastrados, Relatórios; Digitalizar NF segue aqui como atalho) e Configurações (Entrar no
+// computador, Painel e "Três traços", que troca o menu).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Dimensions, Image, Keyboard, PanResponder, StyleSheet, Text, TouchableWithoutFeedback, Vibration, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -25,6 +29,7 @@ import InactivityService from '../services/inactivityService';
 import { contarFila } from '../services/filaSaida';
 import { podeLerNF } from '../utils/chaveNF';
 import { heroPalette } from '../theme/heroTheme';
+import { SEMICIRCULO, TRACOS, definirTipoMenu, useTipoMenu } from '../services/tipoMenu';
 
 const BOTAO = 58;
 const MARGEM = 6;
@@ -55,6 +60,8 @@ const ICONES = {
     computador: require('../../assets/menu/computador.png'),
     relatorios: require('../../assets/menu/relatorios.png'),
     painel: require('../../assets/menu/painel.png'),
+    configuracoes: require('../../assets/menu/configuracoes.png'),
+    tracos: require('../../assets/menu/tracos.png'),
 };
 
 // Cor do ícone sobre a fatia: escuro em fatia clara, branco em fatia escura (o tema da Aparência escolhe a fatia).
@@ -90,20 +97,21 @@ export function gruposDoMenu(user, rota) {
             movimenta && { chave: 'devolucao', icone: ICONES.devolucao, rotulo: 'Devolução', tela: 'Devolucao' },
             movimenta && !soRetirada && { chave: 'custodia', icone: ICONES.custodia, rotulo: 'Custódia', tela: 'Custodia' },
         ] },
-        { chave: 'nf', icone: ICONES.notas, rotulo: 'Notas', itens: [
+        { chave: 'nf', icone: ICONES.notas, rotulo: 'Fiscal', itens: [
             nf && { chave: 'digitalizar', icone: ICONES.digitalizar, rotulo: 'Digitalizar NF', tela: 'LerNF', params: { acao: 'digitalizar' } },
             nf && { chave: 'lernf', icone: ICONES.lernf, rotulo: 'Ler NF', tela: 'LerNF' },
             nf && { chave: 'pre', icone: ICONES.precadastro, rotulo: 'Pré-cadastrados', tela: 'PreCadastrados' },
+            admin && !soRetirada && { chave: 'relatorios', icone: ICONES.relatorios, rotulo: 'Relatórios', tela: 'Reports' },
         ] },
         { chave: 'estoque', icone: ICONES.estoque, rotulo: 'Estoque', itens: [
             { chave: 'inicio', icone: ICONES.inicio, rotulo: 'Início', tela: 'Estoque' },
             { chave: 'sera', icone: ICONES.sera, rotulo: 'Será que temos!?', tela: 'SeraQueTemos' },
         ] },
         { chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', itens: [{ chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', tela: 'Notifications' }] },
-        { chave: 'mais', icone: ICONES.mais, rotulo: 'Mais', itens: [
+        { chave: 'config', icone: ICONES.configuracoes, rotulo: 'Configurações', itens: [
             { chave: 'computador', icone: ICONES.computador, rotulo: 'Entrar no computador', tela: 'EntrarComputador' },
-            admin && !soRetirada && { chave: 'relatorios', icone: ICONES.relatorios, rotulo: 'Relatórios', tela: 'Reports' },
             !soRetirada && { chave: 'painel', icone: ICONES.painel, rotulo: 'Painel', tela: 'Menu' },
+            { chave: 'tracos', icone: ICONES.tracos, rotulo: 'Três traços', tipoMenu: TRACOS },
         ] },
     ];
     return grupos
@@ -156,6 +164,7 @@ function Contador({ numero }) {
 }
 
 export default function MenuRadial({ navigationRef, rota, insets }) {
+    const tipoMenu = useTipoMenu();
     const [tela, setTela] = useState(Dimensions.get('window'));
     const [user, setUser] = useState(null);
     const [pos, setPos] = useState({ lado: 'direita', y: null });
@@ -250,6 +259,10 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
     const ir = useCallback((item) => {
         Vibration.vibrate(10);
         fechar(() => {
+            if (item.tipoMenu) {
+                definirTipoMenu(item.tipoMenu);
+                return;
+            }
             if (navigationRef?.isReady?.()) navigationRef.navigate(item.tela, { user, ...(item.params || {}) });
         });
     }, [fechar, navigationRef, user]);
@@ -325,7 +338,7 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
         onPanResponderTerminate: () => arrasto.setValue({ x: 0, y: 0 }),
     }), [abrir, arrasto, fechar, prender]);
 
-    if (!user || !rota || SEM_MENU.has(rota) || teclado || !grupos.length) return null;
+    if (tipoMenu !== SEMICIRCULO || !user || !rota || SEM_MENU.has(rota) || teclado || !grupos.length) return null;
 
     const contadorDe = (chave) => {
         if (chave === 'fila' || chave === 'mov') return contagem.fila;

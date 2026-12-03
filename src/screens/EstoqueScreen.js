@@ -35,6 +35,14 @@
 //   sininho": saem a faixa de avisos novos e o alerta do celular; fica o número no 🔔;
 // - supervisores e zeladores ("App só de retirada"): "só apareça o ícone de retirada, devolução e Será que
 //   temos!?": sai o 🎤 grande de baixo dos três botões (o 🎤 continua dentro da Retirada e da Devolução).
+// Em 03/12/2026 (2.9.5), pedidos do usuário:
+// - "coloque nos menus a opção de escolher o semicírculo e o três traços, no caso é um toggle": o ☰ do cabeçalho só
+//   aparece com os três traços escolhidos (services/tipoMenu.js); com o semicírculo, só o MenuRadial;
+// - "remove do APK: Olá, JEFERSON e 1072 itens atualizados": sai a linha de cima (saudação e situação da base; a
+//   situação segue no cabeçalho do ☰);
+// - no ☰, "um menu Configurações e dentro terá: Entrar no computador e Painel de configurações" (mais o toggle do
+//   semicírculo) "e um outro menu chamado Fiscal, que irá ter: Ler NF, Pré-cadastrados, Relatórios". Os dois abrem e
+//   fecham no toque, dentro do próprio ☰.
 //
 // A tela também cuida da sessão (sinal de vida, inatividade) e da sincronização da base.
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -50,6 +58,7 @@ import {
     Platform,
     ScrollView,
     StyleSheet,
+    Switch,
     Text,
     TouchableOpacity,
     Vibration,
@@ -79,6 +88,7 @@ import { isRegistrableCode } from '../utils/itemCode';
 import { extrairChave, podeLerNF } from '../utils/chaveNF';
 import { documentoCompartilhado } from '../services/documento';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
+import { SEMICIRCULO, TRACOS, definirTipoMenu, useTipoMenu } from '../services/tipoMenu';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CIRCLE = Math.round(Math.min(SCREEN_WIDTH * 0.72, 300));
@@ -131,6 +141,8 @@ export default function EstoqueScreen({ navigation, route }) {
     const isFocused = useIsFocused();
     const [appActive, setAppActive] = useState(AppState.currentState === 'active');
     const [menuOpen, setMenuOpen] = useState(false);
+    const [grupoMenu, setGrupoMenu] = useState(null); // submenu aberto no ☰: 'fiscal' ou 'config'
+    const tipoMenu = useTipoMenu();
     const [torch, setTorch] = useState(false);
     const [armed, setArmed] = useState(false);
     const [panel, setPanel] = useState(null); // { item, loading, note }
@@ -161,7 +173,6 @@ export default function EstoqueScreen({ navigation, route }) {
     const podeAlterar = !soRetirada;
     // 2.9.0: Ler NF pelo app (chave na conferência, PDF, pré-cadastrados): administrador ou "Pode alterar o estoque".
     const podeNF = podeLerNF(user);
-    const firstName = String(user?.nome || user?.username || '').trim().split(/\s+/)[0] || '';
     const cameraActive = Boolean(permission?.granted) && isFocused && appActive && !menuOpen && !panel && !search && !soRetirada;
 
     // ---------- sessão e sincronização ----------
@@ -595,11 +606,11 @@ export default function EstoqueScreen({ navigation, route }) {
     useLayoutEffect(() => {
         navigation.setOptions({
             title: 'GALINT',
-            headerLeft: () => (
-                <TouchableOpacity onPress={() => { InactivityService.recordActivity(); setMenuOpen(true); }} style={styles.headerButton} accessibilityLabel="Abrir menu">
+            headerLeft: () => (tipoMenu === TRACOS ? (
+                <TouchableOpacity onPress={() => { InactivityService.recordActivity(); setGrupoMenu(null); setMenuOpen(true); }} style={styles.headerButton} accessibilityLabel="Abrir menu">
                     <Text style={styles.headerHamburger}>☰</Text>
                 </TouchableOpacity>
-            ),
+            ) : null),
             headerRight: () => (
                 <TouchableOpacity onPress={openNotifications} style={[styles.headerButton, inbox.unread > 0 && styles.headerBellOn]} accessibilityLabel={`Avisos${inbox.unread ? `, ${inbox.unread} novos` : ''}`}>
                     <Text style={styles.headerBell}>🔔</Text>
@@ -611,7 +622,7 @@ export default function EstoqueScreen({ navigation, route }) {
                 </TouchableOpacity>
             ),
         });
-    }, [inbox.unread, navigation, openNotifications]);
+    }, [inbox.unread, navigation, openNotifications, tipoMenu]);
 
     const menuEntry = (icon, label, onPress, badge = 0, destaque = false) => (
         <TouchableOpacity key={label} style={[styles.menuEntry, destaque && styles.menuEntryDestaque]} onPress={onPress} activeOpacity={0.8}>
@@ -627,6 +638,25 @@ export default function EstoqueScreen({ navigation, route }) {
         </TouchableOpacity>
     );
 
+    // Submenu do ☰ (2.9.5): Fiscal e Configurações abrem e fecham no toque, com as opções logo abaixo, recuadas.
+    const menuGrupo = (chave, icon, label, filhos) => {
+        const lista = filhos.filter(Boolean);
+        if (!lista.length) return null;
+        const aberto = grupoMenu === chave;
+        return (
+            <View key={chave}>
+                <TouchableOpacity style={styles.menuEntry} onPress={() => { InactivityService.recordActivity(); setGrupoMenu(aberto ? null : chave); }} activeOpacity={0.8} accessibilityState={{ expanded: aberto }}>
+                    <Text style={styles.menuEntryIcon}>{icon}</Text>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.menuEntryLabel}>{label}</Text>
+                    </View>
+                    <Text style={styles.menuChevron}>{aberto ? '▾' : '›'}</Text>
+                </TouchableOpacity>
+                {aberto ? <View style={styles.menuSub}>{lista}</View> : null}
+            </View>
+        );
+    };
+
     const sideMenu = (
         <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
             <View style={styles.menuBackdrop}>
@@ -641,15 +671,36 @@ export default function EstoqueScreen({ navigation, route }) {
                         {podeMovimentar ? menuEntry('📤', 'Retirada', () => go('FilaSaida'), naFila) : null}
                         {podeMovimentar ? menuEntry('📥', 'Devolução', () => go('Devolucao')) : null}
                         {menuEntry('🔎', 'Será que temos!?', () => go('SeraQueTemos'), 0, true)}
-                        {podeNF ? menuEntry('🧾', 'Ler NF', () => go('LerNF')) : null}
-                        {podeNF ? menuEntry('🖼️', 'Pré-cadastrados', () => go('PreCadastrados')) : null}
+                        {menuGrupo('fiscal', '🧾', 'Fiscal', [
+                            podeNF ? menuEntry('🧾', 'Ler NF', () => go('LerNF')) : null,
+                            podeNF ? menuEntry('🖼️', 'Pré-cadastrados', () => go('PreCadastrados')) : null,
+                            ENTRADAS_FISCAIS_NO_APP && !soRetirada ? menuEntry('📑', 'Entradas fiscais', () => go('DocumentosFiscais')) : null,
+                            canLaunchEntry && !soRetirada ? menuEntry('📊', 'Relatórios', () => go('Reports')) : null,
+                        ])}
                         {menuEntry('🔔', 'Avisos', openNotifications, inbox.unread)}
-                        {/* 2.7.6: login do site pelo QR, como o Pipocas (EntrarComputadorScreen) */}
-                        {menuEntry('💻', 'Entrar no computador', () => go('EntrarComputador'))}
-                        {ENTRADAS_FISCAIS_NO_APP && !soRetirada ? menuEntry('🧾', 'Entradas fiscais', () => go('DocumentosFiscais')) : null}
-                        {canLaunchEntry && !soRetirada ? menuEntry('📊', 'Relatórios', () => go('Reports')) : null}
-                        {soRetirada ? null : menuEntry('🗂️', 'Painel e configurações', () => go('Menu'))}
                         {soRetirada ? null : menuEntry('⟳', 'Atualizar a base agora', refreshBase)}
+                        {menuGrupo('config', '⚙️', 'Configurações', [
+                            /* 2.7.6: login do site pelo QR, como o Pipocas (EntrarComputadorScreen) */
+                            menuEntry('💻', 'Entrar no computador', () => go('EntrarComputador')),
+                            soRetirada ? null : menuEntry('🗂️', 'Painel de configurações', () => go('Menu')),
+                            <View key="tipo-menu" style={styles.menuEntry}>
+                                <Text style={styles.menuEntryIcon}>◐</Text>
+                                <View style={{ flex: 1 }}>
+                                    <Text style={styles.menuEntryLabel}>Semicírculo</Text>
+                                </View>
+                                <Switch
+                                    value={tipoMenu === SEMICIRCULO}
+                                    onValueChange={(ligado) => {
+                                        InactivityService.recordActivity();
+                                        if (ligado) setMenuOpen(false);
+                                        definirTipoMenu(ligado ? SEMICIRCULO : TRACOS);
+                                    }}
+                                    trackColor={{ false: heroPalette.border, true: heroPalette.primary }}
+                                    thumbColor={tipoMenu === SEMICIRCULO ? heroPalette.primaryStrong : '#f4f4f5'}
+                                    accessibilityLabel="Menu em semicírculo"
+                                />
+                            </View>,
+                        ])}
                         {menuEntry('🚪', 'Sair', logout)}
                     </ScrollView>
                 </View>
@@ -700,13 +751,7 @@ export default function EstoqueScreen({ navigation, route }) {
 
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-            <View style={styles.topRow}>
-                <Text style={styles.greeting} numberOfLines={1}>{firstName ? `Olá, ${firstName}` : 'Olá'}</Text>
-                <View style={[styles.syncChip, !sync.online && styles.syncChipOff]}>
-                    <View style={[styles.syncDot, { backgroundColor: sync.online ? heroPalette.success : heroPalette.danger }]} />
-                    <Text style={styles.syncText} numberOfLines={1}>{syncLabel(sync)}</Text>
-                </View>
-            </View>
+            <View style={styles.topoLimpo} />
             {noticeView}
 
             {soRetirada && !search.trim() ? (
@@ -987,6 +1032,9 @@ const styles = StyleSheet.create({
     menuEntry: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, paddingHorizontal: 20 },
     menuEntryIcon: { fontSize: 22, width: 36, color: heroPalette.text },
     menuEntryLabel: { color: heroPalette.text, fontSize: 16, fontWeight: '700' },
+    menuChevron: { color: heroPalette.textMuted, fontSize: 20, fontWeight: '700', paddingLeft: 8 },
+    menuSub: { marginLeft: 26, borderLeftWidth: 2, borderLeftColor: heroPalette.border },
+    topoLimpo: { height: 12 },
     menuEntryDestaque: { marginHorizontal: 12, marginVertical: 4, paddingHorizontal: 8, borderRadius: 14, borderWidth: 1.5, borderColor: heroPalette.primary, backgroundColor: 'rgba(103, 232, 249, 0.06)' },
     menuEntryLabelDestaque: { color: heroPalette.primary, fontWeight: '900' },
     inicio: { flex: 1, justifyContent: 'center', paddingHorizontal: 20, gap: 16 },
