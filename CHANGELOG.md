@@ -2,6 +2,20 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.4] - 2026-12-03 (código 50)
+
+### Mudado
+- **Ícones de traço no menu circular, como os do AnyDesk.** Pedido do usuário: "faz igual ao anydesk ... TEM UM ZIP NA
+  área de trabalho chamado ícones galint e dentro tem os ícones, verifica quais são os melhores e façamos uma prévia".
+  - 16 ícones escolhidos do zip (Streamline Core, CC BY 4.0, créditos em assets/menu/CREDITOS.txt) no lugar dos emojis:
+    Movimento (Database-Refresh), Retirada (Inbox-Tray-2), Devolução (Inbox-Tray-1), Custódia (Clipboard-Task-Person-
+    In-Charge), Notas (Convert-Pdf-1), Digitalizar NF (Scanner-Bar-Code), Ler NF (Clipboard-Content-Paste-Search),
+    Pré-cadastrados (Clipboard-Task-Note-Edit), Estoque (Database-Check), Início (Bar-Code), Será que temos!?
+    (Database-Search), Avisos (Email-All-Stacked), Mais (Cog-1), Entrar no computador (Desktop-Lock), Relatórios
+    (Database-Download), Painel (Application-Drawer).
+  - Cor do ícone pelo contraste com a fatia (corDoIcone): escuro em fatia clara, branco em fatia escura; o tema muda a
+    fatia e o ícone acompanha.
+
 ## [2.9.3] - 2026-12-02 (código 49)
 
 ### Mudado

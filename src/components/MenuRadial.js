@@ -12,8 +12,11 @@
 // - "Digitalizar NF" abre o Ler NF já com o scanner;
 // - abre com mola e vibra de leve; cores do tema da Aparência (heroPalette, aplicada antes das telas).
 // As fatias são desenhadas com react-native-svg; o toque é medido pelo ângulo e pela distância do centro do botão.
+// 2.9.4 (03/12/2026): ícones de traço como os do AnyDesk, escolhidos do zip "ICONES GALINT" do usuário (Streamline Core,
+// CC BY 4.0: assets/menu/CREDITOS.txt), pintados de escuro ou de branco conforme o contraste com a fatia (o tema muda a
+// cor da fatia, o ícone acompanha).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Dimensions, Keyboard, PanResponder, StyleSheet, Text, TouchableWithoutFeedback, Vibration, View } from 'react-native';
+import { Animated, Dimensions, Image, Keyboard, PanResponder, StyleSheet, Text, TouchableWithoutFeedback, Vibration, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path } from 'react-native-svg';
 
@@ -35,6 +38,38 @@ const SEM_MENU = new Set(['Login', 'Scanner', 'SeraQueTemos', 'EntrarComputador'
 
 const sim = (valor) => valor === true || valor === 1 || String(valor ?? '').trim() === '1';
 
+const ICONES = {
+    movimento: require('../../assets/menu/movimento.png'),
+    retirada: require('../../assets/menu/retirada.png'),
+    devolucao: require('../../assets/menu/devolucao.png'),
+    custodia: require('../../assets/menu/custodia.png'),
+    notas: require('../../assets/menu/notas.png'),
+    digitalizar: require('../../assets/menu/digitalizar.png'),
+    lernf: require('../../assets/menu/lernf.png'),
+    precadastro: require('../../assets/menu/precadastro.png'),
+    estoque: require('../../assets/menu/estoque.png'),
+    inicio: require('../../assets/menu/inicio.png'),
+    sera: require('../../assets/menu/sera.png'),
+    avisos: require('../../assets/menu/avisos.png'),
+    mais: require('../../assets/menu/mais.png'),
+    computador: require('../../assets/menu/computador.png'),
+    relatorios: require('../../assets/menu/relatorios.png'),
+    painel: require('../../assets/menu/painel.png'),
+};
+
+// Cor do ícone sobre a fatia: escuro em fatia clara, branco em fatia escura (o tema da Aparência escolhe a fatia).
+export function corDoIcone(fundo, escuro = '#06101b') {
+    const texto = String(fundo || '').trim();
+    let rgb = null;
+    const hex = texto.match(/^#([0-9a-f]{6})$/i);
+    if (hex) rgb = [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+    const funcao = texto.match(/^rgba?\(([\d.\s]+),([\d.\s]+),([\d.\s]+)/i);
+    if (!rgb && funcao) rgb = [funcao[1], funcao[2], funcao[3]].map(Number);
+    if (!rgb) return '#ffffff';
+    const [r, g, b] = rgb.map((c) => c / 255);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55 ? escuro : '#ffffff';
+}
+
 // A mesma regra do ☰ da tela inicial (EstoqueScreen): a gerência não tinha Retirada/Devolução; o app só de retirada tem.
 function podeMovimentar(user) {
     if (sim(user?.app_so_retirada)) return true;
@@ -50,25 +85,25 @@ export function gruposDoMenu(user, rota) {
     const nf = podeLerNF(user);
     const admin = sim(user?.is_admin);
     const grupos = [
-        { chave: 'mov', icone: '🔄', rotulo: 'Movimento', itens: [
-            movimenta && { chave: 'fila', icone: '📤', rotulo: 'Retirada', tela: 'FilaSaida' },
-            movimenta && { chave: 'devolucao', icone: '📥', rotulo: 'Devolução', tela: 'Devolucao' },
-            movimenta && !soRetirada && { chave: 'custodia', icone: '🧰', rotulo: 'Custódia', tela: 'Custodia' },
+        { chave: 'mov', icone: ICONES.movimento, rotulo: 'Movimento', itens: [
+            movimenta && { chave: 'fila', icone: ICONES.retirada, rotulo: 'Retirada', tela: 'FilaSaida' },
+            movimenta && { chave: 'devolucao', icone: ICONES.devolucao, rotulo: 'Devolução', tela: 'Devolucao' },
+            movimenta && !soRetirada && { chave: 'custodia', icone: ICONES.custodia, rotulo: 'Custódia', tela: 'Custodia' },
         ] },
-        { chave: 'nf', icone: '🧾', rotulo: 'Notas', itens: [
-            nf && { chave: 'digitalizar', icone: '📷', rotulo: 'Digitalizar NF', tela: 'LerNF', params: { acao: 'digitalizar' } },
-            nf && { chave: 'lernf', icone: '📄', rotulo: 'Ler NF', tela: 'LerNF' },
-            nf && { chave: 'pre', icone: '🖼️', rotulo: 'Pré-cadastrados', tela: 'PreCadastrados' },
+        { chave: 'nf', icone: ICONES.notas, rotulo: 'Notas', itens: [
+            nf && { chave: 'digitalizar', icone: ICONES.digitalizar, rotulo: 'Digitalizar NF', tela: 'LerNF', params: { acao: 'digitalizar' } },
+            nf && { chave: 'lernf', icone: ICONES.lernf, rotulo: 'Ler NF', tela: 'LerNF' },
+            nf && { chave: 'pre', icone: ICONES.precadastro, rotulo: 'Pré-cadastrados', tela: 'PreCadastrados' },
         ] },
-        { chave: 'estoque', icone: '📦', rotulo: 'Estoque', itens: [
-            { chave: 'inicio', icone: '🏠', rotulo: 'Início', tela: 'Estoque' },
-            { chave: 'sera', icone: '🔎', rotulo: 'Será que temos!?', tela: 'SeraQueTemos' },
+        { chave: 'estoque', icone: ICONES.estoque, rotulo: 'Estoque', itens: [
+            { chave: 'inicio', icone: ICONES.inicio, rotulo: 'Início', tela: 'Estoque' },
+            { chave: 'sera', icone: ICONES.sera, rotulo: 'Será que temos!?', tela: 'SeraQueTemos' },
         ] },
-        { chave: 'avisos', icone: '🔔', rotulo: 'Avisos', itens: [{ chave: 'avisos', icone: '🔔', rotulo: 'Avisos', tela: 'Notifications' }] },
-        { chave: 'mais', icone: '⚙️', rotulo: 'Mais', itens: [
-            { chave: 'computador', icone: '💻', rotulo: 'Entrar no computador', tela: 'EntrarComputador' },
-            admin && !soRetirada && { chave: 'relatorios', icone: '📊', rotulo: 'Relatórios', tela: 'Reports' },
-            !soRetirada && { chave: 'painel', icone: '🗂️', rotulo: 'Painel', tela: 'Menu' },
+        { chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', itens: [{ chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', tela: 'Notifications' }] },
+        { chave: 'mais', icone: ICONES.mais, rotulo: 'Mais', itens: [
+            { chave: 'computador', icone: ICONES.computador, rotulo: 'Entrar no computador', tela: 'EntrarComputador' },
+            admin && !soRetirada && { chave: 'relatorios', icone: ICONES.relatorios, rotulo: 'Relatórios', tela: 'Reports' },
+            !soRetirada && { chave: 'painel', icone: ICONES.painel, rotulo: 'Painel', tela: 'Menu' },
         ] },
     ];
     return grupos
@@ -312,11 +347,11 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
     const R = ANEL2[1];
     const caixa = { position: 'absolute', left: cx - R, top: cy - R, width: R * 2, height: R * 2 };
     // Ícone dentro da caixa do anel (coordenadas da caixa), para crescer junto com ela.
-    const icone = (texto, fatia, raio, chave, numero) => {
+    const icone = (imagem, fatia, raio, chave, numero, fundoDaFatia) => {
         const ponto = noAnel(fatia, raio);
         return (
             <View key={chave} pointerEvents="none" style={[styles.icone, { left: ponto.x - (cx - R) - 20, top: ponto.y - (cy - R) - 20 }]}>
-                <Text style={styles.iconeTexto}>{texto}</Text>
+                <Image source={imagem} style={[styles.iconeImagem, { tintColor: corDoIcone(fundoDaFatia) }]} resizeMode="contain" />
                 <Contador numero={numero} />
             </View>
         );
@@ -346,7 +381,7 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
                             return <Path key={sub[i].chave} d={caminhoDaFatia(R, ANEL2[0], ANEL2[1], a0 + FOLGA / 2, a1 - FOLGA / 2)} fill={heroPalette.primary} stroke={heroPalette.bg} strokeWidth={1} />;
                         })}
                     </Svg>
-                    {sub.map((item, i) => icone(item.icone, fatiasSub[i], (ANEL2[0] + ANEL2[1]) / 2, `si-${item.chave}`, contadorDe(item.chave)))}
+                    {sub.map((item, i) => icone(item.icone, fatiasSub[i], (ANEL2[0] + ANEL2[1]) / 2, `si-${item.chave}`, contadorDe(item.chave), heroPalette.primary))}
                 </Animated.View>
             ) : null}
 
@@ -359,7 +394,7 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
                             return <Path key={grupos[i].chave} d={caminhoDaFatia(R, ANEL1[0], ANEL1[1], a0 + FOLGA / 2, a1 - FOLGA / 2)} fill={realce ? heroPalette.warning : heroPalette.primaryStrong} stroke={heroPalette.bg} strokeWidth={1} />;
                         })}
                     </Svg>
-                    {grupos.map((grupo, i) => icone(grupo.icone, fatias[i], (ANEL1[0] + ANEL1[1]) / 2 + 6, `gi-${grupo.chave}`, contadorDe(grupo.chave)))}
+                    {grupos.map((grupo, i) => icone(grupo.icone, fatias[i], (ANEL1[0] + ANEL1[1]) / 2 + 6, `gi-${grupo.chave}`, contadorDe(grupo.chave), i === indiceAberto ? heroPalette.warning : heroPalette.primaryStrong))}
                 </Animated.View>
             ) : null}
 
@@ -389,7 +424,7 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
 const styles = StyleSheet.create({
     fundo: { backgroundColor: 'rgba(2, 6, 23, 0.6)' },
     icone: { position: 'absolute', width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-    iconeTexto: { fontSize: 22 },
+    iconeImagem: { width: 26, height: 26 },
     contador: { position: 'absolute', top: -4, right: -6, minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
     contadorTexto: { color: '#fff', fontSize: 10, fontWeight: '900' },
     rotulo: { position: 'absolute', maxWidth: 180 },
