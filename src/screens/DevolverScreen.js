@@ -278,7 +278,11 @@ export default function DevolverScreen({ navigation, route }) {
             setDone({
                 title: 'Devolução registrada',
                 itemName: item?.descricao || item?.nome || 'Item',
-                summary: `${textoQuantidade} • saldo agora: ${novoSaldoFormatado}`,
+                summary: `${textoQuantidade} • saldo agora: ${novoSaldoFormatado}${
+                    isFerramenta && result.data?.responsabilidade
+                        ? `\nResponsabilidade compartilhada: ${result.data.responsabilidade}`
+                        : ''
+                }`,
                 photoUri: resolvePhotoUri(item),
                 message: mensagem,
                 newLabel: 'Nova devolução',
