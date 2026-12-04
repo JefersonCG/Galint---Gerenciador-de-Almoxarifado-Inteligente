@@ -81,7 +81,7 @@ from ..models import (
 )
 from ..utils.time_service import TimeService
 from . import nf_ocr
-from .nome_na_nf import nome_na_nf
+from .nome_na_nf import ean_na_nf, nome_na_nf
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +132,19 @@ class CatalogItem:
     norm: str
     fator_embalagem: float | None = None
     unidade_documental: str | None = None
+    ean: str | None = None
+
+
+def _ean_candidates(value: Any) -> set[str]:
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) not in {8, 12, 13, 14}:
+        return set()
+    candidates = {digits}
+    if len(digits) == 12:
+        candidates.add(f"0{digits}")
+    elif len(digits) in {13, 14} and digits.startswith("0"):
+        candidates.add(digits[1:])
+    return candidates
 
 
 def load_catalog() -> list[CatalogItem]:
@@ -147,6 +160,7 @@ def load_catalog() -> list[CatalogItem]:
                 str(item.codigo_item), item.descricao or "", item.marca or "", item.unidade or "",
                 _tokens(text), _normalize(item.descricao),
                 packaging.get("fator_embalagem"), packaging.get("unidade_documental"),
+                item.ean,
             )
         )
     return catalog
@@ -186,6 +200,16 @@ def suggest_items(
         })
 
     supplier_code = str(line.get("codigo") or "").strip()
+    nf_eans = set().union(
+        *(
+            _ean_candidates(value)
+            for value in (line.get("ean_nf"), ean_na_nf(line.get("descricao")), supplier_code)
+        )
+    )
+    if nf_eans:
+        for item in catalog:
+            if nf_eans & _ean_candidates(item.ean):
+                add(item, 1.0, "EAN cadastrado")
     if linked_code and linked_code in by_code:
         add(by_code[linked_code], 1.0, "ligado antes")
     if supplier_code and supplier_code in by_code:
@@ -342,15 +366,7 @@ def enrich_reading(result: dict[str, Any]) -> dict[str, Any]:
         result["ja_lancada"] = {"id": existing.id_documento, "numero": existing.numero_documento}
     else:
         result["parecidas"] = documentos_parecidos(result)
-    cnpj = re.sub(r"\D", "", header.get("cnpj_emitente") or "")
-    links: dict[str, str] = {}
-    if cnpj:
-        links = {row.codigo_fornecedor: row.codigo_item for row in NFItemVinculo.query.filter_by(cnpj_fornecedor=cnpj).all()}
-    catalog = load_catalog()
-    for line in result["itens"]:
-        line["sugestoes"] = suggest_items(line, catalog, linked_code=links.get(str(line.get("codigo") or "").strip()))
-        best = line["sugestoes"][0] if line["sugestoes"] else None
-        line["acao"] = best["codigo"] if best and best["score"] >= AUTO_LINK_SCORE else "novo"
+    catalog = suggest_catalog_items(result)
     if existing is None:
         _ligar_ao_que_ja_entrou(result, catalog)
     return result
@@ -484,6 +500,28 @@ def load_result(reading: NFLeitura) -> dict[str, Any]:
         return json.loads(reading.resultado_json or "{}")
     except ValueError:
         return {}
+
+
+def suggest_catalog_items(result: dict[str, Any]) -> list[CatalogItem]:
+    """Recalcula os vínculos sugeridos com o cadastro atual, inclusive EANs novos."""
+    header = result.get("cabecalho") or {}
+    cnpj = re.sub(r"\D", "", header.get("cnpj_emitente") or "")
+    links: dict[str, str] = {}
+    if cnpj:
+        links = {
+            row.codigo_fornecedor: row.codigo_item
+            for row in NFItemVinculo.query.filter_by(cnpj_fornecedor=cnpj).all()
+        }
+    catalog = load_catalog()
+    for line in result.get("itens", []):
+        line["sugestoes"] = suggest_items(
+            line,
+            catalog,
+            linked_code=links.get(str(line.get("codigo") or "").strip()),
+        )
+        best = line["sugestoes"][0] if line["sugestoes"] else None
+        line["acao"] = best["codigo"] if best and best["score"] >= AUTO_LINK_SCORE else "novo"
+    return catalog
 
 
 def _save_result(reading: NFLeitura, result: dict[str, Any]) -> None:
@@ -907,9 +945,12 @@ def entradas_anteriores(codigo: str) -> dict[str, Any]:
     por NF ("disponivel"), porque uma entrada antiga grande pode ser a soma de várias compras.
     """
     codigo = str(codigo or "").strip()
-    item = db.session.get(Item, codigo) if codigo else None
+    from .item_lookup_service import find_item_by_code_or_ean
+
+    item = find_item_by_code_or_ean(codigo)
     if item is None:
         return {"codigo": codigo, "descricao": "", "saldo": 0.0, "unidade": "", "entradas": []}
+    codigo = str(item.codigo_item)
     unidade = _UNIT_SHORT.get(str(item.unidade or "").strip().lower(), str(item.unidade or "").strip().lower())
     saldo = float(
         db.session.query(db.func.coalesce(db.func.sum(StockMovement.quantity_base), 0.0))
@@ -997,12 +1038,16 @@ def lancar_leitura(reading: NFLeitura, header: dict[str, Any], lines: list[dict[
     if not selected:
         raise ValueError("Marque ao menos um item para lançar.")
     ja_no_estoque: dict[int, StockMovement] = {}
+    from .item_lookup_service import find_item_by_code_or_ean
+
     for line in selected:
         if not (float(line.get("quantidade") or 0) > 0):
             raise ValueError(f"Item {line['n']}: informe a quantidade.")
         if line.get("acao") != "novo":
-            if not line.get("codigo_item") or db.session.get(Item, line["codigo_item"]) is None:
+            item_model = find_item_by_code_or_ean(line.get("codigo_item"))
+            if item_model is None:
                 raise ValueError(f"Item {line['n']}: item do GALINT não encontrado.")
+            line["codigo_item"] = str(item_model.codigo_item)
             movimento_id = line.get("movimento_existente")
             if movimento_id:
                 disponiveis = {row["id"] for row in entradas_anteriores(line["codigo_item"])["entradas"]}

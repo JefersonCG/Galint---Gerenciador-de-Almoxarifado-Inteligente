@@ -10,6 +10,7 @@
 {%- endmacro %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/nf-prova-real.css', v='20261204') }}">
 {% endblock %}
 {% block content %}
 {% from 'nf/_abas.html' import nf_abas with context %}
@@ -91,7 +92,7 @@
                         {# Nome na NF × nome no GALINT (26/11/2026): à esquerda o produto como está na NF, fixo; o nome do
                            GALINT é o do item escolhido, ou o campo "Nome no GALINT" quando é item novo. #}
                         {% set nome_nf = (item.nome_nf or item.descricao or '')|upper %}
-                        <tr data-line="{{ n }}" data-nf-total="{{ item.valor_total if item.valor_total is not none else '' }}" data-nome-nf="{{ nome_nf }}">
+                        <tr data-line="{{ n }}" data-nf-total="{{ item.valor_total if item.valor_total is not none else '' }}" data-nome-nf="{{ nome_nf }}" data-recognized="{{ '1' if item.acao != 'novo' else '0' }}">
                             <td><input class="form-check-input" type="checkbox" name="incluir_{{ n }}" value="1" {% if not done %}checked{% else %}disabled{% endif %} aria-label="Lançar item {{ n }}"></td>
                             <td>
                                 <div class="fw-semibold small">{{ nome_nf }}</div>
@@ -148,7 +149,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/nf-prova-real.js', v='20261124') }}"></script>
+<script src="{{ url_for('static', filename='js/nf-prova-real.js', v='20261204') }}"></script>
 <script src="{{ url_for('static', filename='js/nome-padrao.js', v='20261124') }}"></script>
 <script>
 // Conferência: total de cada linha (qtd x unitário), em vermelho quando não bate com o total lido na NF;
@@ -171,6 +172,27 @@
     // Prova real (24/11/2026): item do GALINT com embalagem mostra quanto entra no estoque, e o "Lançar"
     // pergunta se o cálculo é este mesmo. Itens vindos da busca "Outro item…" ficam guardados aqui.
     const knownItems = {};
+    function rowRecognized(row) {
+        const select = row.querySelector('[data-role="acao"]');
+        if (!select || select.value === 'novo') return false;
+        if (select.value === 'outro') {
+            return row.dataset.stockResolved === '1' ||
+                Boolean(knownItems[(row.querySelector('[data-role="outro"]')?.value || '').trim()]);
+        }
+        return true;
+    }
+
+    function reorderRows() {
+        const tbody = form.querySelector('tbody');
+        const rows = [...tbody.querySelectorAll('tr[data-line]')];
+        rows.sort((a, b) => Number(!rowRecognized(a)) - Number(!rowRecognized(b)) ||
+            Number(a.dataset.line) - Number(b.dataset.line));
+        rows.forEach((row) => {
+            row.dataset.recognized = rowRecognized(row) ? '1' : '0';
+            tbody.appendChild(row);
+        });
+    }
+
     function rowProof(row) {
         const P = window.GalintProvaReal;
         const select = row.querySelector('[data-role="acao"]');
@@ -282,6 +304,7 @@
         const isOther = row.querySelector('[data-role="acao"]').value === 'outro';
         nomeItem.textContent = isOther ? (data.descricao || '') : '';
         nomeItem.classList.toggle('d-none', !(isOther && data.descricao));
+        row.dataset.stockResolved = isOther && data.descricao ? '1' : '';
         select.innerHTML = '<option value="">Entrar no estoque</option>';
         data.entradas.forEach((entry) => {
             const option = document.createElement('option');
@@ -303,6 +326,7 @@
         if (row.dataset.stockCode !== code) {
             row.dataset.stockCode = code;
             row.dataset.stockTouched = '';
+            row.dataset.stockResolved = '';
         }
         if (!code) {
             box.classList.replace('d-flex', 'd-none');
@@ -319,7 +343,10 @@
             box.classList.replace('d-flex', 'd-none');
             return;
         }
-        if (row.dataset.stockCode === code) fillStock(row, stockCache[code]);
+        if (row.dataset.stockCode === code) {
+            fillStock(row, stockCache[code]);
+            reorderRows();
+        }
     }
 
     form.addEventListener('input', (event) => {
@@ -343,6 +370,7 @@
             nomeGalint.classList.toggle('d-none', event.target.value !== 'novo');
             nomeGalint.required = event.target.value === 'novo';
             if (!isOther) cell.querySelector('[data-role="nome-item"]').classList.add('d-none');
+            cell.closest('tr').dataset.stockResolved = '';
         }
         if (event.target.matches('[data-role="estoque"]')) {
             const row = event.target.closest('tr[data-line]');
@@ -352,8 +380,10 @@
         recalc();
         const row = event.target.closest('tr[data-line]');
         if (row && event.target.matches('[data-role="acao"], [data-role="outro"]')) loadStock(row);
+        if (row && event.target.matches('[data-role="acao"], [data-role="outro"]')) reorderRows();
     });
     recalc();
+    reorderRows();
     form.querySelectorAll('tr[data-line]').forEach((row) => loadStock(row));
 
     window.GalintProvaReal?.guardSubmit(form, () => {

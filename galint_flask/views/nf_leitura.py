@@ -122,16 +122,21 @@ def conferir(reading_id: int):
         flash(STATUS_LABELS.get(reading.status, reading.status) + (f": {reading.mensagem}" if reading.mensagem else "."), "warning")
         return redirect(url_for("nf_leitura.index"))
     result = service.load_result(reading)
+    service.suggest_catalog_items(result)
+    items = sorted(
+        result.get("itens", []),
+        key=lambda item: (item.get("acao") == "novo", int(item.get("n") or 0)),
+    )
     # Prova real (24/11/2026): embalagem atual de cada item sugerido (vale também para leituras antigas).
     from ..services.item_lookup_service import carregar_modelos, packaging_proof_fields
 
-    sugestoes = [s for item in result.get("itens", []) for s in item.get("sugestoes", [])]
+    sugestoes = [s for item in items for s in item.get("sugestoes", [])]
     modelos = carregar_modelos(sorted({str(s.get("codigo") or "") for s in sugestoes if s.get("codigo")}))
     for sugestao in sugestoes:
         sugestao.update(packaging_proof_fields(modelos.get(str(sugestao.get("codigo") or ""))))
     parecidas = [] if result.get("lancamento", {}).get("linhas") else service.documentos_parecidos(result)
     # Nome do produto na NF, sem o que o PDF junta ("- EAN … - Cód. Forn …"), e o EAN dele (26/11/2026).
-    for item in result.get("itens", []):
+    for item in items:
         item["nome_nf"] = nome_na_nf(item.get("descricao")) or item.get("descricao")
         item["ean_nf"] = ean_na_nf(item.get("descricao"))
         pesquisa = [
@@ -147,7 +152,7 @@ def conferir(reading_id: int):
         result=result,
         parecidas=parecidas,
         header=service._header_with_file_number(result.get("cabecalho", {}), reading.arquivo_nome),
-        items=result.get("itens", []),
+        items=items,
         launched=set(result.get("lancamento", {}).get("linhas", [])),
         today=date.today().isoformat(),
     )
@@ -344,7 +349,9 @@ def buscar_itens():
     query = str(request.args.get("q") or "").strip()
     if len(query) < 2:
         return jsonify([])
-    exact = db.session.get(Item, query)
+    from ..services.item_lookup_service import find_item_by_code_or_ean
+
+    exact = find_item_by_code_or_ean(query)
     found = []
     if exact is not None:
         from ..services.item_lookup_service import packaging_proof_fields

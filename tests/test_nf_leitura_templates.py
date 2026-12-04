@@ -14,7 +14,7 @@ from galint_flask.services import nf_ocr
 from tests.danfe_sample import build_danfe_pdf
 
 TEMPLATES = "galint_flask/templates"
-BASE = "<html>{% block title %}{% endblock %}{% block content %}{% endblock %}{% block scripts %}{% endblock %}</html>"
+BASE = "<html>{% block title %}{% endblock %}{% block extra_css %}{% endblock %}{% block content %}{% endblock %}{% block scripts %}{% endblock %}</html>"
 
 
 @pytest.fixture(scope="module")
@@ -51,7 +51,7 @@ def test_review_page_renders_compact_form(env, result):
     assert 'name="valor_unitario_1" inputmode="decimal" value="289,90"' in html
     assert 'name="valor_unitario_6" inputmode="decimal" value="0,35"' in html
     assert '<option value="FITA001" data-fator="20.0" data-unidade-doc="rolo" data-unidade-base="Metro" data-converte="true" selected>FITA ISOLANTE 19MM 20M · 3M · Metro (81%)</option>' in html
-    assert 'js/nf-prova-real.js' in html and 'data-role="prova"' in html  # prova real (24/11/2026)
+    assert 'js/nf-prova-real.js' in html and 'css/nf-prova-real.css' in html and 'data-role="prova"' in html
     assert html.count("Item novo (pré-cadastro)") == 6
     # Estoque (26/11/2026): saldo e "Já entrou …" por linha, preenchidos pela rota nf_leitura.estoque_do_item.
     assert html.count('name="estoque_') == 6 and 'name="estoque_4"' in html

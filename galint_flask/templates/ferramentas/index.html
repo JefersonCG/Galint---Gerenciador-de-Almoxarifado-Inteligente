@@ -80,7 +80,11 @@
             <tbody>
                 {% for linha in painel.linhas %}
                 <tr>
-                    <td><strong>{{ linha.nome }}</strong> <span class="gf-muted">{{ linha.matricula }}</span></td>
+                    <td>
+                        <a class="ferr-colaborador-ficha" href="{{ url_for('tool_custody.employee_detail', matricula=linha.matricula) }}" data-workspace-skip="1" title="Abrir ficha e histórico do colaborador">
+                            <strong>{{ linha.nome }}</strong> <span class="gf-muted">{{ linha.matricula }}</span>
+                        </a>
+                    </td>
                     <td class="gf-muted">{{ linha.grupo or '—' }}</td>
                     <td>{% if linha.bolsa %}<span class="gf-chip ok" title="{{ linha.bolsa }}"><i class="bi bi-briefcase"></i> Sim</span>{% elif linha.tem_kit %}<span class="gf-chip">Sem bolsa</span>{% else %}—{% endif %}</td>
                     <td class="text-center text-nowrap">{{ linha.permanentes }} · {{ linha.diarias }}</td>

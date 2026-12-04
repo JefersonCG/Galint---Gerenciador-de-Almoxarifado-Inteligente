@@ -64,6 +64,32 @@ def carregar_modelos(codigos: list[str]) -> dict[str, Item]:
     return {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(codigos)).all()}
 
 
+def find_item_by_code_or_ean(value: str | None) -> Item | None:
+    """Resolve o código interno do item ou um EAN cadastrado nele."""
+    identifier = str(value or "").strip()
+    if not identifier:
+        return None
+
+    item = Item.query.filter_by(codigo_item=identifier).first()
+    if item is not None:
+        return item
+
+    if any(not (character.isdigit() or character in " -.") for character in identifier):
+        return None
+    digits = "".join(character for character in identifier if character.isdigit())
+    if len(digits) not in {8, 12, 13, 14}:
+        return None
+
+    candidates = {digits}
+    if len(digits) == 12:
+        candidates.add(f"0{digits}")
+    elif len(digits) in {13, 14} and digits.startswith("0"):
+        candidates.add(digits[1:])
+
+    matches = Item.query.filter(Item.ean.in_(candidates)).limit(2).all()
+    return matches[0] if len(matches) == 1 else None
+
+
 def search_items(
     query: str,
     *,

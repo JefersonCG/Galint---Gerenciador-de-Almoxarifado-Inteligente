@@ -19,6 +19,17 @@
     color: #9aa3ad;
 }
 
+.ferr-colaborador-ficha {
+    color: inherit;
+    text-decoration: none;
+}
+
+.ferr-colaborador-ficha:hover,
+.ferr-colaborador-ficha:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .ferr-sugestoes {
     position: absolute;
     left: calc(var(--bs-gutter-x) * 0.5);

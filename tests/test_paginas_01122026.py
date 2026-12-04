@@ -1,5 +1,7 @@
 """Páginas de 01/12/2026: Rede e Telegram fora das configurações, Backup + ConversionEngine numa entrada só e
 Ferramentas numa página (Central de Kits + Auditar Ferramentas por matrícula, reparo, perdas e quebras)."""
+from pathlib import Path
+
 from galint_flask import modulos_em_espera
 from galint_flask.services import ferramentas_painel
 
@@ -109,3 +111,18 @@ def test_custodia_desconhecida_vira_todos(monkeypatch):
     _kits_falsos(monkeypatch, chamadas)
     ferramentas_painel.colaboradores(custodia="qualquer", employees=[])
     assert chamadas[0]["custody_filter"] == "todos"
+
+
+def test_nome_do_colaborador_abre_a_mesma_ficha_do_botao_de_custodia():
+    template = Path(__file__).parents[1] / "galint_flask" / "templates" / "ferramentas" / "index.html"
+    html = template.read_text(encoding="utf-8")
+    assert 'href="{{ url_for(\'tool_custody.employee_detail\', matricula=linha.matricula) }}"' in html
+    assert 'href="{{ url_for(\'tool_custody.employee_detail\', matricula=linha.matricula) }}" title="Custódia"' in html
+
+
+def test_ficha_exibe_historico_completo_sem_limite_de_movimentos():
+    template = Path(__file__).parents[1] / "galint_flask" / "templates" / "tool_custody" / "detail.html"
+    html = template.read_text(encoding="utf-8")
+    assert "incluindo retiradas, devoluções, quebras e reparos de ferramentas" in html
+    assert "{% for m in ultimos %}" in html
+    assert "ultimos[:150]" not in html

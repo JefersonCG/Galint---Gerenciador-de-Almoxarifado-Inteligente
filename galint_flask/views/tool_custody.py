@@ -1,6 +1,7 @@
 """View para controle de custódia de ferramentas."""
 from __future__ import annotations
 
+from datetime import date
 from io import BytesIO
 from typing import Any
 
@@ -16,6 +17,16 @@ from ..services.tool_custody_service import _loss_damage_label, _normalize_loss_
 from ..utils.time_service import TimeService
 
 bp = Blueprint("tool_custody", __name__, url_prefix="/controle-ferramentas")
+
+
+def _returner_matricula() -> str:
+    """Usa a pessoa autenticada por padrão; só administradores podem registrar outra pessoa."""
+    matricula = str(request.form.get("matricula_devolvedor") or current_user.matricula or "").strip()
+    if matricula != str(current_user.matricula or "").strip() and not getattr(current_user, "is_admin", False):
+        raise ValueError("Somente administradores podem selecionar outro devolvedor.")
+    if not Usuario.ativos().filter_by(matricula=matricula).first():
+        raise ValueError("Colaborador devolvedor não encontrado ou inativo.")
+    return matricula
 
 
 @bp.route("/")
@@ -79,24 +90,50 @@ def employee_detail(matricula: str):
         cadastro=user_service.get_user(matricula) if aba == "cadastro" else None,
         setores=user_service.get_distinct_setores() if aba == "cadastro" else [],
         telegram_ativo=not telegram_em_espera(),
+        relatorio_inicio_padrao=TimeService.now_local().date().replace(day=1).isoformat(),
+        relatorio_fim_padrao=TimeService.now_local().date().isoformat(),
+        devolvedor_matricula=current_user.matricula,
+        devolvedor_nome=current_user.nome,
+        pode_selecionar_devolvedor=pode_gerir,
     )
 
 
 @bp.route("/funcionario/<matricula>/extrato.pdf")
 @login_required
 def employee_statement_pdf(matricula: str):
-    """Extrato completo com valores (o mesmo PDF da exclusão, sem excluir)."""
+    """Gera o relatório com valores para o intervalo escolhido."""
     from ..services.colaborador_extrato import gerar_pdf, montar_extrato
 
     if not getattr(current_user, "is_admin", False):
         flash("Só administradores geram o extrato com valores.", "warning")
         return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+    inicio_texto = str(request.args.get("data_inicio") or "").strip()
+    fim_texto = str(request.args.get("data_fim") or "").strip()
+    try:
+        inicio = date.fromisoformat(inicio_texto)
+        fim = date.fromisoformat(fim_texto)
+    except ValueError:
+        flash("Informe uma data inicial e uma data final válidas para o relatório.", "warning")
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+    if inicio > fim:
+        flash("A data inicial do relatório não pode ser posterior à data final.", "warning")
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+
     extrato = montar_extrato(matricula)
     if extrato is None:
         flash("Funcionário não encontrado", "danger")
         return redirect(url_for("ferramentas.index"))
-    pdf = gerar_pdf(extrato, gerado_por=getattr(current_user, "nome", None))
-    nome = f"EXTRATO-{matricula}-{TimeService.now_local().strftime('%Y%m%d-%H%M')}.pdf"
+    extrato.movimentos = [
+        movimento for movimento in extrato.movimentos
+        if movimento.data and inicio <= movimento.data.date() <= fim
+    ]
+    periodo = f"{inicio.strftime('%d/%m/%Y')} a {fim.strftime('%d/%m/%Y')}"
+    pdf = gerar_pdf(
+        extrato,
+        titulo=f"RELATÓRIO DE RETIRADAS E DEVOLUÇÕES · {periodo}",
+        gerado_por=getattr(current_user, "nome", None),
+    )
+    nome = f"RELATORIO-{matricula}-{inicio:%Y%m%d}-{fim:%Y%m%d}.pdf"
     return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome, max_age=0)
 
 
@@ -151,11 +188,16 @@ def return_tool(saida_id: int):
     """Registra devolução de ferramenta."""
     try:
         observacao = request.form.get("observacao", "").strip()
+        devolvedor_matricula = _returner_matricula()
         source = (request.form.get("source") or "saida").strip().lower()
         if source == "retirada_ferramenta":
-            ferramentas_service.devolver_ferramenta(saida_id, observacao or None)
+            ferramentas_service.devolver_ferramenta(
+                saida_id, observacao or None, devolvedor_matricula=devolvedor_matricula,
+            )
         else:
-            tool_custody_service.register_return(saida_id, observacao or None)
+            tool_custody_service.register_return(
+                saida_id, observacao or None, devolvedor_matricula=devolvedor_matricula,
+            )
         flash("Ferramenta devolvida com sucesso!", "success")
     except ValueError as e:
         flash(str(e), "danger")
@@ -175,11 +217,16 @@ def return_tool_api(saida_id: int):
     """Registra devolucao de ferramenta via API (sem redirect)."""
     try:
         observacao = request.form.get("observacao", "").strip()
+        devolvedor_matricula = _returner_matricula()
         source = (request.form.get("source") or "saida").strip().lower()
         if source == "retirada_ferramenta":
-            ferramentas_service.devolver_ferramenta(saida_id, observacao or None)
+            ferramentas_service.devolver_ferramenta(
+                saida_id, observacao or None, devolvedor_matricula=devolvedor_matricula,
+            )
         else:
-            tool_custody_service.register_return(saida_id, observacao or None)
+            tool_custody_service.register_return(
+                saida_id, observacao or None, devolvedor_matricula=devolvedor_matricula,
+            )
         return jsonify({"success": True, "message": "Ferramenta devolvida com sucesso"})
     except ValueError as e:
         message = str(e)

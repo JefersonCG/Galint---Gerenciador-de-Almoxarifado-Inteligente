@@ -8,6 +8,7 @@ passo" antes; escolhas: "some a pessoa, fica o histórico" e ferramenta em cust�
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
+import jinja2
 import pytest
 from flask import Flask
 from sqlalchemy.dialects.postgresql import INET, JSONB
@@ -28,7 +29,17 @@ from galint_flask.services import colaborador_exclusao, colaborador_extrato
 from galint_flask.services.users import user_service
 from galint_flask.utils.time_service import TimeService
 
-from test_nf_index_template_render import _ambiente
+
+def _ambiente():
+    app = Flask(__name__, template_folder="../galint_flask/templates")
+    app.config.update(SECRET_KEY="x", SERVER_NAME="localhost")
+    app.jinja_env.undefined = jinja2.ChainableUndefined
+    for nome in ("format_local", "number_br", "currency_br", "percent_br", "datetime_br"):
+        app.jinja_env.filters[nome] = lambda valor, *args, **kwargs: str(valor)
+    for nome in ("endpoint_exists", "build_sidebar_navigation", "system_image_path", "system_image_url", "csrf_token"):
+        app.jinja_env.globals[nome] = lambda *args, **kwargs: ""
+    app.jinja_env.globals["url_for"] = lambda endpoint, **kwargs: f"/{endpoint}"
+    return app, []
 
 
 @compiles(JSONB, "sqlite")
@@ -91,6 +102,10 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
     assert "FELIPE" in html
     assert ("Gerar PDF e excluir" in html) is pode_gerir
+    assert ("Relatório retiradas/devoluções" in html) is pode_gerir
+    assert ('id="reportRangeModal"' in html) is pode_gerir
+    assert ('name="data_inicio"' in html) is pode_gerir
+    assert ('name="data_fim"' in html) is pode_gerir
     if aba == "ferramentas":
         assert 'data-acao="devolver"' in html and "Remover custódia" not in html and "P/ diária" not in html
         # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); Telegram em espera = sem alertar.
@@ -179,6 +194,72 @@ def test_statement_has_every_step_once_with_values(app):
     assert t["sem_valor"] == 2  # a escada não tem preço
     pdf = colaborador_extrato.gerar_pdf(extrato, gerado_por="JEFERSON & CIA <ADM>")
     assert pdf.startswith(b"%PDF") and len(pdf) > 1500
+
+
+def test_statement_pdf_uses_selected_date_interval(app, monkeypatch):
+    from flask_login import LoginManager
+
+    from galint_flask.views import tool_custody
+
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
+    captured = {}
+
+    def fake_pdf(extrato, **kwargs):
+        captured["movimentos"] = [(movimento.tipo, movimento.data.date()) for movimento in extrato.movimentos]
+        captured["titulo"] = kwargs["titulo"]
+        return b"%PDF-1.4\n"
+
+    monkeypatch.setattr(colaborador_extrato, "gerar_pdf", fake_pdf)
+    response = app.test_client().get(
+        "/controle-ferramentas/funcionario/8442390562553/extrato.pdf"
+        "?data_inicio=2026-11-11&data_fim=2026-11-11"
+    )
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert captured["movimentos"] == [("Retirada de ferramenta", datetime(2026, 11, 11).date())]
+    assert "11/11/2026 a 11/11/2026" in captured["titulo"]
+    assert "RELATORIO-8442390562553-20261111-20261111.pdf" in response.headers["Content-Disposition"]
+
+
+def test_web_return_api_passes_selected_returner_and_rejects_spoofing(app, monkeypatch):
+    from flask import g
+    from flask_login import LoginManager
+
+    from galint_flask.views import tool_custody
+
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(
+        lambda request: db.session.get(Usuario, request.headers.get("X-User", ""))
+    )
+    calls = []
+    monkeypatch.setattr(
+        tool_custody.tool_custody_service,
+        "register_return",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+
+    admin = app.test_client().post(
+        "/controle-ferramentas/devolucao/123/api",
+        data={"source": "saida", "matricula_devolvedor": "8442390562553"},
+        headers={"X-User": "9840737226325"},
+    )
+    assert admin.status_code == 200 and calls[0][1]["devolvedor_matricula"] == "8442390562553"
+
+    # The fixture keeps an app context alive; clear Flask-Login's app-context cache
+    # so this request is authenticated independently, as it would be in production.
+    g.pop("_login_user", None)
+    regular_user = app.test_client().post(
+        "/controle-ferramentas/devolucao/123/api",
+        data={"source": "saida", "matricula_devolvedor": "9840737226325"},
+        headers={"X-User": "8442390562553"},
+    )
+    assert regular_user.status_code == 400, regular_user.get_json()
+    assert regular_user.get_json()["success"] is False
+    assert len(calls) == 1
 
 
 # ---------- exclusão ----------

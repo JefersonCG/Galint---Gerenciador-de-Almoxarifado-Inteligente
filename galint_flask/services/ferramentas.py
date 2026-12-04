@@ -302,7 +302,13 @@ class FerramentasService:
         except Exception:
             db.session.rollback()
     
-    def devolver_ferramenta(self, retirada_id: int, observacao: str | None = None):
+    def devolver_ferramenta(
+        self,
+        retirada_id: int,
+        observacao: str | None = None,
+        *,
+        devolvedor_matricula: str | None = None,
+    ):
         """Registra devolução de ferramenta."""
         retirada = RetiradaFerramenta.query.get(retirada_id)
         if not retirada:
@@ -314,6 +320,19 @@ class FerramentasService:
         if retirada.status == 'para_reparo':
             raise ValueError("Ferramenta está marcada para reparo")
         
+        devolvedor = str(devolvedor_matricula or retirada.matricula).strip()
+        if devolvedor != str(retirada.matricula or "").strip():
+            titular_usuario = Usuario.query.get(retirada.matricula)
+            devolvedor_usuario = Usuario.query.get(devolvedor)
+            titular_nome = titular_usuario.nome if titular_usuario else retirada.matricula
+            devolvedor_nome = devolvedor_usuario.nome if devolvedor_usuario else devolvedor
+            observacao = " | ".join(
+                part for part in (
+                    f"Retirado por: {titular_nome}",
+                    f"Devolvido por: {devolvedor_nome}",
+                    observacao,
+                ) if part
+            )
         retirada.registrar_devolucao(observacao)
         db.session.commit()
         _invalidate_tool_runtime_views()

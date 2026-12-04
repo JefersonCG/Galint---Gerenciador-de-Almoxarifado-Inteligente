@@ -189,7 +189,8 @@ def test_nf_ean_is_saved_on_item_and_google_search_uses_nf_identifiers(client, m
     monkeypatch.setattr(view, "render_template", lambda _template, **context: (rendered.update(context), "ok")[1])
     response = client.get(f"/nf/leitura/{reading.id}")
     assert response.get_data(as_text=True) == "ok"
-    query = parse_qs(urlsplit(rendered["items"][0]["google_search_url"]).query)["q"][0]
+    line = next(item for item in rendered["items"] if item["n"] == 1)
+    query = parse_qs(urlsplit(line["google_search_url"]).query)["q"][0]
     assert "CABO FLEXIVEL 2,5MM AZUL ROLO 100M" in query
     assert "NCM 85444900" in query and "EAN 7891234567895" in query and "código 000123" in query
 
@@ -201,6 +202,55 @@ def test_nf_ean_is_saved_on_item_and_google_search_uses_nf_identifiers(client, m
     item = Item.query.filter_by(ean="7891234567895").one()
     assert item.pre_cadastro_pendente is True
     assert item.to_dict()["ean"] == "7891234567895"
+
+
+def test_nf_ean_finds_existing_item_by_ean_in_search_stock_and_launch(client, monkeypatch):
+    from galint_flask.services import nf_leitura_service as service
+    from galint_flask.views import nf_leitura as view
+
+    db.session.add(Item(
+        codigo_item="SIFAO001",
+        descricao="SIFÃO AJUSTÁVEL",
+        unidade="Unidade",
+        categoria="Hidráulica",
+        setor="ALMOXARIFADO",
+        ean="7898482242246",
+    ))
+    db.session.commit()
+    reading = _send_sample(client)
+    result = service.load_result(reading)
+    result["itens"][0]["descricao"] += " - EAN 7898482242246"
+    service._save_result(reading, result)
+    db.session.commit()
+
+    refreshed = service.load_result(reading)
+    service.suggest_catalog_items(refreshed)
+    assert refreshed["itens"][0]["acao"] == "SIFAO001"
+    assert refreshed["itens"][0]["sugestoes"][0]["descricao"] == "SIFÃO AJUSTÁVEL"
+    rendered = {}
+    monkeypatch.setattr(view, "render_template", lambda _template, **context: (rendered.update(context), "ok")[1])
+    page = client.get(f"/nf/leitura/{reading.id}")
+    assert page.get_data(as_text=True) == "ok"
+    assert [item["n"] for item in rendered["items"][:2]] == [1, 2]
+
+    search = client.get("/nf/leitura/itens?q=7898482242246")
+    assert search.status_code == 200
+    assert search.get_json()[0]["codigo"] == "SIFAO001"
+    assert search.get_json()[0]["descricao"] == "SIFÃO AJUSTÁVEL"
+
+    stock = client.get("/nf/leitura/estoque/7898482242246")
+    assert stock.status_code == 200
+    assert stock.get_json()["codigo"] == "SIFAO001"
+
+    form = _launch_form(reading, {
+        "acao_1": "outro",
+        "outro_1": "7898482242246",
+        **{f"incluir_{n}": "" for n in range(2, 7)},
+    })
+    response = client.post(f"/nf/leitura/{reading.id}/lancar", data=form)
+    assert response.status_code == 302
+    assert not [message for message in _flashes(client) if "item do GALINT não encontrado" in message]
+    assert DocumentoEntradaEstoqueItem.query.one().codigo_item == "SIFAO001"
 
 
 def test_same_nf_cannot_be_launched_twice(client):

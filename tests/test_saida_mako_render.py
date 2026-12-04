@@ -36,6 +36,24 @@ def _render(admin: bool, nome: str = "JEFERSON DOS SANTOS") -> str:
         return _lookup.get_template("movements/saida.mako").render(**contexto)
 
 
+def _render_saidas_hub() -> str:
+    app = Flask(__name__)
+    app.config.update(SECRET_KEY="x", SERVER_NAME="localhost")
+    usuario = SimpleNamespace(is_authenticated=True, is_admin=True, nome="TESTE", matricula="1", setor="", cargo="", username="teste")
+    contexto = dict(
+        url_for=lambda endpoint, **k: "/" + endpoint,
+        current_user=usuario,
+        get_flashed_messages=lambda **k: [],
+        request=SimpleNamespace(path="/movimentos/registro-de-saidas", endpoint="movements.saidas_hub", args={}, url_rule=None, full_path="/movimentos/registro-de-saidas"),
+        system_name="GALINT",
+        tojson=lambda valor: json.dumps(valor),
+        endpoint_exists=lambda nome: True,
+        build_sidebar_navigation=lambda: {"entries": [], "footer_user_label": "TESTE"},
+    )
+    with app.test_request_context("/movimentos/registro-de-saidas"):
+        return _lookup.get_template("movements/saidas_hub.mako").render(**contexto)
+
+
 @pytest.mark.parametrize("admin, esperado", [(True, "true"), (False, "false")])
 def test_stock_edit_only_for_admins(admin, esperado):
     html = _render(admin)
@@ -53,6 +71,13 @@ def test_whatsapp_share_icon_and_registered_window():
     assert json.loads(linha) == 'JOSÉ "ZÉ" D\'ÁVILA'
     assert "mostrarSaidaRegistrada(gruposRegistrados);" in html
     assert "alert('✓ Saídas registradas com sucesso.');" not in html
+
+
+def test_modal_keeps_the_embedded_form_space_reserved():
+    html = _render_saidas_hub()
+    assert "const panelHeight = panel.getBoundingClientRect().height;" in html
+    assert "panel.style.height = panelHeight + 'px';" in html
+    assert "panel.style.height = previousStyles.panelHeight;" in html
 
 
 def test_whatsapp_message_format_and_photos():
@@ -87,4 +112,3 @@ def test_whatsapp_sends_the_image_card():
     assert "navigator.share({ files: [cartao] })" in html
     assert "return compartilharComTexto(listaGrupos);" in html
     assert "cartaoDaSaida(gruposRegistrados)" in html  # a prévia da janela Saídas registradas é o cartão
-

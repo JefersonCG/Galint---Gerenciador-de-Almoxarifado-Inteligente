@@ -93,7 +93,7 @@
     function ensureModal() {
         if (modal) return modal;
         const element = document.createElement('div');
-        element.className = 'modal fade';
+        element.className = 'modal fade nf-prova-real-modal';
         element.tabIndex = -1;
         element.setAttribute('aria-hidden', 'true');
         element.innerHTML = `
@@ -103,7 +103,7 @@
                         <h5 class="modal-title">Prova real</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
                     </div>
-                    <div class="modal-body"><div data-prova-lines class="d-grid gap-2"></div>
+                    <div class="modal-body"><div data-prova-lines class="nf-prova-real-lines"></div>
                         <div class="fw-semibold mt-3">O cálculo é este mesmo?</div></div>
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Corrigir</button>
@@ -122,11 +122,13 @@
         const { element, instance } = ensureModal();
         const body = element.querySelector('[data-prova-lines]');
         body.innerHTML = lines.map((line) => `
-            <div class="${line.suspicious ? 'alert alert-warning mb-0 py-2' : ''}">
-                ${line.label ? `<div class="fw-semibold">${escapeHtml(line.label)}</div>` : ''}
-                <div>${escapeHtml(line.stockText)}</div>
-                ${line.moneyText ? `<div>${escapeHtml(line.moneyText)}</div>` : ''}
-                ${line.suspicious ? `<div class="small mt-1">${escapeHtml(line.hint)}</div>` : ''}
+            <div class="nf-prova-real-line${line.suspicious ? ' is-suspicious' : ''}">
+                ${line.label ? `<div class="nf-prova-real-label">${escapeHtml(line.label)}</div>` : ''}
+                <div class="nf-prova-real-calculation">
+                    <span>${escapeHtml(line.stockText)}</span>
+                    ${line.moneyText ? `<span>${escapeHtml(line.moneyText)}</span>` : ''}
+                </div>
+                ${line.suspicious ? `<div class="nf-prova-real-hint">${escapeHtml(line.hint)}</div>` : ''}
             </div>`).join('');
         if (!instance) {
             const text = lines.map((line) => [line.label, line.stockText, line.moneyText, line.hint].filter(Boolean).join('\n')).join('\n\n');

@@ -268,18 +268,24 @@
         function showModalOnScreen(frame) {
             marcarModalAberto(frame, true);
             if (frameStylesBeforeModal.has(frame)) return;
+            const panelHeight = panel.getBoundingClientRect().height;
             frameStylesBeforeModal.set(frame, {
-                position: frame.style.position,
-                top: frame.style.top,
-                right: frame.style.right,
-                bottom: frame.style.bottom,
-                left: frame.style.left,
-                width: frame.style.width,
-                height: frame.style.height,
-                zIndex: frame.style.zIndex,
-                margin: frame.style.margin,
-                maxWidth: frame.style.maxWidth
+                frame: {
+                    position: frame.style.position,
+                    top: frame.style.top,
+                    right: frame.style.right,
+                    bottom: frame.style.bottom,
+                    left: frame.style.left,
+                    width: frame.style.width,
+                    height: frame.style.height,
+                    zIndex: frame.style.zIndex,
+                    margin: frame.style.margin,
+                    maxWidth: frame.style.maxWidth
+                },
+                panelHeight: panel.style.height
             });
+            // Keep the iframe's original space in the page while it is fixed over the viewport.
+            panel.style.height = panelHeight + 'px';
             Object.assign(frame.style, {
                 position: 'fixed',
                 top: '0',
@@ -298,7 +304,8 @@
             marcarModalAberto(frame, false);
             const previousStyles = frameStylesBeforeModal.get(frame);
             if (!previousStyles) return;
-            Object.assign(frame.style, previousStyles);
+            Object.assign(frame.style, previousStyles.frame);
+            panel.style.height = previousStyles.panelHeight;
             frameStylesBeforeModal.delete(frame);
             setFrameHeight(frame);
         }
