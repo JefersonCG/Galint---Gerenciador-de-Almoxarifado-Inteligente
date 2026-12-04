@@ -21,6 +21,7 @@ O GALINT da rede local continua em `http://10.0.0.245:5000`, como hoje. O proces
 - roda com a configuração de produção: sem `DEBUG` e com cookie seguro próprio (`galint_publico`);
 - não mostra o traceback na página de erro;
 - conta as tentativas de login pelo IP real (`CF-Connecting-IP`);
+- permite entrar no Almoxarifado por QR no app ou por matrícula e senha no navegador; o acesso gerencial continua exclusivo do QR;
 - não roda os serviços de fundo (agendador, backup diário). Eles continuam uma vez só, no processo da rede local.
 
 Atrás do túnel, todo acesso chega como se viesse do próprio computador. Por isso o processo publicado **bloqueia** o que só vale no computador:
@@ -75,7 +76,7 @@ O que ia para o Telegram vira **aviso do GALINT** (o 🔔 do app e do site) da p
 
 - `https://galint-almoxarifado.com.br/api/health` responde `"status": "ok"`.
 - `https://www.galint-almoxarifado.com.br` leva para `https://galint-almoxarifado.com.br`.
-- O login abre e entra, pelo celular fora da Wi-Fi.
+- O login abre e entra pelo QR ou por matrícula e senha, no celular fora da Wi-Fi.
 - `https://galint-almoxarifado.com.br/telegram/webhook` responde 404.
 - **App (2.7.5 ou mais nova):** em ⚙ Servidor, escreva `galint-almoxarifado.com.br` em **Endereço** (a porta é ignorada), toque **Testar** e depois **Salvar**. Com o endereço publicado, o app funciona dentro e fora da rede.
 - **Saída do site:** pelo endereço publicado (https), o compartilhar do WhatsApp manda as fotos junto com o texto.
@@ -84,6 +85,7 @@ O que ia para o Telegram vira **aviso do GALINT** (o 🔔 do app e do site) da p
 
 - O túnel só expõe o processo publicado. O PostgreSQL e o GALINT da rede local continuam fechados à internet.
 - 5 senhas erradas em 15 minutos bloqueiam a pessoa e o IP por 15 minutos, no site e no app (`services/login_tentativas.py`).
+- No endereço publicado, a opção **Digitável** fica disponível para o Almoxarifado; as contas de teste continuam bloqueadas.
 - Desde 01/12/2026, pedem login as rotas que respondiam sem ele:
   - a foto do item por link, que deixava o servidor baixar qualquer endereço;
   - o cálculo de estoque;

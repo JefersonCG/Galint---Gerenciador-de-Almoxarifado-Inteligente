@@ -2,7 +2,7 @@
 
 Pedido do usuário: "deixa Morador, Mensageria e Administração em total standby no código, pois futuramente
 colocaremos o SGP rodando junto no mesmo DNS; será uma extensão, sendo que fora do GALINT: vai pegar uma carona". No
-mesmo dia, o login virou só QR, sem os botões de módulo (Almoxarifado, Mensageria, Administração, Morador).
+mesmo dia, os botões de módulo (Almoxarifado, Mensageria, Administração, Morador) saíram do login.
 
 O código desses módulos fica inteiro, mas parado:
 - as rotas respondem 404 (o blueprint continua registrado: telas e serviços que montam links com url_for não quebram);

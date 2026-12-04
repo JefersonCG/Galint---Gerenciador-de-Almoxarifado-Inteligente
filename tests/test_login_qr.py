@@ -1,11 +1,11 @@
 """Login web pelo QR com o app (01/12/2026, services/login_qr.py), como o Pipocas.
 
-Pedido do usuário: "quero que o GALINT faça login via web igual ao Pipocas, por QR Code". Escolha dele: pela internet
-(processo publicado) só o QR; na rede, QR ou senha. O QR vale 2 minutos e uma vez; o app lê, a pessoa toca no número
-da tela e o navegador que mostrou o QR entra.
+O Almoxarifado aceita QR ou matrícula e senha na rede e no endereço publicado. O acesso gerencial usa QR no publicado.
+O QR vale 2 minutos e uma vez; o app lê, a pessoa toca no número da tela e o navegador que mostrou o QR entra.
 """
 from datetime import datetime, timedelta
 
+import jinja2
 import pytest
 from flask import Blueprint, Flask
 from sqlalchemy.dialects.postgresql import INET, JSONB
@@ -19,6 +19,18 @@ from galint_flask.utils.time_service import TimeService
 from galint_flask.views import api_mobile, auth
 
 TOKENS = {"felipe": "8442390562553", "lorran": "1740"}
+
+
+def _template_environment():
+    app = Flask(__name__, template_folder="../galint_flask/templates")
+    app.config.update(SECRET_KEY="login-template", SERVER_NAME="localhost")
+    app.jinja_env.undefined = jinja2.ChainableUndefined
+    for name in ("format_local", "number_br", "currency_br", "percent_br", "datetime_br"):
+        app.jinja_env.filters[name] = lambda value, *args, **kwargs: str(value)
+    for name in ("endpoint_exists", "build_sidebar_navigation", "system_image_path", "system_image_url", "csrf_token"):
+        app.jinja_env.globals[name] = lambda *args, **kwargs: ""
+    app.jinja_env.globals["url_for"] = lambda endpoint, **kwargs: f"/{endpoint}"
+    return app, []
 
 
 @compiles(JSONB, "sqlite")
@@ -111,10 +123,28 @@ def test_expired_qr_is_refused(app):
     assert resposta.status_code == 400 and resposta.get_json()["codigo"] == "qr_vencido"
 
 
-def test_password_is_refused_on_the_published_process(app):
+def test_public_login_accepts_digitavel_credentials_but_keeps_management_qr_only(app, monkeypatch):
     app.config["GALINT_PUBLICO"] = True
-    resposta = app.test_client().post("/auth/login", data={"matricula": "8442390562553", "senha": "x", "modulo": "almoxarifado"})
-    assert resposta.status_code == 302 and "/auth/login" in resposta.headers["Location"]
+    monkeypatch.setattr(
+        auth,
+        "authenticate",
+        lambda matricula, senha: db.session.get(Usuario, matricula) if senha == "correta" else None,
+    )
+    client = app.test_client()
+
+    resposta = client.post(
+        "/auth/login",
+        data={"matricula": "8442390562553", "senha": "correta", "modulo": "almoxarifado"},
+    )
+    assert resposta.status_code == 302 and resposta.headers["Location"].endswith("/")
+    with client.session_transaction() as browser_session:
+        assert browser_session["galint_user_id"] == "8442390562553"
+
+    gestao = app.test_client().post(
+        "/auth/login",
+        data={"matricula": "8442390562553", "senha": "correta", "modulo": "gestao"},
+    )
+    assert gestao.status_code == 302 and "gestao=1" in gestao.headers["Location"]
 
 
 def test_browser_name_is_readable():
@@ -125,9 +155,7 @@ def test_browser_name_is_readable():
 # ---------- A tela de login renderiza com o QR (lição de 30/11/2026: modelo quebrado derruba a página) ----------
 @pytest.mark.parametrize("publico, gestao", [(False, False), (True, False), (False, True), (True, True)])
 def test_login_page_renders_with_the_qr(publico, gestao):
-    from tests.test_nf_index_template_render import _ambiente
-
-    tela, chamados = _ambiente()
+    tela, chamados = _template_environment()
     tela.config["GALINT_PUBLICO"] = publico
     tela.jinja_env.globals["endpoint_exists"] = lambda nome: True
     with tela.test_request_context("/auth/login" + ("?gestao=1" if gestao else "")):
@@ -138,22 +166,21 @@ def test_login_page_renders_with_the_qr(publico, gestao):
     qr = html.split('id="login-qr"')[1]
     assert qr.index("login-qr-topo") < qr.index("login-qr-caixa") < qr.index('class="login-qr-numero"')
     assert ('data-modulo="gestao"' in html) == gestao
-    assert ("login-so-qr" in html.split("</style>")[-1]) == publico  # pela internet, a senha some da tela
-    # 03/12/2026: menu circular (QR Code / Digitável) sempre à vista no canto onde era a engrenagem, que saiu; pela
-    # internet o menu tem só o QR Code. O login de gestão continua como era.
+    # 03/12/2026: menu circular (QR Code / Digitável) sempre à vista no canto onde era a engrenagem, que saiu.
     assert ('id="login-radial"' in html) == (not gestao)
-    assert ('data-so-qr="1"' in html) == (publico and not gestao)
+    assert ('data-so-qr="0"' in html) == (not gestao)
     if not gestao:
+        assert 'class="login-form"' in html  # matrícula e senha podem ser abertas pelo modo Digitável também na internet.
         assert 'class="login-management-entry"' not in html and "login-sob-menu" in html
         # O menu começa fechado: o ◆ é um botão que abre as fatias; nenhum modo é aplicado ao abrir a página.
         assert '<button type="button" class="login-radial-centro"' in html and "aplicar(lerModo())" not in html
+    elif publico:
+        assert 'class="management-login-form login-so-qr"' in html
 
 
 def test_login_page_without_the_qr_route_keeps_the_html_balanced():
     """Modelo copiado antes de religar (o servidor ainda sem /auth/qr/novo): o QR some inteiro, sem </div> sobrando."""
-    from tests.test_nf_index_template_render import _ambiente
-
-    tela, chamados = _ambiente()
+    tela, chamados = _template_environment()
     tela.jinja_env.globals["endpoint_exists"] = lambda nome: False
     for endereco in ("/auth/login", "/auth/login?gestao=1"):
         with tela.test_request_context(endereco):

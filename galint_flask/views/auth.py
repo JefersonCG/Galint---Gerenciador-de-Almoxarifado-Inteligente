@@ -128,15 +128,16 @@ def login_submit():
     login_module = _normalize_login_module(request.form.get("modulo", ""))
     is_management_login = login_module in _MANAGEMENT_LOGIN_MODULES
     login_redirect = _build_login_redirect(login_module=login_module, is_management_login=is_management_login)
-    # 01/12/2026, escolha do usuário: pelo endereço publicado (internet) só entra pelo QR com o app; senha só na rede.
-    if current_app.config.get("GALINT_PUBLICO"):
+    # O acesso gerencial continua exclusivo do QR no endereço publicado; o acesso ao almoxarifado também aceita
+    # matrícula e senha pela internet, protegido pelo limite compartilhado de tentativas.
+    if current_app.config.get("GALINT_PUBLICO") and is_management_login:
         flash("Pela internet, entre pelo QR com o app GALINT.", "warning")
         return redirect(login_redirect)
     if not matricula or not senha:
         flash("Informe matrícula e senha.", "danger")
         return redirect(login_redirect)
-    # 01/12/2026 (GALINT na internet): 5 senhas erradas bloqueiam pessoa e endereço por 15 min; as contas de teste não
-    # entram pelo endereço publicado. Ver services/login_tentativas.py.
+    # 01/12/2026 (GALINT na internet): 5 senhas erradas bloqueiam pessoa e endereço por 15 min; contas de teste
+    # continuam bloqueadas no processo público. Ver services/login_tentativas.py.
     from ..services import login_tentativas
 
     minutos = login_tentativas.minutos_de_bloqueio(matricula)

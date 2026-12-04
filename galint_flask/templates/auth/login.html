@@ -1119,7 +1119,7 @@
                      loading="lazy">
             </div>
         </div>
-        <form method="post" class="login-form{% if config.get('GALINT_PUBLICO') and endpoint_exists('auth.qr_novo') %} login-so-qr{% endif %}">
+        <form method="post" class="login-form">
             <input type="hidden" name="modulo" id="login-module-input" value="{{ active_login_module }}">
             <div class="login-form-intro">
                 <span class="login-form-kicker">Portal de acesso</span>
@@ -1146,9 +1146,9 @@
         <span class="login-drag-tip" aria-hidden="true"></span>
     </div>
 </div>
-{# Menu circular (03/12/2026): QR Code ou Digitável no canto de cima; começa fechado e abre no ◆. Pela internet só o QR. #}
+{# Menu circular (03/12/2026): QR Code ou Digitável no canto de cima; começa fechado e abre no ◆. #}
 {% if endpoint_exists('auth.qr_novo') %}
-<div class="login-radial" id="login-radial" data-so-qr="{{ '1' if config.get('GALINT_PUBLICO') else '0' }}" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
+<div class="login-radial" id="login-radial" data-so-qr="0" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
     <div class="login-radial-anel"><svg viewBox="0 0 312 312" aria-hidden="true"></svg></div>
     <button type="button" class="login-radial-centro" aria-label="Formas de entrar" aria-expanded="false">◆</button>
 </div>
@@ -1746,7 +1746,7 @@ document.addEventListener('DOMContentLoaded', function () {
 })();
 </script>
 <script>
-// Menu circular do login (03/12/2026), no molde do menu do app: QR Code e Digitável (pela internet, só QR Code) no canto
+// Menu circular do login (03/12/2026), no molde do menu do app: QR Code e Digitável no canto
 // de cima. Começa fechado e abre no ◆ (pedido do usuário: "o certo é clicar e abrir os submenus"); escolhida a fatia, o
 // menu fecha e o QR, ou a matrícula e senha, abre no meio da tela. O quadro antigo não arrasta nem recolhe mais.
 (function () {
