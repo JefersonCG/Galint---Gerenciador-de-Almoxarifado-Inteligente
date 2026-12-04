@@ -424,6 +424,11 @@ def historico():
 @bp.route("/webhook", methods=["POST"])
 def webhook():
     """Processa atualizações do Telegram (webhook)."""
+    # Telegram em espera (01/12/2026): o webhook não recebe nada. Ver services/telegram_standby.py.
+    from ..services.telegram_standby import telegram_em_espera
+
+    if telegram_em_espera():
+        return jsonify({"ok": False, "error": "Telegram em espera"}), 404
     try:
         update = request.get_json()
         # Suporte básico a callback_query (inline buttons)

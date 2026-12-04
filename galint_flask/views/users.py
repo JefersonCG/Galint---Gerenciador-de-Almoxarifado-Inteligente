@@ -10,6 +10,7 @@ from flask import Blueprint, abort, flash, redirect, jsonify, make_response, ren
 from flask_login import current_user, login_required
 
 from ..services.inventory import inventory_service
+from ..services.plantao import normalizar_hora
 from ..services.tool_custody_service import tool_custody_service
 from ..services.users import UserPayload, user_service
 
@@ -141,6 +142,10 @@ def _build_payload(form, *, matricula: str | None) -> UserPayload:
         senha=(form.get("senha") or "").strip() or None,
         is_admin=bool(form.get("is_admin")),
         is_standard=bool(form.get("is_standard")),
+        pode_ajustar_estoque=bool(form.get("pode_ajustar_estoque")),
+        app_so_retirada=bool(form.get("app_so_retirada")),
+        plantao_inicio=normalizar_hora(form.get("plantao_inicio")),
+        plantao_fim=normalizar_hora(form.get("plantao_fim")),
     )
 
 
@@ -281,10 +286,24 @@ def create_user():
     return redirect(url_for("users.list_users"))
 
 
+def _voltar_seguro(padrao: str) -> str:
+    """Volta para a página que mandou o formulário (a do colaborador), só se for endereço deste sistema."""
+    destino = (request.form.get("voltar") or "").strip()
+    if destino.startswith("/") and not destino.startswith("//"):
+        return destino
+    return padrao
+
+
 @blueprint.get("/<matricula>/editar")
 @login_required
 def edit_user_form(matricula: str):
     _require_admin()
+    # 02/12/2026: o cadastro se edita na página do colaborador (pedido do usuário: "mudar de função e senha já fazemos
+    # em um único lugar ... para todos os cadastrados").
+    from flask import current_app
+
+    if "tool_custody.employee_detail" in current_app.view_functions and request.args.get("antigo") != "1":
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula, aba="cadastro"))
     usuario = user_service.get_user(matricula)
     if not usuario:
         flash("Usuário não encontrado.", "danger")
@@ -299,22 +318,23 @@ def edit_user_form(matricula: str):
 def update_user(matricula: str):
     _require_admin()
     payload = _build_payload(request.form, matricula=matricula)
+    formulario = _voltar_seguro(url_for("users.edit_user_form", matricula=matricula))
     if not payload.nome or not payload.setor:
         flash("Informe nome e setor do usuário.", "danger")
-        return redirect(url_for("users.edit_user_form", matricula=matricula))
+        return redirect(formulario)
     if not payload.is_admin and not payload.is_standard:
         flash("Selecione ao menos um perfil para o usuário.", "danger")
-        return redirect(url_for("users.edit_user_form", matricula=matricula))
+        return redirect(formulario)
     try:
         user_service.update_user(matricula, payload)
-        flash("Usuário atualizado com sucesso.", "success")
+        flash("Cadastro salvo.", "success")
         photo_feedback = _apply_user_photo_changes(matricula)
         if photo_feedback:
             flash(photo_feedback[1], photo_feedback[0])
     except ValueError as exc:
         flash(str(exc), "danger")
-        return redirect(url_for("users.edit_user_form", matricula=matricula))
-    return redirect(url_for("users.list_users"))
+        return redirect(formulario)
+    return redirect(_voltar_seguro(url_for("users.list_users")))
 
 
 @blueprint.get("/matricula-sugerida")
@@ -331,6 +351,13 @@ def delete_user(matricula: str):
     if matricula == current_user.id:
         flash("Não é possível remover o usuário logado.", "danger")
         return redirect(url_for("users.list_users"))
+
+    # 02/12/2026: excluir é pela página do colaborador (PDF completo antes e o histórico fica). Esta exclusão antiga
+    # apagava as retiradas de ferramenta e tirava a matrícula das saídas (o nome sumia dos relatórios).
+    from flask import current_app
+
+    if "tool_custody.employee_delete" in current_app.view_functions:
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula, excluir=1))
 
     try:
         user_service.delete_user(

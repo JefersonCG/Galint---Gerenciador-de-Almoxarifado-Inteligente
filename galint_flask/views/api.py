@@ -2,15 +2,20 @@
 API endpoints para recursos diversos do sistema GALINT.
 """
 from flask import Blueprint, jsonify, request
+from flask_login import login_required
 from ..models import Item
 from ..extensions import db
 from ..services.legacy_stock_normalizer import resolve_canonical_unit, resolve_packaging_factor
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
 
+# 01/12/2026 (GALINT na internet): estas rotas respondiam sem login. A da foto por link trocava a foto de qualquer item
+# e fazia o servidor baixar qualquer endereço; as outras mostravam dados do estoque. Agora todas pedem login.
+
 
 
 @api_bp.post('/itens/foto/url')
+@login_required
 def aplicar_foto_url_api():
     data = request.form if request.form else (request.json or {})
     codigo = (data.get('codigo') or '').strip()
@@ -39,6 +44,7 @@ def aplicar_foto_url_api():
         return jsonify({'success': False, 'message': 'Falha inesperada ao atualizar foto'}), 500
 
 @api_bp.route('/calcular-estoque', methods=['POST'])
+@login_required
 def calcular_estoque():
     """
     Calcula estoque em diferentes unidades baseado em embalagem (sem conversão por densidade).
@@ -102,6 +108,7 @@ def calcular_estoque():
 
 
 @api_bp.route('/item/<codigo_item>/barcode', methods=['GET'])
+@login_required
 def get_item_barcode(codigo_item):
     """
     Retorna o caminho do código de barras de um item.
@@ -118,6 +125,7 @@ def get_item_barcode(codigo_item):
 
 
 @api_bp.route('/item/<codigo_item>/lote', methods=['GET'])
+@login_required
 def get_item_lote(codigo_item):
     """
     Retorna informações do lote de um item.

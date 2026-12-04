@@ -91,7 +91,6 @@ class BaseConfig:
     BACKUP_RETENTION_COUNT = int(os.environ.get("GALINT_BACKUP_RETENTION_COUNT") or os.environ.get("BACKUP_RETENTION_COUNT") or 20)
     FEATURE_NOTAS_ENABLED = _env_flag("GALINT_FEATURE_NOTAS", True)
     FEATURE_LIVE_FEED_ENABLED = _env_flag("GALINT_FEATURE_LIVE_FEED", False)
-    FEATURE_MOBILE_PANEL_ENABLED = _env_flag("GALINT_FEATURE_MOBILE_PANEL", True)
     FEATURE_WORKSPACE_WINDOWS_ENABLED = _env_flag("GALINT_FEATURE_WORKSPACE_WINDOWS", False)
     MAINTENANCE_MODE = _env_flag("GALINT_MAINTENANCE_MODE", False) or _env_flag("GALINT_SYSTEM_MAINTENANCE", False)
     MAINTENANCE_LOCK_FILE = os.environ.get("GALINT_MAINTENANCE_LOCK_FILE") or str(BASE_DIR / "instance" / "system_maintenance.lock")
@@ -125,3 +124,5 @@ def load_config(app, config_name: str | None) -> None:
     app.config["MAINTENANCE_MODE"] = _env_flag("GALINT_MAINTENANCE_MODE", False) or _env_flag("GALINT_SYSTEM_MAINTENANCE", False)
     app.config["MAINTENANCE_LOCK_FILE"] = os.environ.get("GALINT_MAINTENANCE_LOCK_FILE") or str(BASE_DIR / "instance" / "system_maintenance.lock")
     app.config["MAINTENANCE_MESSAGE"] = (os.environ.get("GALINT_MAINTENANCE_MESSAGE") or "").strip()
+    # 03/12/2026: o link "APP GALINT" do login (download do APK) sai pelo endereço publicado, para abrir fora da rede.
+    app.config["GALINT_PUBLIC_URL"] = (os.environ.get("GALINT_PUBLIC_URL") or "").strip().rstrip("/")

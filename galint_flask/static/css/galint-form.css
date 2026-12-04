@@ -1,0 +1,424 @@
+/*
+ * Formulário padrão do GALINT (pedido do usuário em 25/11/2026, com o print de um cadastro de produto
+ * como molde): rótulo pequeno em cima, campo baixo, vários campos por linha, opções juntas
+ * (SIM | NÃO), campo só de leitura em cinza, página centralizada e nenhum texto explicativo.
+ *
+ * Uso:
+ *   .gf-page   centraliza o conteúdo da página (largura máxima).
+ *   .gf        aplica o padrão aos campos (.form-label, .form-control, .form-select, .btn) de dentro.
+ *   .gf-panel  quadro branco do formulário.
+ *   .gf-tabs   abas da página (links): <nav class="gf-tabs"><a class="active">…</a></nav>.
+ *   .gf-seg    opções juntas: <div class="gf-seg"><button class="active">SIM</button><button>NÃO</button></div>.
+ * As cores seguem a Aparência do site (--skin-*), com reserva para o padrão.
+ */
+:root {
+    --gf-accent: var(--skin-accent, var(--galint-azul-500, #2563eb));
+    --gf-on-accent: var(--skin-on-accent, #ffffff);
+    --gf-accent-hover: var(--skin-accent-hover, #1d4ed8);
+    --gf-text: #1f2937;
+    --gf-label: #4b5563;
+    --gf-line: #cfd6de;
+    --gf-panel: #ffffff;
+    --gf-panel-line: #dfe4ea;
+    --gf-readonly: #eceff3;
+    --gf-soft: #f5f7f9;
+    --gf-danger: #c62828;
+    --gf-ok: #2e7d32;
+    --gf-warn: #b26a00;
+    --gf-radius: 3px;
+    --gf-h: 32px;
+}
+
+.gf-page {
+    max-width: 1240px;
+    margin: 0 auto;
+    color: var(--gf-text);
+}
+
+.gf-panel {
+    background: var(--gf-panel);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    padding: 14px 18px;
+}
+
+.gf-panel + .gf-panel,
+.gf-panel + .gf-block,
+.gf-block + .gf-panel {
+    margin-top: 12px;
+}
+
+.gf-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--gf-text);
+    margin: 0 0 10px;
+}
+
+/* ---------- campos ---------- */
+.gf .form-label,
+.gf-label {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 400;
+    color: var(--gf-label);
+    margin-bottom: 3px;
+    line-height: 1.25;
+}
+
+.gf .form-label.gf-req::after,
+.gf-label.gf-req::after {
+    content: "*";
+}
+
+.gf .form-control,
+.gf .form-select {
+    min-height: var(--gf-h);
+    padding: 4px 8px;
+    font-size: 0.875rem;
+    color: var(--gf-text);
+    background-color: #ffffff;
+    border: 1px solid var(--gf-line);
+    border-radius: var(--gf-radius);
+    box-shadow: none;
+}
+
+.gf .form-select {
+    padding-right: 28px;
+    background-position: right 8px center;
+}
+
+.gf .form-control-sm,
+.gf .form-select-sm {
+    min-height: var(--gf-h);
+    font-size: 0.875rem;
+}
+
+.gf textarea.form-control {
+    min-height: 56px;
+}
+
+.gf .form-control::placeholder {
+    color: #9aa3ad;
+}
+
+.gf .form-control:focus,
+.gf .form-select:focus {
+    border-color: var(--gf-accent);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+    outline: 0;
+}
+
+.gf .form-control[readonly],
+.gf .form-control:disabled,
+.gf .form-select:disabled {
+    background-color: var(--gf-readonly);
+    color: #59616b;
+}
+
+.gf .input-group > .form-control,
+.gf .input-group > .form-select {
+    min-width: 0;
+}
+
+.gf .input-group-text {
+    font-size: 0.8rem;
+    color: var(--gf-label);
+    background: var(--gf-readonly);
+    border: 1px solid var(--gf-line);
+    border-radius: var(--gf-radius);
+    padding: 4px 10px;
+}
+
+.gf .form-check-input {
+    border-color: var(--gf-line);
+}
+
+.gf .form-check-input:checked {
+    background-color: var(--gf-accent);
+    border-color: var(--gf-accent);
+}
+
+.gf .row {
+    --bs-gutter-x: 1rem;
+    --bs-gutter-y: 0.7rem;
+}
+
+/* valor só de leitura com rótulo (como "Data Cadastro" no molde) */
+.gf-field-ro {
+    min-height: var(--gf-h);
+    padding: 5px 8px;
+    font-size: 0.875rem;
+    background: var(--gf-readonly);
+    border: 1px solid var(--gf-line);
+    border-radius: var(--gf-radius);
+    color: var(--gf-text);
+    overflow-wrap: anywhere;
+}
+
+/* ---------- botões ---------- */
+.gf .btn {
+    min-height: var(--gf-h);
+    padding: 4px 14px;
+    font-size: 0.85rem;
+    border-radius: var(--gf-radius);
+}
+
+.gf .btn-sm {
+    min-height: 28px;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+}
+
+/* ---------- opções juntas (SIM | NÃO) ---------- */
+.gf-seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--gf-line);
+    border-radius: var(--gf-radius);
+    overflow: hidden;
+    background: var(--gf-soft);
+}
+
+.gf-seg > button,
+.gf-seg > label,
+.gf-seg > a {
+    margin: 0;
+    padding: 5px 12px;
+    min-height: 30px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #374151;
+    background: transparent;
+    border: 0;
+    border-right: 1px solid var(--gf-line);
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    user-select: none;
+}
+
+.gf-seg > :last-child {
+    border-right: 0;
+}
+
+.gf-seg > .active,
+.gf-seg > .is-active,
+.gf-seg > .is-selected {
+    background: var(--gf-accent);
+    color: var(--gf-on-accent);
+}
+
+.gf-seg > .active.gf-no,
+.gf-seg > .is-selected.gf-no {
+    background: var(--gf-danger);
+}
+
+/* ---------- abas da página ---------- */
+.gf-tabs {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    border-bottom: 1px solid var(--gf-panel-line);
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+}
+
+.gf-tabs > a {
+    padding: 8px 16px;
+    margin-bottom: -1px;
+    font-size: 0.92rem;
+    color: var(--gf-label);
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+}
+
+.gf-tabs > a:hover {
+    color: var(--gf-text);
+}
+
+.gf-tabs > a.active {
+    color: var(--gf-text);
+    font-weight: 600;
+    border-bottom-color: var(--gf-accent);
+}
+
+.gf-tabs .gf-tabs-end {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+    padding-bottom: 6px;
+}
+
+/* ---------- tabela compacta ---------- */
+.gf-table {
+    width: 100%;
+    margin: 0;
+    font-size: 0.86rem;
+    --bs-table-bg: transparent;
+}
+
+.gf-table > thead > tr > th {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--gf-label);
+    background: var(--gf-soft);
+    border-bottom: 1px solid var(--gf-panel-line);
+    padding: 6px 8px;
+    white-space: nowrap;
+}
+
+.gf-table > tbody > tr > td {
+    padding: 6px 8px;
+    border-bottom: 1px solid #edf0f3;
+    vertical-align: middle;
+}
+
+.gf-table > tbody > tr:hover > td {
+    background: #f8fafc;
+}
+
+/* ---------- números-resumo, etiquetas e avisos (01/12/2026) ----------
+ * Usados no Sobre, em Backup e ConversionEngine e em Ferramentas, no mesmo visual da Documentos Fiscais.
+ *   .gf-stats  faixa de números: <div class="gf-stats"><div class="gf-stat"><span>Rótulo</span><strong>12</strong></div></div>
+ *   .gf-chip   etiqueta pequena (.ok, .warn, .danger, .accent).
+ *   .gf-note   aviso numa linha (.ok, .warn, .danger).
+ */
+/* Os números esticam para encher cada linha (flex): a linha incompleta não deixa vão; o 1 px entre eles
+   é o fundo da faixa aparecendo. */
+.gf-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px;
+    background: var(--gf-panel-line);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 12px;
+}
+
+.gf-stat {
+    display: block;
+    flex: 1 1 140px;
+    min-width: 0;
+    padding: 8px 14px;
+    background: var(--gf-panel);
+    color: var(--gf-text);
+    text-decoration: none;
+}
+
+a.gf-stat:hover {
+    background: var(--gf-soft);
+    color: var(--gf-text);
+}
+
+.gf-stat > span {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--gf-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gf-stat > strong {
+    display: block;
+    font-size: 1.05rem;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gf-stat.is-ok > strong { color: var(--gf-ok); }
+.gf-stat.is-warn > strong { color: var(--gf-warn); }
+.gf-stat.is-danger > strong { color: var(--gf-danger); }
+.gf-stat.is-accent > strong { color: var(--gf-accent); }
+
+.gf-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.5;
+    border-radius: 999px;
+    background: #eef1f5;
+    color: #374151;
+    border: 1px solid #dde2e8;
+    white-space: nowrap;
+}
+
+.gf-chip.ok { background: #eaf6ec; border-color: #c4e3c9; color: #1f6b2a; }
+.gf-chip.warn { background: #fff5e0; border-color: #f1dca4; color: #7a4d00; }
+.gf-chip.danger { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+.gf-chip.accent { background: var(--gf-accent); border-color: var(--gf-accent); color: var(--gf-on-accent); }
+
+.gf-note {
+    border: 1px solid var(--gf-panel-line);
+    border-radius: var(--gf-radius);
+    background: var(--gf-soft);
+    padding: 8px 12px;
+    font-size: 0.86rem;
+    color: var(--gf-text);
+}
+
+.gf-note.ok { background: #eef8f0; border-color: #c4e3c9; color: #1f5f28; }
+.gf-note.warn { background: #fff8e6; border-color: #f1dca4; color: #6b4a00; }
+.gf-note.danger { background: #fdeeee; border-color: #f2c4c4; color: #8a1c1c; }
+
+.gf-muted {
+    color: #6b7280;
+    font-size: 0.8rem;
+}
+
+.gf-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.gf-details > summary {
+    cursor: pointer;
+    font-size: 0.86rem;
+    color: var(--gf-label);
+    user-select: none;
+}
+
+.gf-details[open] > summary {
+    margin-bottom: 8px;
+}
+
+.gf-panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.gf-panel-head .gf-title {
+    margin: 0;
+}
+
+/* abas dentro da própria página (sem recarregar): <nav class="gf-tabs" data-gf-tabs>…<a href="#x" data-gf-tab="x"> */
+.gf-pane[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    .gf-panel {
+        padding: 12px;
+    }
+
+    .gf-tabs > a {
+        padding: 8px 12px;
+    }
+}

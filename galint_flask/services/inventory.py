@@ -2337,7 +2337,7 @@ class InventoryService:
         allow_blank: bool,
         allow_decimal: bool,
     ) -> float | None:
-        raw = str(value or "").strip().replace(",", ".")
+        raw = str(value if value is not None else "").strip().replace(",", ".")
         if not raw:
             if allow_blank:
                 return None
@@ -2466,7 +2466,13 @@ class InventoryService:
 
         if mode == "direct":
             direct_value = payload.get("admin_balance_direct_value")
-            parsed = cls._parse_optional_admin_target_balance(direct_value if str(direct_value or "").strip() else raw_target_balance)
+            raw_value = direct_value if direct_value is not None and str(direct_value).strip() else raw_target_balance
+            parsed = cls._parse_admin_balance_component(
+                raw_value,
+                label=f"Quantidade em {context['internal_unit_label']}",
+                allow_blank=False,
+                allow_decimal=allow_decimal,
+            )
             return parsed, result_context
 
         if mode == "packages":
@@ -2545,7 +2551,12 @@ class InventoryService:
         matricula: str,
         motivo: str,
         audit_context: dict[str, Any] | None = None,
+        allow_pre_cadastro: bool = False,
     ) -> dict[str, Any]:
+        # allow_pre_cadastro (24/11/2026): a edição do item troca o código também de item em pré-cadastro
+        # (ex.: código lido errado pelo app, que cria o item em pré-cadastro). A linha do documento que o
+        # pré-cadastro aponta é atualizada junto, como as demais tabelas com codigo_item. O ajuste de
+        # saldo continua barrado para pré-cadastro (padrão False).
         audit_context_norm = dict(audit_context or {})
         codigo_atual_norm = _sanitize_codigo(codigo_atual)
         novo_codigo_norm = _sanitize_codigo(novo_codigo)
@@ -2616,7 +2627,7 @@ class InventoryService:
             )
             raise ValueError(message)
 
-        if bool(getattr(item, "pre_cadastro_pendente", False)):
+        if bool(getattr(item, "pre_cadastro_pendente", False)) and not allow_pre_cadastro:
             self._log_admin_code_change_audit(
                 action_result="pre_cadastro_blocked",
                 details=self._build_admin_code_change_audit_details(
@@ -2853,6 +2864,33 @@ class InventoryService:
             "message": " ".join(mensagens),
             "code_result": code_result,
             "balance_result": balance_result,
+        }
+
+    def get_stock_count_snapshot(self, codigo: str) -> dict[str, Any]:
+        """Só o que a contagem física mostra: saldo, texto do saldo e como digitar a quantidade.
+
+        Mesmos valores de get_admin_balance_snapshot, sem a reconciliação do ledger e o uso
+        diário (que só a página administrativa extinta exibia): esses dois chegavam a segundos
+        por leitura de código, e o app desiste em 10 s.
+        """
+        codigo_norm = _sanitize_codigo(codigo)
+        if not codigo_norm:
+            raise ValueError("Informe o código do item")
+
+        item = Item.query.get(codigo_norm)
+        if not item:
+            raise ValueError("Item não encontrado")
+
+        balance_snapshot = balance_provider.get_balance(codigo_norm, item=item)
+        saldo_exibido = Item.normalize_balance_value(balance_snapshot.quantity_base)
+        return {
+            "codigo": item.codigo_item,
+            "descricao": item.descricao,
+            "unidade": item.unidade,
+            "saldo_exibido": saldo_exibido,
+            "saldo_display": item.get_saldo_fisico_display(),
+            "pre_cadastro_pendente": bool(getattr(item, "pre_cadastro_pendente", False)),
+            "admin_balance_input": self._build_admin_balance_input_context(item=item, current_balance=saldo_exibido),
         }
 
     def get_admin_balance_snapshot(self, codigo: str) -> dict[str, Any]:
@@ -4139,6 +4177,42 @@ class InventoryService:
         )
         return candidatos[:limit]
 
+    def _motivo_sem_retirada_pendente(self, item: Item, *, matricula: str | None = None) -> str:
+        """Aviso de devolução recusada que diz o motivo (27/11/2026).
+
+        Origem: a LUVA CORRER SOLDA 25MM voltou e o app só dizia "não há retirada pendente para este material". A
+        única retirada (1 unidade, ISAQUE GABRIEL, 07/08/2026) já tinha voltado em 04/09/2026; pedido do usuário:
+        "seria mais fácil a mensagem explicar isso, que já havia sido devolvida". Fala da última retirada do item
+        (de `matricula`, quando a devolução é de alguém) e de quando ela voltou.
+        """
+        consulta = Saida.query.filter(Saida.codigo_item == item.codigo_item)
+        if matricula:
+            consulta = consulta.filter(Saida.matricula == matricula)
+        ultima = consulta.order_by(Saida.data_saida.desc(), Saida.id_saida.desc()).first()
+        if ultima is None:
+            return "Devolução não permitida: este material não tem retirada registrada no GALINT."
+        unidade = (item.unidade or "unidade").strip().lower() or "unidade"
+        quantidade = float(ultima.quantidade or 0)
+        if abs(quantidade - 1) > 1e-9 and not unidade.endswith("s"):
+            unidade = f"{unidade}s"
+        pessoa = Usuario.query.get(str(ultima.matricula or "").strip())
+        quem = (getattr(pessoa, "nome", None) or f"Mat. {ultima.matricula}").strip()
+        quando = TimeService.format_local(ultima.data_saida, "%d/%m/%Y")
+        retirada = f"{quantidade:g} {unidade}, {quem}, {quando}"
+        devolucao = (
+            InventarioEvento.query.filter(
+                InventarioEvento.codigo_item == item.codigo_item,
+                InventarioEvento.matricula == ultima.matricula,
+                InventarioEvento.tipo == "devolucao_material",
+                InventarioEvento.data_evento >= ultima.data_saida,
+            )
+            .order_by(InventarioEvento.data_evento.desc(), InventarioEvento.id_evento.desc())
+            .first()
+        )
+        if devolucao is not None:
+            return f"Já devolvida: a última retirada ({retirada}) voltou em {TimeService.format_local(devolucao.data_evento, '%d/%m/%Y')}."
+        return f"Devolução não permitida: nada pendente desta retirada ({retirada})."
+
     def registrar_devolucao_material(
         self,
         *,
@@ -4158,6 +4232,7 @@ class InventoryService:
         - Não cria Entrada (evita devolução virar 'adição' duplicada).
         - Bloqueia devolução acima do pendente por funcionário/item.
         - Permite separar o colaborador que retirou do colaborador que está devolvendo.
+        - Sem retirada pendente, o aviso diz por quê (_motivo_sem_retirada_pendente, 27/11/2026).
         """
         codigo_norm = (codigo or "").strip()
         matricula_legado = (matricula or "").strip()
@@ -4195,7 +4270,7 @@ class InventoryService:
                 unit_code=selected_unit,
             )
             if not retirada_info:
-                raise ValueError("Devolução não permitida: não há retirada pendente para este material.")
+                raise ValueError(self._motivo_sem_retirada_pendente(item))
             retirada_matricula_norm = str(retirada_info.get("matricula") or "").strip()
             retirada_saida_id_int = int(retirada_info.get("saida_id") or 0)
 
@@ -4223,7 +4298,7 @@ class InventoryService:
             )
         # Tolerância mínima para float.
         if pendente <= 1e-9:
-            raise ValueError("Devolução não permitida: não há retirada pendente para este material.")
+            raise ValueError(self._motivo_sem_retirada_pendente(item, matricula=retirada_matricula_norm))
         if quantidade_f > pendente + 1e-9:
             raise ValueError(
                 f"Devolução excede o pendente. Pendente: {pendente:g} {unit_meta['unit_display']}"
@@ -5878,6 +5953,7 @@ class InventoryService:
             nota_fiscal=payload.get("nota_fiscal"),
             categoria=payload.get("categoria", "Material Elétrico"),
             setor=payload.get("categoria", "Material Elétrico"),
+            ean=(str(payload.get("ean") or "").strip()[:14] or None),
             numero_serie=payload.get("numero_serie"),
             modelo=payload.get("modelo"),
             # Novos campos de rastreabilidade
@@ -6003,6 +6079,9 @@ class InventoryService:
         marca = payload.get("marca")
         if marca is not None:
             item.marca = marca
+
+        if "ean" in payload:
+            item.ean = str(payload.get("ean") or "").strip()[:14] or None
 
         # Novos campos
         numero_serie = payload.get("numero_serie")
@@ -6687,6 +6766,7 @@ class InventoryService:
             return []
 
         from .finance_service import FinanceService, _build_document_item_display_metadata
+        from .nome_na_nf import nome_diferente, nome_na_nf_da_linha
 
         document_query = (
             DocumentoEntradaEstoqueItem.query
@@ -6714,11 +6794,14 @@ class InventoryService:
             display = _build_document_item_display_metadata(row)
             supplier_name = document.fornecedor.nome_exibicao() if document.fornecedor else document.nome_emitente()
             document_number = FinanceService.normalize_manual_internal_document_number(document.numero_documento)
+            descricao_nf = nome_na_nf_da_linha(row, document)
 
             history.append(
                 {
                     "id": row.id_documento_item,
                     "documento_id": document.id_documento,
+                    # Nome do produto na NF, quando é outro (26/11/2026): "CX INSP … (NF) = CAIXA DE PASSAGEM 20X20".
+                    "descricao_nf": descricao_nf if nome_diferente(descricao_nf, row.item.descricao if row.item else "") else None,
                     "tipo_documento": document.tipo_documento,
                     "numero_documento": document_number,
                     "fornecedor_nome": supplier_name,
@@ -6899,45 +6982,53 @@ class InventoryService:
         movimentos.sort(key=lambda registro: registro.get("data") or datetime.min, reverse=True)
         return movimentos[:limit]
 
+    # As três somas abaixo percorrem o estoque inteiro: o saldo vem em lote (prefetched_balances),
+    # porque item a item eram ~11 mil consultas e ~15 s a cada abertura do app.
     def total_quantity(self) -> int:
         from ..services.embalagem_service import EmbalagemService
 
         total = 0.0
-        for item in Item.query.all():
-            if EmbalagemService.tem_embalagem(item):
-                total += float(item.estoque_embalagens or 0)
-            else:
-                total += float(item.get_saldo_atual() or 0)
+        items = Item.query.all()
+        with balance_provider.prefetched_balances(items):
+            for item in items:
+                if EmbalagemService.tem_embalagem(item):
+                    total += float(item.estoque_embalagens or 0)
+                else:
+                    total += float(item.get_saldo_atual() or 0)
         return int(round(total))
 
     def total_quantity_internal(self) -> int:
         from ..services.embalagem_service import EmbalagemService
 
         total = 0.0
-        for item in Item.query.all():
-            if EmbalagemService.tem_embalagem(item):
-                total += float(item.get_saldo_fisico_total() or 0)
-            else:
-                total += float(item.get_saldo_atual() or 0)
+        items = Item.query.all()
+        with balance_provider.prefetched_balances(items):
+            for item in items:
+                if EmbalagemService.tem_embalagem(item):
+                    total += float(item.get_saldo_fisico_total() or 0)
+                else:
+                    total += float(item.get_saldo_atual() or 0)
         return int(round(total))
 
     def category_summary(self) -> list[dict[str, Any]]:
         from ..services.embalagem_service import EmbalagemService
 
         categorias: dict[str, dict[str, Any]] = {}
-        for item in Item.query.order_by(Item.categoria, Item.descricao).all():
-            if EmbalagemService.tem_embalagem(item):
-                saldo = float(item.estoque_embalagens or 0)
-            else:
-                saldo = float(item.get_saldo_atual() or 0)
+        items = Item.query.order_by(Item.categoria, Item.descricao).all()
+        with balance_provider.prefetched_balances(items):
+            for item in items:
+                if EmbalagemService.tem_embalagem(item):
+                    saldo = float(item.estoque_embalagens or 0)
+                else:
+                    saldo = float(item.get_saldo_atual() or 0)
 
-            _accumulate_dashboard_category_summary(
-                categorias,
-                categoria_value=item.categoria,
-                unidade_value=item.unidade,
-                saldo_categoria=saldo,
-                photo_path=(item.foto_path if saldo > 0 else None),
-            )
+                _accumulate_dashboard_category_summary(
+                    categorias,
+                    categoria_value=item.categoria,
+                    unidade_value=item.unidade,
+                    saldo_categoria=saldo,
+                    photo_path=(item.foto_path if saldo > 0 else None),
+                )
 
         return _finalize_dashboard_category_summary(categorias)
 

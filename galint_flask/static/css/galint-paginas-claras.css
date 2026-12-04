@@ -1,0 +1,61 @@
+/*
+ * Páginas antigas no visual claro da Documentos Fiscais (02/12/2026).
+ *
+ * Regra do usuário: "verifique todas as subpáginas e modais ... e faça a mudança no estilo das páginas e modais
+ * também ... reduzir a zero as verbosidades. isso é uma regra em todo o sistema agora!".
+ * As subpáginas que ainda tinham o visual escuro (Grupos de itens, Categorias, Editor de Etiquetas, Projeção) ficam
+ * dentro de <div class="gf-claro">; esta folha deixa claro o que estiver ali: fundos e degradês escuros somem,
+ * cartões, listas e painéis ficam brancos, texto escuro, campos claros. Botões de cor, selos e chips ficam.
+ * Seletor composto sempre numa linha só (quebra entre :not() vira combinador de descendente).
+ */
+html body .gf-claro { color: #1f2937; }
+/* 03/12/2026: o menu suspenso (Exportar XLS da Projeção) ficava transparente por cima dos filtros; fica branco. */
+html body .gf-claro .dropdown-menu { background-color: #fff !important; color: #1f2937 !important; border: 1px solid #e3e7ec !important; box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14) !important; }
+html body .gf-claro .dropdown-item { color: #1f2937 !important; background-color: transparent !important; }
+html body .gf-claro .dropdown-item:is(:hover, :focus) { background-color: #eef2f6 !important; }
+html body .gf-claro *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not(.form-check-input):not(img):not(svg):not(svg *):not(.progress-bar):not(.spinner-border):not([class*="dot"]):not([class*="swatch"]):not([style*="background"]):not(.alert):not(.alert *):not(:is(.card, .list-group-item, .modal-content, [class*="panel"], [class*="surface"], section, article, .form-control, .form-select, .input-group-text, textarea, .dropdown-menu, .dropdown-item)) {
+    background-image: none !important;
+    background-color: transparent !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+    border-color: #e3e7ec !important;
+}
+html body .gf-claro *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not([class*="text-"]):not(.alert):not(.alert *):not(a) {
+    color: #1f2937;
+}
+/* Verbosidade zero: parágrafo logo abaixo do título e classes de subtítulo/dica/legenda. */
+html body .gf-claro :is(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6) + p,
+html body .gf-claro :is([class*="subtitle"], [class*="hint"], [class*="lead"], [class*="description"], [class*="kicker"], [class*="eyebrow"], [class*="caption"]) {
+    display: none !important;
+}
+html body .gf-claro :is(.card, .list-group-item, .modal-content, [class*="panel"], [class*="surface"], [class*="card"]:not(.btn), section, article, .accordion-item, .accordion-button, .nav-tabs .nav-link.active) {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #1f2937 !important;
+    border-color: #e3e7ec !important;
+    box-shadow: none !important;
+}
+html body .gf-claro :is(.card-header, .card-footer, .modal-header, .modal-footer, thead th) {
+    background-color: #f7f8fa !important;
+    color: #1f2937 !important;
+    border-color: #e3e7ec !important;
+}
+html body .gf-claro :is(h1, h2, h3, h4, h5, h6, .h1, .h2, .h3, .h4, .h5, .h6, label, .form-label, strong, td, li, dt, dd) { color: #1f2937; }
+html body .gf-claro :is(.text-white, .text-light) { color: #1f2937 !important; }
+html body .gf-claro :is(.text-muted, .text-white-50, .text-secondary, small) { color: #6b7280 !important; }
+html body .gf-claro :is(.form-control, .form-select, .input-group-text, textarea) {
+    background-color: #ffffff !important;
+    color: #1f2937 !important;
+    border: 1px solid #ced4da !important;
+}
+html body .gf-claro .table { --bs-table-bg: transparent; --bs-table-color: #1f2937; --bs-table-hover-bg: #f5f8fb; color: #1f2937; }
+html body .gf-claro .table > :not(caption) > * > * { background-color: transparent !important; color: #1f2937; border-color: #e3e7ec; }
+html body .gf-claro thead th { color: #6b7280 !important; font-weight: 600; font-size: 0.78rem; }
+html body .gf-claro .btn:is([class*="light"], [class*="btn-secondary"], [class*="outline-secondary"], [class*="dark"]) {
+    color: #1f2937 !important;
+    border-color: #ced4da !important;
+    background-color: #ffffff !important;
+}
+html body .gf-claro :is(.bg-dark, .bg-black, .table-dark) { background-color: #f1f3f5 !important; color: #1f2937 !important; }
+html body .gf-claro .nav-tabs .nav-link:not(.active) { color: #6b7280 !important; }
+html body .gf-claro .form-text { display: none !important; }

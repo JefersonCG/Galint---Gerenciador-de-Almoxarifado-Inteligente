@@ -1,0 +1,815 @@
+/*
+ * Dashboard (01/12/2026), com o print do usuário:
+ * - "os cards do dashboard também mudam de cor de acordo com a Aparência": cartões e painéis escuros na cor do menu
+ *   lateral (--skin-menu-2) com o texto de leitura dele (--skin-on-menu); sem Aparência personalizada, as cores
+ *   padrão do menu (#111827). Mesma regra dos cartões de Lançamentos (lancamentos.css).
+ * - relógio num cartão mais transparente: hora grande de um lado; do outro, o mês com o ícone e a data.
+ * - saídas de hoje e quem mais retira material (passando 1º, 2º... como no segundo monitor).
+ * - "o restante: mais dentro dos padrões de hoje, sem perder a identidade": cantos de 18 a 20 px no lugar de 24 a
+ *   30 px, sombras leves no lugar das de 60 a 70 px, o brilho suave no tom do destaque.
+ * O template tem <style> dentro do corpo: as regras daqui têm ":root body" na frente para valerem sobre eles.
+ */
+:root {
+    --gd-card: var(--skin-menu-2, #111827);
+    --gd-on-card: var(--skin-on-menu, #f8fafc);
+    --gd-accent: var(--skin-accent, #2563eb);
+    --gd-on-accent: var(--skin-on-accent, #ffffff);
+    --gd-soft: color-mix(in srgb, var(--gd-on-card) 7%, var(--gd-card));
+    --gd-strong: color-mix(in srgb, var(--gd-on-card) 12%, var(--gd-card));
+    --gd-line: color-mix(in srgb, var(--gd-on-card) 15%, var(--gd-card));
+    --gd-muted: color-mix(in srgb, var(--gd-on-card) 68%, var(--gd-card));
+    --gd-ink: var(--skin-brand, #0f172a);
+    --gd-radius: 18px;
+    --gd-shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
+}
+
+/* ---------- cartão do relógio (transparente) ---------- */
+.gd-clock-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem 2rem;
+    margin-bottom: 1.25rem;
+    padding: 1.25rem 1.75rem;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--gd-card) 7%, rgba(255, 255, 255, 0.45));
+    border: 1px solid color-mix(in srgb, var(--gd-card) 14%, rgba(255, 255, 255, 0.6));
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    color: var(--gd-ink);
+}
+
+.gd-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: color-mix(in srgb, var(--gd-ink) 65%, transparent);
+}
+
+.gd-clock {
+    font-size: clamp(3rem, 7.5vw, 5.6rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--gd-ink);
+    margin: 0.2rem 0 0.35rem;
+}
+
+.gd-clock-foot {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.gd-date-long {
+    font-size: 1rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--gd-ink) 75%, transparent);
+}
+
+.gd-date-long::first-letter {
+    text-transform: uppercase;
+}
+
+.gd-clock-sync {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid color-mix(in srgb, var(--gd-ink) 18%, transparent);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.5);
+    color: color-mix(in srgb, var(--gd-ink) 70%, transparent);
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.gd-clock-sync:hover {
+    background: var(--gd-accent);
+    border-color: var(--gd-accent);
+    color: var(--gd-on-accent);
+}
+
+.gd-clock-sync:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+/* calendário do mês: faixa na cor do mês, dia grande e o ícone */
+.gd-month-side {
+    --gd-month-color: var(--gd-accent);
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
+}
+
+.gd-month-tile {
+    position: relative;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    width: 104px;
+    height: 112px;
+    border-radius: 18px;
+    overflow: visible;
+    background: #ffffff;
+    box-shadow: 0 10px 24px color-mix(in srgb, var(--gd-month-color) 28%, transparent), 0 1px 0 rgba(15, 23, 42, 0.04);
+    text-align: center;
+}
+
+.gd-month-tile-top {
+    border-radius: 18px 18px 0 0;
+    padding: 0.35rem 0;
+    background: var(--gd-month-color);
+    color: #ffffff;
+    font-size: 0.85rem;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+}
+
+.gd-month-tile-day {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.7rem;
+    font-weight: 800;
+    line-height: 1;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+}
+
+.gd-month-tile-icon {
+    position: absolute;
+    right: -14px;
+    bottom: -12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 999px;
+    background: #ffffff;
+    border: 3px solid var(--gd-month-color);
+    font-size: 1.45rem;
+    box-shadow: 0 6px 14px rgba(15, 23, 42, 0.14);
+}
+
+.gd-month-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.15;
+}
+
+.gd-month-text strong {
+    font-size: 1.6rem;
+    font-weight: 800;
+    color: var(--gd-ink);
+}
+
+.gd-month-text #dashboard-year {
+    font-size: 1rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--gd-ink) 60%, transparent);
+}
+
+.gd-month-note {
+    margin-top: 0.45rem;
+    align-self: flex-start;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--gd-month-color) 16%, transparent);
+    color: color-mix(in srgb, var(--gd-month-color) 75%, #0f172a);
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+/* ---------- cartões: cor do menu ---------- */
+:root body .galint-kpis {
+    gap: 1.25rem;
+    margin-bottom: 1.5rem;
+}
+
+:root body .galint-kpi-card {
+    background: var(--gd-card);
+    color: var(--gd-on-card);
+    border: 1px solid var(--gd-line);
+    border-radius: var(--gd-radius);
+    padding: 1.4rem 1.5rem;
+    box-shadow: var(--gd-shadow);
+    text-decoration: none;
+}
+
+:root body .galint-kpi-card::before {
+    background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--gd-accent) 24%, transparent), transparent 46%);
+}
+
+:root body .galint-kpi-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14);
+}
+
+:root body .galint-kpi-card.clickable:hover {
+    border-color: color-mix(in srgb, var(--gd-accent) 55%, var(--gd-line));
+    transform: translateY(-2px);
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+}
+
+:root body .galint-kpi-label,
+:root body .galint-kpi-description,
+:root body .galint-kpi-footnote {
+    color: var(--gd-muted);
+}
+
+:root body .galint-kpi-value {
+    color: var(--gd-on-card);
+}
+
+:root body .galint-kpi-chip {
+    background: var(--gd-soft);
+    border-color: var(--gd-line);
+    color: var(--gd-on-card);
+}
+
+:root body .galint-kpi-footnote {
+    border-top-color: var(--gd-line);
+}
+
+.gd-icon-accent {
+    background: var(--gd-accent) !important;
+    color: var(--gd-on-accent);
+}
+
+.gd-icon-gold {
+    background: linear-gradient(135deg, #fbbf24 0%, #d97706 100%) !important;
+    color: #ffffff;
+}
+
+.gd-value-unit {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--gd-muted);
+    letter-spacing: 0;
+}
+
+.gd-live {
+    gap: 0.4rem;
+}
+
+.gd-live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #22c55e;
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.6);
+    animation: gd-pulse 1.8s ease-out infinite;
+}
+
+@keyframes gd-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); }
+    70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
+
+.gd-saidas-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.gd-saidas-foot strong {
+    color: var(--gd-on-card);
+}
+
+/* ---------- quem mais retira: um por vez ---------- */
+.gd-rank-stage {
+    position: relative;
+    min-height: 92px;
+    margin-top: 0.4rem;
+}
+
+.gd-rank-slide {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.45s ease, transform 0.45s ease;
+    pointer-events: none;
+}
+
+.gd-rank-slide.is-active {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+
+.gd-rank-avatar {
+    position: relative;
+    flex: 0 0 auto;
+    width: 76px;
+    height: 76px;
+    border-radius: 999px;
+    background: var(--gd-strong);
+    border: 2px solid var(--gd-line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--gd-on-card);
+}
+
+.gd-rank-avatar img {
+    width: 100%;
+    height: 100%;
+    border-radius: 999px;
+    object-fit: cover;
+}
+
+.gd-rank-pos {
+    position: absolute;
+    right: -6px;
+    bottom: -4px;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 6px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 800;
+    background: var(--gd-accent);
+    color: var(--gd-on-accent);
+    border: 2px solid var(--gd-card);
+}
+
+.gd-rank-pos.gd-pos-1 { background: linear-gradient(135deg, #fcd34d, #d97706); color: #ffffff; }
+.gd-rank-pos.gd-pos-2 { background: linear-gradient(135deg, #e5e7eb, #9ca3af); color: #111827; }
+.gd-rank-pos.gd-pos-3 { background: linear-gradient(135deg, #fdba74, #b45309); color: #ffffff; }
+
+.gd-rank-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.gd-rank-name {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--gd-on-card);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gd-rank-count {
+    font-size: 0.9rem;
+    color: var(--gd-muted);
+}
+
+.gd-rank-empty {
+    padding: 1.5rem 0;
+    color: var(--gd-muted);
+}
+
+.gd-rank-dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 0.9rem;
+}
+
+.gd-rank-dots span {
+    width: 18px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--gd-line);
+    transition: background 0.3s, width 0.3s;
+}
+
+.gd-rank-dots span.is-active {
+    width: 28px;
+    background: var(--gd-accent);
+}
+
+/* ---------- painéis escuros da página: cor do menu, cantos e sombras atuais ---------- */
+:root body .galint-categories,
+:root body .galint-section-panel-dark {
+    background: var(--gd-card);
+    border-color: var(--gd-line);
+    border-radius: 20px;
+    box-shadow: var(--gd-shadow);
+}
+
+:root body .galint-categories::before,
+:root body .galint-section-panel-dark::before {
+    background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--gd-accent) 18%, transparent), transparent 40%);
+}
+
+:root body :is(.galint-view-switch, .galint-stat-box, .galint-graph-panel, .galint-graph-column) {
+    background: var(--gd-soft);
+    border-color: var(--gd-line);
+}
+
+/* Cards | Pizza KPI | Gráficos: a escolhida na cor de destaque, como as abas de Lançamentos. */
+:root body .galint-view-button.is-active {
+    background: var(--gd-accent);
+    color: var(--gd-on-accent);
+}
+
+/* ---------- Ferramentas em Custódia: cartões todos da mesma altura (01/12/2026) ----------
+ * "não quero um maior que o outro; às vezes tem muito mais material e o cartão vai descendo": cada parte tem
+ * altura fixa (galeria de 180 px, textos numa linha), as fotos passam (setas e pontinhos) e a grade iguala as linhas. */
+:root body .galint-custody-feed-list {
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 1rem;
+}
+
+.gc-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 0.95rem;
+    border-radius: 18px;
+    background: var(--gd-soft);
+    border: 1px solid var(--gd-line);
+    color: var(--gd-on-card);
+    transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.gc-card:hover {
+    transform: translateY(-2px);
+    border-color: color-mix(in srgb, var(--gd-accent) 45%, var(--gd-line));
+}
+
+.gc-card.is-late {
+    border-color: rgba(248, 113, 113, 0.55);
+    box-shadow: inset 3px 0 0 #ef4444;
+}
+
+.gc-card.is-attention {
+    border-color: rgba(251, 191, 36, 0.5);
+    box-shadow: inset 3px 0 0 #f59e0b;
+}
+
+.gc-head {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.gc-avatar {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--gd-accent);
+    color: var(--gd-on-accent);
+    font-size: 0.85rem;
+    font-weight: 800;
+}
+
+.gc-who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.gc-who strong,
+.gc-who span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gc-who strong {
+    font-size: 0.98rem;
+    font-weight: 800;
+}
+
+.gc-who span {
+    font-size: 0.78rem;
+    color: var(--gd-muted);
+}
+
+.gc-status {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+    white-space: nowrap;
+}
+
+.gc-status.is-late { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+.gc-status.is-attention { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+
+.gc-gallery {
+    position: relative;
+    height: 180px;
+    flex: 0 0 auto;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--gd-strong);
+}
+
+.gc-slide {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.35s ease;
+    cursor: pointer;
+}
+
+.gc-slide.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.gc-slide img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.gc-slide-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: 2.4rem;
+    color: var(--gd-muted);
+}
+
+.gc-slide-info {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: grid;
+    gap: 0.1rem;
+    padding: 1.6rem 0.8rem 0.65rem;
+    text-align: left;
+    background: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.72) 70%);
+    color: #ffffff;
+}
+
+.gc-slide-info strong {
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gc-slide-info small {
+    font-size: 0.75rem;
+    color: rgba(255, 255, 255, 0.82);
+}
+
+.gc-slide-count {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    color: #ffffff;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.gc-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+    color: #ffffff;
+    opacity: 0;
+    transition: opacity 0.18s ease, background 0.18s ease;
+}
+
+.gc-gallery:hover .gc-nav,
+.gc-nav:focus-visible {
+    opacity: 1;
+}
+
+.gc-nav:hover {
+    background: var(--gd-accent);
+    color: var(--gd-on-accent);
+}
+
+.gc-nav-prev { left: 8px; }
+.gc-nav-next { right: 8px; }
+
+.gc-dots {
+    display: flex;
+    justify-content: center;
+    gap: 5px;
+    height: 6px;
+    flex: 0 0 auto;
+}
+
+.gc-dot {
+    width: 16px;
+    height: 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--gd-line);
+    transition: width 0.25s ease, background 0.25s ease;
+}
+
+.gc-dot.is-active {
+    width: 26px;
+    background: var(--gd-accent);
+}
+
+.gc-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+}
+
+.gc-stats > div {
+    min-width: 0;
+    padding: 0.45rem 0.55rem;
+    border-radius: 10px;
+    background: var(--gd-card);
+    border: 1px solid var(--gd-line);
+}
+
+.gc-stats span {
+    display: block;
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--gd-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gc-stats strong {
+    display: block;
+    font-size: 1rem;
+    font-weight: 800;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gc-stats .is-alert {
+    border-color: rgba(248, 113, 113, 0.5);
+}
+
+.gc-stats .is-alert strong {
+    color: #fca5a5;
+}
+
+.gc-local {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    font-size: 0.8rem;
+    color: var(--gd-muted);
+}
+
+.gc-local i {
+    color: var(--gd-accent);
+}
+
+.gc-local span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gc-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 0.5rem;
+    margin-top: auto;
+}
+
+.gc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0.4rem 0.75rem;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 1px solid var(--gd-line);
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.gc-btn-ghost {
+    background: transparent;
+    color: var(--gd-on-card);
+}
+
+.gc-btn-ghost:hover {
+    background: var(--gd-strong);
+    color: var(--gd-on-card);
+}
+
+.gc-btn-primary {
+    background: var(--gd-accent);
+    border-color: var(--gd-accent);
+    color: var(--gd-on-accent);
+}
+
+.gc-btn-primary:hover {
+    filter: brightness(1.08);
+}
+
+/* modal de baixa: cor do menu, destaque nas ferramentas escolhidas */
+:root body .galint-custody-modal-content {
+    background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--gd-accent) 18%, transparent), transparent 40%), var(--gd-card);
+    color: var(--gd-on-card);
+    border-color: var(--gd-line);
+}
+
+:root body .galint-custody-modal-content :is(.modal-header, .modal-footer) {
+    border-color: var(--gd-line);
+}
+
+:root body .galint-custody-modal-eyebrow {
+    background: color-mix(in srgb, var(--gd-accent) 22%, transparent);
+    color: var(--gd-on-card);
+}
+
+:root body .galint-custody-modal-tool,
+:root body .galint-custody-summary-chip {
+    background: var(--gd-soft);
+    border-color: var(--gd-line);
+}
+
+:root body .galint-custody-modal-tool:hover,
+:root body .galint-custody-modal-tool.is-selected {
+    border-color: var(--gd-accent);
+    background: color-mix(in srgb, var(--gd-accent) 16%, var(--gd-card));
+}
+
+:root body .galint-custody-modal-tool-thumb {
+    background: var(--gd-strong);
+}
+
+:root body .galint-section-panel {
+    border-radius: 20px;
+    box-shadow: var(--gd-shadow);
+}
+
+@media (max-width: 768px) {
+    .gd-clock-card {
+        padding: 1rem 1.1rem;
+    }
+
+    .gd-month-tile {
+        width: 84px;
+        height: 92px;
+    }
+
+    .gd-month-tile-day {
+        font-size: 2.1rem;
+    }
+}

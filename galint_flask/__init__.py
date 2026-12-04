@@ -7,7 +7,7 @@ import traceback
 from dotenv import dotenv_values, load_dotenv
 from flask import Flask
 from flask import jsonify
-from flask import render_template, request, url_for
+from flask import current_app, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
 
 from .config import load_config
@@ -144,7 +144,11 @@ def create_app(config_name: str | None = None) -> Flask:
     app.jinja_env.globals["build_sidebar_navigation"] = build_sidebar_navigation
     app.jinja_env.globals["system_image_path"] = _system_image_path
     app.jinja_env.globals["system_image_url"] = _system_image_url
-    
+    # 01/12/2026: Morador, Mensageria e Administração em espera (rotas 404, links escondidos). Ver modulos_em_espera.py.
+    from .modulos_em_espera import registrar as _registrar_modulos_em_espera
+
+    _registrar_modulos_em_espera(app)
+
     # Filtro customizado para formatar datas no timezone local
     from .utils.time_service import TimeService
     from .utils.formatters import (
@@ -237,8 +241,11 @@ def create_app(config_name: str | None = None) -> Flask:
         h.addFilter(sanitize)
     app.logger.addFilter(sanitize)
     # Iniciar polling do Telegram automaticamente se indicado pela env
+    # Telegram em espera (01/12/2026, services/telegram_standby.py): sem robô e sem saudação ao religar.
+    from .services.telegram_standby import telegram_em_espera
+
     try:
-        if _background_services_disabled():
+        if _background_services_disabled() or telegram_em_espera():
             pass
         elif os.environ.get("GALINT_TELEGRAM_POLLING", "true").strip().lower() in (
             "1",
@@ -259,13 +266,16 @@ def create_app(config_name: str | None = None) -> Flask:
     except Exception:
         pass
 
-    # Saudação no startup via Telegram (não bloquear init)
+    # Saudação no startup via Telegram (não bloquear init).
+    # 02/12/2026: desligada por padrão. Pedido do usuário: "sempre que o sistema for reiniciado por algum motivo ele não
+    # enviará notificação alguma"; o bom dia agora sai às 07:50 nos Avisos (services/avisos_diarios.py).
     try:
         if (
             (not _background_services_disabled())
+            and not telegram_em_espera()
             and _should_run_startup_side_effects()
             and os.environ.get(
-            "GALINT_TELEGRAM_STARTUP_GREETING", "true"
+            "GALINT_TELEGRAM_STARTUP_GREETING", "false"
             ).strip().lower()
             in ("1", "true", "yes")
         ):
@@ -558,6 +568,19 @@ def _request_expects_json() -> bool:
 
 
 def _build_error_context(exc: Exception, status_code: int) -> dict[str, object]:
+    # Processo publicado (run_publico.py, 01/12/2026): na internet, o erro 500 não mostra o traceback nem a mensagem
+    # interna (caminhos, SQL); o detalhe fica no log. Na rede local continua como antes.
+    if current_app.config.get("GALINT_PUBLICO") and status_code >= 500:
+        return {
+            "status_code": status_code,
+            "error_title": "Erro no servidor",
+            "error_message": "Ocorreu uma falha inesperada. Tente de novo; se continuar, avise o almoxarifado.",
+            "exception_type": "",
+            "request_path": request.path,
+            "request_method": request.method,
+            "traceback_text": "",
+            "show_traceback": False,
+        }
     trace_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
     return {
         "status_code": status_code,
@@ -590,8 +613,8 @@ def _register_error_handlers(app: Flask) -> None:
         if _request_expects_json():
             return jsonify({
                 "success": False,
-                "error": type(exc).__name__,
-                "message": str(exc) or "Erro interno do servidor.",
+                "error": "Erro interno" if app.config.get("GALINT_PUBLICO") else type(exc).__name__,
+                "message": "Erro interno do servidor." if app.config.get("GALINT_PUBLICO") else (str(exc) or "Erro interno do servidor."),
                 "status_code": 500,
             }), 500
         return render_template("errors/exception.html", **_build_error_context(exc, 500)), 500
@@ -618,6 +641,7 @@ def _initialize_scheduler(app: Flask) -> None:
         
         scheduler = SchedulerService()
         scheduler.schedule_telegram_alerts(app)
+        scheduler.schedule_nfe_distribution(app)
         # watchdog para manter Telegram operacional (status + reinício de polling)
         try:
             scheduler.schedule_telegram_watchdog(app)
@@ -648,9 +672,17 @@ def _initialize_scheduler(app: Flask) -> None:
         except Exception:
             pass
         
-        # Agendar mensagem de fim de expediente às 17h
+        # Bom dia (07:50) e fim de expediente (17:00) nos Avisos, todos os dias (02/12/2026, services/avisos_diarios.py).
+        # O fim de expediente pelo Telegram só quando o Telegram estiver ativo, para não sair em dobro.
         try:
-            scheduler.schedule_end_of_workday_message(app)
+            scheduler.schedule_avisos_diarios(app)
+        except Exception:
+            app.logger.exception("Falha ao agendar os avisos diários")
+        try:
+            from .services.telegram_standby import telegram_em_espera
+
+            if not telegram_em_espera():
+                scheduler.schedule_end_of_workday_message(app)
         except Exception:
             pass
         
@@ -664,4 +696,3 @@ def _initialize_scheduler(app: Flask) -> None:
     except Exception as e:
         import logging
         logging.warning(f"Falha ao inicializar scheduler: {e}")
-

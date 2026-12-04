@@ -78,18 +78,38 @@ class GeneralSearchService:
             )
         return results
 
-    def search_items(self, query: str, *, limit: int = 12) -> list[dict[str, Any]]:
+    def search_items(self, query: str, *, limit: int = 12, incluir_valores: bool = False) -> list[dict[str, Any]]:
+        """Busca do topo. 02/12/2026: também por marca e por nº de NF/chave de acesso dos lançamentos; cada item
+        volta com foto, saldo e (administrador) preço, valor em estoque e as últimas NFs com chave.
+
+        Pedido do usuário: "na barra de pesquisa ... quando digitarmos qualquer nome ele mostre os itens e as fotos,
+        quantidades, nfs, chave de acessos, valores... isso para uso do gerente Ronaldo ... preciso e cirúrgico."
+        """
+        from ..models import FinanceLedgerEntry
+
         search_term = str(query or "").strip()
         if not search_term:
             return []
 
-        items = (
-            Item.query.filter(
+        codigos_por_nf = (
+            db.session.query(FinanceLedgerEntry.codigo_item)
+            .filter(
                 or_(
-                    Item.descricao.ilike(f"%{search_term}%"),
-                    Item.codigo_item.ilike(f"%{search_term}%"),
+                    FinanceLedgerEntry.numero_documento.ilike(f"%{search_term}%"),
+                    FinanceLedgerEntry.chave_acesso.ilike(f"%{search_term}%"),
                 )
             )
+            .distinct()
+        ) if len(search_term) >= 3 else None
+        filtros = [
+            Item.descricao.ilike(f"%{search_term}%"),
+            Item.codigo_item.ilike(f"%{search_term}%"),
+            Item.marca.ilike(f"%{search_term}%"),
+        ]
+        if codigos_por_nf is not None:
+            filtros.append(Item.codigo_item.in_(codigos_por_nf))
+        items = (
+            Item.query.filter(or_(*filtros))
             .order_by(func.lower(Item.descricao).asc(), Item.codigo_item.asc())
             .limit(max(int(limit or 0), 1))
             .all()
@@ -127,6 +147,7 @@ class GeneralSearchService:
                     "photo_url": _photo_url(item.foto_path),
                 }
             )
+        self._enriquecer_itens(results, items, incluir_valores=incluir_valores)
         known_codes = {str(result.get("codigo_item") or "") for result in results}
         for record in archived:
             if record.codigo_item in known_codes:
@@ -148,6 +169,63 @@ class GeneralSearchService:
             if len(results) >= max(int(limit or 0), 1):
                 break
         return results
+
+    @staticmethod
+    def _enriquecer_itens(results: list[dict[str, Any]], items: list[Item], *, incluir_valores: bool) -> None:
+        """Saldo, preço, valor em estoque e últimas NFs (com chave) de cada item da busca do topo."""
+        from ..models import FinanceLedgerEntry
+        from .balance_provider import BalanceProvider
+
+        if not items:
+            return
+        por_codigo = {item.codigo_item: item for item in items}
+        try:
+            saldos = BalanceProvider.get_balances(list(por_codigo), items_by_id=por_codigo)
+        except Exception:  # noqa: BLE001 - a busca não pode cair por causa do saldo
+            current_app.logger.exception("Busca do topo: falha ao ler saldos")
+            saldos = {}
+        nfs: dict[str, list[FinanceLedgerEntry]] = defaultdict(list)
+        if incluir_valores:
+            lancamentos = (
+                FinanceLedgerEntry.query
+                .filter(FinanceLedgerEntry.codigo_item.in_(list(por_codigo)))
+                .order_by(FinanceLedgerEntry.data_lancamento.desc(), FinanceLedgerEntry.id.desc())
+                .all()
+            )
+            for lancamento in lancamentos:
+                if len(nfs[lancamento.codigo_item]) < 3:
+                    nfs[lancamento.codigo_item].append(lancamento)
+        for resultado in results:
+            item = por_codigo.get(resultado.get("codigo_item"))
+            if item is None:
+                continue
+            saldo = saldos.get(item.codigo_item)
+            quantidade = float(getattr(saldo, "quantity_base", 0.0) or 0.0)
+            unidade = (getattr(saldo, "unit_base", None) or item.unidade or "").strip()
+            resultado["saldo"] = round(quantidade, 3)
+            resultado["unidade"] = unidade
+            if not incluir_valores:
+                continue
+            compra = float(getattr(item, "preco_compra_unitario_base", None) or 0.0)
+            reposicao = float(getattr(item, "preco_reposicao_unitario_base", None) or 0.0)
+            preco = compra or reposicao or None
+            resultado["preco"] = round(preco, 4) if preco else None
+            resultado["preco_estimado"] = bool(preco and not compra)
+            resultado["valor_estoque"] = round(quantidade * preco, 2) if preco else None
+            resultado["nfs"] = [
+                {
+                    "numero": lancamento.numero_documento or "",
+                    "chave": lancamento.chave_acesso or "",
+                    "data": (lancamento.data_emissao_documento or lancamento.data_lancamento.date()).strftime("%d/%m/%Y")
+                    if (lancamento.data_emissao_documento or lancamento.data_lancamento) else "",
+                    "quantidade": float(lancamento.quantidade or 0.0),
+                    "unidade": lancamento.unidade_quantidade or "",
+                    "valor_unitario": float(lancamento.valor_unitario or 0.0),
+                    "valor_total": float(lancamento.valor_total or 0.0),
+                    "fornecedor": lancamento.fornecedor.nome_exibicao() if lancamento.fornecedor else "",
+                }
+                for lancamento in nfs.get(item.codigo_item, [])
+            ]
 
     def build_employee_payload(self, matricula: str) -> dict[str, Any]:
         employee_id = str(matricula or "").strip()

@@ -65,6 +65,11 @@ class NotificationRouterService:
 
     @staticmethod
     def telegram_available(config: NotificationRouterConfig | None = None) -> bool:
+        # Telegram em espera (01/12/2026): os avisos vão só para o GALINT (GalintNotify). Ver telegram_standby.py.
+        from .telegram_standby import telegram_em_espera
+
+        if telegram_em_espera():
+            return False
         config = config or NotificationRouterService.get_config()
         telegram_config = TelegramConfig.query.first()
         telegram_bot_enabled = bool(telegram_config.enabled) if telegram_config else False

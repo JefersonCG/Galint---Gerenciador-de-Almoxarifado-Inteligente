@@ -1,0 +1,486 @@
+{# Script do modal de associação do kit (Central de Kits), sem mudança de lógica (01/12/2026). #}
+<script>
+(function() {
+    const triggerButtons = document.querySelectorAll('.btn-kit-associate');
+    const modalEl = document.getElementById('kitAssignmentModal');
+    if (!triggerButtons.length || !modalEl) {
+        return;
+    }
+
+    const modal = new bootstrap.Modal(modalEl);
+    const subtitleEl = document.getElementById('kit-assignment-subtitle');
+    const summaryEl = document.getElementById('kit-assignment-summary');
+    const searchEl = document.getElementById('kit-assignment-search');
+    const availableListEl = document.getElementById('kit-assignment-available-list');
+    const selectedListEl = document.getElementById('kit-assignment-selected-list');
+    const availableCountEl = document.getElementById('kit-assignment-available-count');
+    const selectedCountEl = document.getElementById('kit-assignment-selected-count');
+    const feedbackEl = document.getElementById('kit-assignment-feedback');
+    const addBtn = document.getElementById('kit-assignment-add-btn');
+    const removeBtn = document.getElementById('kit-assignment-remove-btn');
+    const saveBtn = document.getElementById('kit-assignment-save-btn');
+
+    const state = {
+        matricula: null,
+        employee: null,
+        availableTools: [],
+        assignedEntries: [],
+        removedExisting: [],
+        canManage: false,
+        selectedAvailableCode: null,
+        selectedAssignedId: null,
+        searchTerm: '',
+        pendingCounter: 0,
+        isLoading: false,
+    };
+
+    function escapeHtml(value) {
+        const div = document.createElement('div');
+        div.textContent = value == null ? '' : String(value);
+        return div.innerHTML;
+    }
+
+    function formatQuantity(value) {
+        const numeric = Number(value || 0);
+        if (!Number.isFinite(numeric)) {
+            return '0';
+        }
+        if (Math.abs(numeric - Math.round(numeric)) < 1e-9) {
+            return String(Math.round(numeric));
+        }
+        return numeric.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+    }
+
+    function normalizeText(value) {
+        return String(value || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .trim();
+    }
+
+    function setFeedback(message, tone) {
+        if (!feedbackEl) {
+            return;
+        }
+        if (!message) {
+            feedbackEl.className = 'kit-assignment-feedback';
+            feedbackEl.textContent = '';
+            return;
+        }
+        feedbackEl.className = `kit-assignment-feedback show ${tone || 'info'}`;
+        feedbackEl.textContent = message;
+    }
+
+    function getPendingAdditionCount(codigo) {
+        return state.assignedEntries
+            .filter((entry) => entry.kind === 'pending' && entry.codigo === codigo)
+            .reduce((total, entry) => total + Number(entry.quantidade || 0), 0);
+    }
+
+    function getRemovedExistingCount(codigo) {
+        return state.removedExisting
+            .filter((entry) => entry.codigo === codigo)
+            .reduce((total, entry) => total + Number(entry.quantidade || 0), 0);
+    }
+
+    function getEffectiveAvailable(tool) {
+        const base = Number(tool?.saldo_disponivel || 0);
+        return Math.max(base + getRemovedExistingCount(tool?.codigo) - getPendingAdditionCount(tool?.codigo), 0);
+    }
+
+    function filteredAvailableTools() {
+        const query = normalizeText(state.searchTerm);
+        const rows = !query
+            ? state.availableTools
+            : state.availableTools.filter((tool) => {
+                const haystack = normalizeText(`${tool.codigo || ''} ${tool.descricao || ''} ${tool.marca || ''}`);
+                return haystack.includes(query);
+            });
+
+        return rows.filter((tool) => getEffectiveAvailable(tool) > 0);
+    }
+
+    function renderSummary() {
+        if (!summaryEl) {
+            return;
+        }
+        const additions = state.assignedEntries.filter((entry) => entry.kind === 'pending').reduce((total, entry) => total + Number(entry.quantidade || 0), 0);
+        const removals = state.removedExisting.reduce((total, entry) => total + Number(entry.quantidade || 0), 0);
+        const current = state.assignedEntries.filter((entry) => entry.kind === 'existing').length;
+        summaryEl.innerHTML = '' +
+            `<span class="kit-assignment-chip"><i class="bi bi-person-badge"></i>${escapeHtml(state.employee?.nome || 'Colaborador')}</span>` +
+            `<span class="kit-assignment-chip"><i class="bi bi-briefcase"></i>${current} item(ns) na bolsa</span>` +
+            `<span class="kit-assignment-chip"><i class="bi bi-plus-circle"></i>${additions} inclusão(ões)</span>` +
+            `<span class="kit-assignment-chip"><i class="bi bi-dash-circle"></i>${removals} remoção(ões)</span>`;
+    }
+
+    function renderAvailableList() {
+        const rows = filteredAvailableTools();
+        if (availableCountEl) {
+            availableCountEl.textContent = `${rows.length} item(ns)`;
+        }
+
+        if (!availableListEl) {
+            return;
+        }
+
+        if (state.isLoading) {
+            availableListEl.innerHTML = '<div class="kit-assignment-loading"><div class="spinner-border spinner-border-sm me-2"></div>Carregando estoque...</div>';
+            return;
+        }
+
+        if (!rows.length) {
+            availableListEl.innerHTML = '<div class="kit-assignment-empty">Nenhum item disponível neste filtro.</div>';
+            return;
+        }
+
+        availableListEl.innerHTML = rows.map((tool) => {
+            const effectiveAvailable = getEffectiveAvailable(tool);
+            const isActive = state.selectedAvailableCode === tool.codigo;
+            const photoMarkup = tool.foto_url
+                ? `<div class="kit-assignment-photo"><img src="${escapeHtml(tool.foto_url)}" alt="${escapeHtml(tool.descricao || tool.codigo)}"></div>`
+                : '<div class="kit-assignment-photo-empty"><i class="bi bi-image"></i></div>';
+
+            return '' +
+                `<article class="kit-assignment-card ${isActive ? 'active' : ''}" data-role="available" data-codigo="${escapeHtml(tool.codigo)}">` +
+                    `${photoMarkup}` +
+                    '<div>' +
+                        `<h6 class="kit-assignment-card-title">${escapeHtml(tool.descricao || tool.codigo)}</h6>` +
+                        `<div class="kit-assignment-card-meta">Código ${escapeHtml(tool.codigo)} • ${escapeHtml(tool.marca || 'Sem marca')}</div>` +
+                        `<div class="kit-assignment-card-submeta">${escapeHtml(tool.family_label || 'Item')} • ${escapeHtml(tool.categoria || 'Sem categoria')}</div>` +
+                        '<div class="kit-assignment-badges">' +
+                            `<span class="kit-assignment-badge success"><i class="bi bi-box-seam"></i>${escapeHtml(formatQuantity(effectiveAvailable))} disponível(eis)</span>` +
+                        '</div>' +
+                    '</div>' +
+                '</article>';
+        }).join('');
+    }
+
+    function renderAssignedList() {
+        if (selectedCountEl) {
+            selectedCountEl.textContent = `${state.assignedEntries.length} item(ns)`;
+        }
+
+        if (!selectedListEl) {
+            return;
+        }
+
+        if (state.isLoading) {
+            selectedListEl.innerHTML = '<div class="kit-assignment-loading"><div class="spinner-border spinner-border-sm me-2"></div>Carregando conteúdo atual da bolsa...</div>';
+            return;
+        }
+
+        if (!state.assignedEntries.length) {
+            selectedListEl.innerHTML = '<div class="kit-assignment-empty">Nenhum item ficará dentro da bolsa do colaborador após esta configuração.</div>';
+            return;
+        }
+
+        selectedListEl.innerHTML = state.assignedEntries.map((entry) => {
+            const isActive = state.selectedAssignedId === entry.entry_id;
+            const photoMarkup = entry.foto_url
+                ? `<div class="kit-assignment-photo"><img src="${escapeHtml(entry.foto_url)}" alt="${escapeHtml(entry.descricao || entry.codigo)}"></div>`
+                : '<div class="kit-assignment-photo-empty"><i class="bi bi-image"></i></div>';
+            const tone = entry.kind === 'pending' ? 'warning' : 'success';
+            const label = entry.kind === 'pending' ? 'Novo na bolsa' : 'Já na bolsa';
+
+            return '' +
+                `<article class="kit-assignment-card ${isActive ? 'active' : ''} ${entry.kind === 'pending' ? 'is-pending' : 'is-existing'}" data-role="assigned" data-entry-id="${escapeHtml(entry.entry_id)}">` +
+                    `${photoMarkup}` +
+                    '<div>' +
+                        `<h6 class="kit-assignment-card-title">${escapeHtml(entry.descricao || entry.codigo)}</h6>` +
+                        `<div class="kit-assignment-card-meta">Código ${escapeHtml(entry.codigo)}${entry.local_servico ? ' • ' + escapeHtml(entry.local_servico) : ''}</div>` +
+                        `<div class="kit-assignment-card-submeta">${escapeHtml(entry.family_label || 'Item')} • ${escapeHtml(entry.categoria || 'Sem categoria')}</div>` +
+                        '<div class="kit-assignment-badges">' +
+                            `<span class="kit-assignment-badge ${tone}"><i class="bi bi-box"></i>${escapeHtml(formatQuantity(entry.quantidade))} unidade(s)</span>` +
+                            `<span class="kit-assignment-badge"><i class="bi bi-briefcase"></i>${escapeHtml(label)}</span>` +
+                            `<span class="kit-assignment-badge"><i class="bi bi-shield-check"></i>${escapeHtml(entry.tipo_custodia_label || 'Em posse')}</span>` +
+                        '</div>' +
+                    '</div>' +
+                '</article>';
+        }).join('');
+    }
+
+    function renderModal() {
+        if (subtitleEl) {
+            if (state.employee) {
+                subtitleEl.textContent = `${state.employee.nome} • matrícula ${state.employee.matricula} • ${state.employee.cargo || 'Sem cargo'} / ${state.employee.setor || 'Sem setor'}`;
+            } else {
+                subtitleEl.textContent = 'Carregando dados do colaborador...';
+            }
+        }
+        renderSummary();
+        renderAvailableList();
+        renderAssignedList();
+        if (addBtn) {
+            addBtn.disabled = !state.canManage || !state.selectedAvailableCode || state.isLoading;
+        }
+        if (removeBtn) {
+            removeBtn.disabled = !state.canManage || !state.selectedAssignedId || state.isLoading;
+        }
+        if (saveBtn) {
+            saveBtn.disabled = !state.canManage || state.isLoading;
+        }
+    }
+
+    async function fetchAssignmentResponse(url, options, fallbackMessage) {
+        if (typeof window.galintFetchWithAuth === 'function') {
+            return window.galintFetchWithAuth(url, options, fallbackMessage);
+        }
+        const requestOptions = Object.assign({ credentials: 'same-origin' }, options || {});
+        return window.fetch(url, requestOptions);
+    }
+
+    async function loadAssignmentData(matricula) {
+        state.isLoading = true;
+        state.matricula = matricula;
+        state.employee = null;
+        state.availableTools = [];
+        state.assignedEntries = [];
+        state.removedExisting = [];
+        state.canManage = false;
+        state.selectedAvailableCode = null;
+        state.selectedAssignedId = null;
+        state.searchTerm = '';
+        state.pendingCounter = 0;
+        if (searchEl) {
+            searchEl.value = '';
+        }
+        setFeedback('', 'info');
+        renderModal();
+
+        try {
+            const response = await fetchAssignmentResponse(`/controle-ferramentas/kits/${encodeURIComponent(matricula)}/associacao`, {
+                headers: { 'Accept': 'application/json' }
+            }, 'Sua sessão expirou ao carregar a Central de Kits. Faça login novamente.');
+
+            const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+            if (!contentType.includes('application/json')) {
+                throw new Error('A Central de Kits recebeu uma resposta inválida do servidor. Recarregue a página e tente novamente.');
+            }
+
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload?.success === false) {
+                throw new Error(payload?.message || 'Falha ao carregar o conteúdo da bolsa do colaborador.');
+            }
+            if (!payload?.employee || !Array.isArray(payload?.available_tools) || !Array.isArray(payload?.assigned_tools)) {
+                throw new Error('O modal recebeu dados incompletos do servidor.');
+            }
+
+            state.employee = payload.employee || null;
+            state.canManage = Boolean(payload.can_manage);
+            state.availableTools = (payload.available_tools || []).map((tool) => ({
+                ...tool,
+                saldo_disponivel: Number(tool.saldo_disponivel || 0),
+            }));
+            state.assignedEntries = (payload.assigned_tools || []).map((entry) => ({
+                ...entry,
+                kind: 'existing',
+                quantidade: Number(entry.quantidade || 1),
+            }));
+
+            if (!state.canManage) {
+                setFeedback('Visualização liberada. Somente administradores podem adicionar, remover ou salvar itens neste modal.', 'info');
+            }
+        } catch (error) {
+            if (error?.isAuthRedirect) {
+                return;
+            }
+            setFeedback(error?.message || 'Falha ao carregar o modal da Central de Kits.', 'error');
+        } finally {
+            state.isLoading = false;
+            renderModal();
+        }
+    }
+
+    function addSelectedTool() {
+        const tool = state.availableTools.find((row) => row.codigo === state.selectedAvailableCode);
+        if (!tool) {
+            return;
+        }
+
+        const effectiveAvailable = getEffectiveAvailable(tool);
+        if (effectiveAvailable < 1) {
+            setFeedback('Não há mais saldo disponível deste item para associar.', 'error');
+            renderModal();
+            return;
+        }
+
+        const existingPending = state.assignedEntries.find((entry) => entry.kind === 'pending' && entry.codigo === tool.codigo);
+        if (existingPending) {
+            existingPending.quantidade = Number(existingPending.quantidade || 0) + 1;
+            state.selectedAssignedId = existingPending.entry_id;
+        } else {
+            state.pendingCounter += 1;
+            const entryId = `pending:${state.pendingCounter}`;
+            state.assignedEntries.push({
+                entry_id: entryId,
+                kind: 'pending',
+                saida_id: null,
+                codigo: tool.codigo,
+                descricao: tool.descricao,
+                categoria: tool.categoria,
+                marca: tool.marca,
+                family: tool.family,
+                family_label: tool.family_label,
+                quantidade: 1,
+                tipo_custodia_label: 'Permanente',
+                local_servico: 'Central de Kits',
+                foto_url: tool.foto_url,
+            });
+            state.selectedAssignedId = entryId;
+        }
+
+        state.selectedAvailableCode = tool.codigo;
+        setFeedback('', 'info');
+        renderModal();
+    }
+
+    function removeSelectedTool() {
+        const entryIndex = state.assignedEntries.findIndex((entry) => entry.entry_id === state.selectedAssignedId);
+        if (entryIndex < 0) {
+            return;
+        }
+
+        const entry = state.assignedEntries[entryIndex];
+        if (entry.kind === 'pending') {
+            const quantidadeAtual = Number(entry.quantidade || 0);
+            if (quantidadeAtual > 1) {
+                entry.quantidade = quantidadeAtual - 1;
+            } else {
+                state.assignedEntries.splice(entryIndex, 1);
+            }
+        } else {
+            state.removedExisting.push(entry);
+            state.assignedEntries.splice(entryIndex, 1);
+        }
+
+        state.selectedAssignedId = null;
+        setFeedback('', 'info');
+        renderModal();
+    }
+
+    async function saveAssignmentChanges() {
+        if (!state.matricula) {
+            return;
+        }
+
+        if (!state.canManage) {
+            setFeedback('Somente administradores podem salvar alterações na Central de Kits.', 'info');
+            return;
+        }
+
+        const additions = state.assignedEntries
+            .filter((entry) => entry.kind === 'pending')
+            .map((entry) => ({ codigo: entry.codigo, quantidade: Number(entry.quantidade || 0) }));
+
+        const removals = state.removedExisting.map((entry) => ({ saida_id: entry.saida_id }));
+
+        if (!additions.length && !removals.length) {
+            setFeedback('Nenhuma alteração pendente para salvar.', 'info');
+            return;
+        }
+
+        state.isLoading = true;
+        renderModal();
+        setFeedback('Aplicando alterações no kit...', 'info');
+
+        try {
+            const response = await window.galintFetchWithAuth(`/controle-ferramentas/kits/${encodeURIComponent(state.matricula)}/associacao`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                body: JSON.stringify({ additions, removals })
+            }, 'Sua sessão expirou ao salvar a Central de Kits. Faça login novamente.');
+
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload?.success === false) {
+                const appliedChanges = Number(payload?.details?.applied_changes || 0);
+                const errorList = payload?.details?.errors || [];
+                if (appliedChanges > 0) {
+                    const partialMessage = payload?.message || 'Alteracoes aplicadas parcialmente.';
+                    const warnings = errorList.length ? `\n\nAvisos: ${errorList.join(' | ')}` : '';
+                    window.alert(`${partialMessage}${warnings}`);
+                    window.location.reload();
+                    return;
+                }
+                const message = errorList.length ? errorList.join(' | ') : (payload?.message || 'Falha ao salvar alterações do kit.');
+                throw new Error(message);
+            }
+
+            window.alert(payload?.message || 'Itens da bolsa do colaborador atualizados com sucesso.');
+            window.location.reload();
+        } catch (error) {
+            if (error?.isAuthRedirect) {
+                return;
+            }
+            setFeedback(error?.message || 'Falha ao salvar alterações do kit.', 'error');
+        } finally {
+            state.isLoading = false;
+            renderModal();
+        }
+    }
+
+    availableListEl?.addEventListener('click', function(event) {
+        const card = event.target.closest('[data-role="available"]');
+        if (!card) {
+            return;
+        }
+        state.selectedAvailableCode = card.getAttribute('data-codigo');
+        state.selectedAssignedId = null;
+        renderModal();
+    });
+
+    selectedListEl?.addEventListener('click', function(event) {
+        const card = event.target.closest('[data-role="assigned"]');
+        if (!card) {
+            return;
+        }
+        state.selectedAssignedId = card.getAttribute('data-entry-id');
+        state.selectedAvailableCode = null;
+        renderModal();
+    });
+
+    addBtn?.addEventListener('click', addSelectedTool);
+    removeBtn?.addEventListener('click', removeSelectedTool);
+    saveBtn?.addEventListener('click', saveAssignmentChanges);
+
+    searchEl?.addEventListener('input', function() {
+        state.searchTerm = searchEl.value || '';
+        renderModal();
+    });
+
+    triggerButtons.forEach((button) => {
+        button.addEventListener('click', async function() {
+            const matricula = button.getAttribute('data-matricula');
+            if (!matricula) {
+                return;
+            }
+            modal.show();
+            await loadAssignmentData(matricula);
+        });
+    });
+
+    modalEl.addEventListener('hidden.bs.modal', function() {
+        state.matricula = null;
+        state.employee = null;
+        state.availableTools = [];
+        state.assignedEntries = [];
+        state.removedExisting = [];
+        state.canManage = false;
+        state.selectedAvailableCode = null;
+        state.selectedAssignedId = null;
+        state.searchTerm = '';
+        state.pendingCounter = 0;
+        state.isLoading = false;
+        if (searchEl) {
+            searchEl.value = '';
+        }
+        setFeedback('', 'info');
+        renderModal();
+    });
+})();
+</script>

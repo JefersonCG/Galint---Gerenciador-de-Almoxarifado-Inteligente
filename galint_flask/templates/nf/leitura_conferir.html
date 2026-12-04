@@ -1,0 +1,389 @@
+{% extends "base.html" %}
+{# Conferência da NF lida (24/11/2026): cabeçalho e itens, cada um ligado a um item do GALINT ou "Item novo"
+   (pré-cadastro). Regras em services/nf_leitura_service.py. #}
+{% block title %}Conferir NF{% endblock %}
+{% macro qty(value) -%}
+{%- if value is not none -%}{{ ('%.4f' % value).rstrip('0').rstrip('.')|replace('.', ',') }}{%- endif -%}
+{%- endmacro %}
+{% macro money(value) -%}
+{%- if value is not none -%}{{ ('%.2f' % value)|replace('.', ',') if ((value * 100)|round(6)) % 1 == 0 else ('%.4f' % value).rstrip('0')|replace('.', ',') }}{%- endif -%}
+{%- endmacro %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
+{% endblock %}
+{% block content %}
+{% from 'nf/_abas.html' import nf_abas with context %}
+<div class="gf-page gf nf-leitura">
+    {% set nf_acoes %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank"><i class="bi bi-file-earmark-pdf"></i> Ver a nota</a>{% endset %}
+    {{ nf_abas('leitura', nf_acoes) }}
+
+    {% if result.ja_lancada and not launched %}
+    <div class="alert alert-danger py-2 mb-2">Esta NF já está no GALINT (documento nº {{ result.ja_lancada.numero }}).</div>
+    {% endif %}
+    {# Mesma compra com outro número (25/11/2026): cupom digitado do papel e a NFC-e em PDF, por exemplo. #}
+    {% for doc in parecidas|default([]) %}
+    <div class="alert alert-warning py-2 mb-2 d-flex flex-wrap align-items-center gap-2">
+        <span>Pode ser <strong>{{ doc.tipo|upper }} {{ doc.numero }}</strong> · {{ doc.data[8:10] }}/{{ doc.data[5:7] }}/{{ doc.data[:4] }} · {{ doc.total|currency_br }}, já lançado.</span>
+        {% if endpoint_exists('nf_leitura.unir') %}
+        <form method="post" action="{{ url_for('nf_leitura.unir', reading_id=reading.id) }}" class="ms-auto">
+            <input type="hidden" name="documento_id" value="{{ doc.id }}">
+            <button class="btn btn-warning btn-sm" type="submit">É a mesma compra</button>
+        </form>
+        {% endif %}
+    </div>
+    {% endfor %}
+    {% for aviso in result.get('avisos', []) %}
+    <div class="alert alert-warning py-2 mb-2">{{ aviso }}</div>
+    {% endfor %}
+
+    <form method="post" action="{{ url_for('nf_leitura.lancar', reading_id=reading.id) }}" id="nfLeituraForm">
+        <input type="hidden" name="chave" value="{{ header.chave or '' }}">
+        <div class="gf-panel mb-2">
+            <div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-6 col-md-1">
+                        <label class="form-label small mb-0" for="nfNumero">{{ header.modelo or "NF" }}</label>
+                        <input class="form-control form-control-sm" id="nfNumero" name="numero" value="{{ header.numero or '' }}" required>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small mb-0" for="nfFornecedor">Fornecedor</label>
+                        <input class="form-control form-control-sm" id="nfFornecedor" name="fornecedor" value="{{ header.emitente or '' }}">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-0" for="nfCnpj">CNPJ</label>
+                        <input class="form-control form-control-sm" id="nfCnpj" name="cnpj" inputmode="numeric" value="{{ header.cnpj_emitente or '' }}">
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-0" for="nfEmissao">Emissão</label>
+                        <input class="form-control form-control-sm" id="nfEmissao" name="data_emissao" type="date" value="{{ header.data_emissao or '' }}" required>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label small mb-0" for="nfRecebimento">Recebimento</label>
+                        <input class="form-control form-control-sm" id="nfRecebimento" name="data_recebimento" type="date" value="{{ today }}" required>
+                    </div>
+                    <div class="col-6 col-md-1 text-md-end">
+                        <div class="form-label small mb-0">Total NF</div>
+                        <strong id="nfTotalNota" data-value="{{ header.valor_produtos or header.valor_total or '' }}">{{ (header.valor_total or header.valor_produtos)|currency_br if (header.valor_total or header.valor_produtos) else '—' }}</strong>
+                    </div>
+                </div>
+                {% if header.chave %}<div class="small text-muted mt-1 font-monospace">{{ header.chave }}</div>{% endif %}
+            </div>
+        </div>
+
+        <div class="gf-panel p-0">
+            <div>
+                <table class="gf-table table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 2rem"></th>
+                            <th>Descrição na NF</th>
+                            <th style="width: 5rem">Un</th>
+                            <th style="width: 7rem">Qtd</th>
+                            <th style="width: 8rem">V. unit.</th>
+                            <th class="text-end" style="width: 8rem">Total</th>
+                            <th style="min-width: 18rem">Item no GALINT</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in items %}
+                        {% set n = item.n %}
+                        {% set done = n in launched %}
+                        {# Nome na NF × nome no GALINT (26/11/2026): à esquerda o produto como está na NF, fixo; o nome do
+                           GALINT é o do item escolhido, ou o campo "Nome no GALINT" quando é item novo. #}
+                        {% set nome_nf = (item.nome_nf or item.descricao or '')|upper %}
+                        <tr data-line="{{ n }}" data-nf-total="{{ item.valor_total if item.valor_total is not none else '' }}" data-nome-nf="{{ nome_nf }}">
+                            <td><input class="form-check-input" type="checkbox" name="incluir_{{ n }}" value="1" {% if not done %}checked{% else %}disabled{% endif %} aria-label="Lançar item {{ n }}"></td>
+                            <td>
+                                <div class="fw-semibold small">{{ nome_nf }}</div>
+                                <div class="small text-muted">{% if item.codigo %}cód. {{ item.codigo }}{% endif %}{% if item.ncm %} · NCM {{ item.ncm }}{% endif %}{% if item.ean_nf %} · EAN {{ item.ean_nf }}{% endif %}{% if done %} · <span class="text-success">lançado</span>{% endif %}</div>
+                                <a class="small" href="{{ item.google_search_url }}" target="_blank" rel="noopener noreferrer">Pesquisar item...&gt;&gt;</a>
+                            </td>
+                            <td><input class="form-control form-control-sm" name="unidade_{{ n }}" value="{{ item.unidade or '' }}" {% if done %}disabled{% endif %}></td>
+                            <td><input class="form-control form-control-sm text-end" name="quantidade_{{ n }}" inputmode="decimal" value="{{ qty(item.quantidade) }}" data-role="qty" {% if done %}disabled{% endif %}></td>
+                            <td><input class="form-control form-control-sm text-end" name="valor_unitario_{{ n }}" inputmode="decimal" value="{{ money(item.valor_unitario) }}" data-role="price" {% if done %}disabled{% endif %}></td>
+                            <td class="text-end" data-role="total"></td>
+                            <td>
+                                <select class="form-select form-select-sm" name="acao_{{ n }}" data-role="acao" {% if done %}disabled{% endif %}>
+                                    {% for s in item.get('sugestoes', []) %}
+                                    <option value="{{ s.codigo }}" data-fator="{{ s.fator_embalagem if s.fator_embalagem is not none else '' }}" data-unidade-doc="{{ s.unidade_documental or '' }}" data-unidade-base="{{ s.unidade or '' }}" data-converte="{{ 'true' if s.converte_embalagem else 'false' }}" {% if item.acao == s.codigo %}selected{% endif %}>{{ s.descricao }}{% if s.marca %} · {{ s.marca }}{% endif %}{% if s.unidade %} · {{ s.unidade }}{% endif %} ({{ (s.score * 100)|round|int }}%)</option>
+                                    {% endfor %}
+                                    <option value="novo" {% if item.acao == 'novo' %}selected{% endif %}>Item novo (pré-cadastro)</option>
+                                    <option value="outro">Outro item…</option>
+                                </select>
+                                <input class="form-control form-control-sm mt-1 d-none" name="outro_{{ n }}" list="nfItemSearchList" placeholder="Código ou nome" data-role="outro" autocomplete="off">
+                                <div class="small fw-semibold mt-1 d-none" data-role="nome-item"></div>
+                                <input class="form-control form-control-sm mt-1{% if item.acao != 'novo' %} d-none{% endif %}" name="descricao_{{ n }}" value="{{ nome_nf }}" placeholder="Nome no GALINT" aria-label="Nome no GALINT do item {{ n }}" data-role="nome-galint" {% if done %}disabled{% elif item.acao == 'novo' %}required{% endif %}{% if endpoint_exists('item_grupos.nomes') %} data-nome-padrao="{{ url_for('item_grupos.nomes') }}"{% endif %}>
+                                <div class="small mt-1" data-role="prova"></div>
+                                {% if endpoint_exists('nf_leitura.estoque_do_item') %}
+                                <div class="d-none align-items-center gap-2 mt-1" data-role="estoque-box">
+                                    <select class="form-select form-select-sm" name="estoque_{{ n }}" data-role="estoque" aria-label="Estoque do item {{ n }}" {% if done %}disabled{% endif %}>
+                                        <option value="">Entrar no estoque</option>
+                                    </select>
+                                    <span class="small text-muted text-nowrap" data-role="saldo"></span>
+                                </div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="5" class="text-end small text-muted">Soma</td>
+                            <td class="text-end"><strong id="nfSoma"></strong></td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+        <datalist id="nfItemSearchList"></datalist>
+
+        <div class="d-flex justify-content-between align-items-center mt-3">
+            <button class="btn btn-outline-danger btn-sm" type="submit" form="nfDescartarForm">Descartar</button>
+            <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1"></i> Lançar</button>
+        </div>
+    </form>
+    <form id="nfDescartarForm" method="post" action="{{ url_for('nf_leitura.descartar', reading_id=reading.id) }}"></form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/nf-prova-real.js', v='20261124') }}"></script>
+<script src="{{ url_for('static', filename='js/nome-padrao.js', v='20261124') }}"></script>
+<script>
+// Conferência: total de cada linha (qtd x unitário), em vermelho quando não bate com o total lido na NF;
+// soma dos itens marcados comparada ao total da nota; "Outro item…" abre a busca por código ou nome.
+(function () {
+    const form = document.getElementById('nfLeituraForm');
+    if (!form) return;
+    const searchUrl = {{ url_for('nf_leitura.buscar_itens')|tojson }};
+    const datalist = document.getElementById('nfItemSearchList');
+    const soma = document.getElementById('nfSoma');
+    const totalNota = parseFloat(document.getElementById('nfTotalNota')?.dataset.value || '');
+    const brl = (value) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    const parse = (text) => {
+        let value = String(text || '').trim();
+        if (!value) return NaN;
+        if (value.includes(',')) value = value.replace(/\./g, '').replace(',', '.');
+        return parseFloat(value);
+    };
+
+    // Prova real (24/11/2026): item do GALINT com embalagem mostra quanto entra no estoque, e o "Lançar"
+    // pergunta se o cálculo é este mesmo. Itens vindos da busca "Outro item…" ficam guardados aqui.
+    const knownItems = {};
+    function rowProof(row) {
+        const P = window.GalintProvaReal;
+        const select = row.querySelector('[data-role="acao"]');
+        if (!P || !select || select.value === 'novo') return null;
+        let packaging = null;
+        if (select.value === 'outro') {
+            const found = knownItems[(row.querySelector('[data-role="outro"]')?.value || '').trim()];
+            if (found) packaging = P.factorFromItem(found);
+        } else {
+            const option = select.selectedOptions[0];
+            if (option && option.dataset.fator !== '') {
+                packaging = P.factorFromItem({ fator_embalagem: option.dataset.fator, unidade_documental: option.dataset.unidadeDoc, unidade: option.dataset.unidadeBase, converte_embalagem: option.dataset.converte === 'true' });
+            }
+        }
+        if (!packaging) return null;
+        return P.compute({ quantity: row.querySelector('[data-role="qty"]').value, unitPrice: row.querySelector('[data-role="price"]').value, ...packaging });
+    }
+
+    function recalc() {
+        let sum = 0;
+        form.querySelectorAll('tr[data-line]').forEach((row) => {
+            const qty = parse(row.querySelector('[data-role="qty"]').value);
+            const price = parse(row.querySelector('[data-role="price"]').value);
+            const cell = row.querySelector('[data-role="total"]');
+            const nfTotal = parseFloat(row.dataset.nfTotal);
+            const total = qty * price;
+            const included = row.querySelector('input[type="checkbox"]').checked;
+            cell.textContent = Number.isFinite(total) ? brl(total) : '—';
+            const differs = Number.isFinite(total) && Number.isFinite(nfTotal) && Math.abs(total - nfTotal) > 0.02;
+            cell.classList.toggle('text-danger', differs || !Number.isFinite(total));
+            cell.title = differs ? `Na NF: ${brl(nfTotal)}` : '';
+            row.classList.toggle('opacity-50', !included);
+            if (included && Number.isFinite(total)) sum += total;
+            const proofCell = row.querySelector('[data-role="prova"]');
+            const proof = rowProof(row);
+            if (proofCell) {
+                proofCell.textContent = proof && proof.hasPackaging ? [proof.stockText, proof.hint].filter(Boolean).join(' • ') : '';
+                proofCell.classList.toggle('text-warning', Boolean(proof && proof.suspicious));
+                proofCell.classList.toggle('text-muted', !(proof && proof.suspicious));
+            }
+        });
+        soma.textContent = brl(sum);
+        const differs = Number.isFinite(totalNota) && Math.abs(sum - totalNota) > 0.05;
+        soma.classList.toggle('text-danger', differs);
+        soma.title = differs ? `Total da NF: ${brl(totalNota)}` : '';
+    }
+
+    let searchTimer = null;
+    async function search(term) {
+        if (term.length < 2) return;
+        try {
+            const response = await fetch(`${searchUrl}?q=${encodeURIComponent(term)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (!response.ok) return;
+            const rows = await response.json();
+            datalist.innerHTML = '';
+            rows.forEach((row) => {
+                knownItems[row.codigo] = row;
+                const option = document.createElement('option');
+                option.value = row.codigo;
+                option.label = [row.descricao, row.marca, row.unidade].filter(Boolean).join(' · ');
+                option.textContent = option.label;
+                datalist.appendChild(option);
+            });
+        } catch (error) { /* busca opcional */ }
+    }
+
+    // Estoque (26/11/2026): saldo do item e as entradas dele sem NF (entrada antiga, NOTA INTERNA, ajuste).
+    // Pedido do usuário: muitas NFs só chegaram em PDF agora e os produtos já tinham entrado; escolher
+    // "Já entrou …" liga a linha a essa entrada e a NF fica documentada sem somar de novo. A entrada com a
+    // mesma quantidade da linha vem escolhida sozinha.
+    {% if endpoint_exists('nf_leitura.estoque_do_item') %}
+    const stockUrl = {{ url_for('nf_leitura.estoque_do_item', codigo='__CODIGO__')|tojson }};
+    {% else %}
+    const stockUrl = '';
+    {% endif %}
+    const emissao = document.getElementById('nfEmissao');
+    const stockCache = {};
+    const num = (value) => Number(value).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+    const shortDate = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
+
+    function rowCode(row) {
+        const select = row.querySelector('[data-role="acao"]');
+        if (!select || select.disabled || select.value === 'novo') return '';
+        if (select.value === 'outro') return (row.querySelector('[data-role="outro"]')?.value || '').trim();
+        return select.value;
+    }
+
+    function rowBaseQty(row) {
+        const proof = rowProof(row);
+        if (proof && proof.hasPackaging) return proof.baseQty;
+        return parse(row.querySelector('[data-role="qty"]').value);
+    }
+
+    function pickDefault(row, data) {
+        const wanted = rowBaseQty(row);
+        if (!Number.isFinite(wanted)) return '';
+        const day = Date.parse(emissao?.value || '') || Date.now();
+        const same = data.entradas.filter((entry) => Math.abs(Number(entry.disponivel) - wanted) < 1e-6);
+        same.sort((a, b) => Math.abs(Date.parse(a.data) - day) - Math.abs(Date.parse(b.data) - day));
+        return same.length ? String(same[0].id) : '';
+    }
+
+    function fillStock(row, data) {
+        const box = row.querySelector('[data-role="estoque-box"]');
+        const select = row.querySelector('[data-role="estoque"]');
+        row.querySelector('[data-role="saldo"]').textContent = `Saldo ${num(data.saldo)} ${data.unidade}`.trim();
+        // "Outro item…" mostra só o código no campo: o nome do GALINT aparece embaixo.
+        const nomeItem = row.querySelector('[data-role="nome-item"]');
+        const isOther = row.querySelector('[data-role="acao"]').value === 'outro';
+        nomeItem.textContent = isOther ? (data.descricao || '') : '';
+        nomeItem.classList.toggle('d-none', !(isOther && data.descricao));
+        select.innerHTML = '<option value="">Entrar no estoque</option>';
+        data.entradas.forEach((entry) => {
+            const option = document.createElement('option');
+            option.value = String(entry.id);
+            const resta = Number(entry.disponivel) < Number(entry.quantidade) - 1e-6 ? ` · resta ${num(entry.disponivel)}` : '';
+            option.textContent = `Já entrou ${shortDate(entry.data)} · +${num(entry.quantidade)} ${data.unidade} · ${entry.origem}${resta}`;
+            select.appendChild(option);
+        });
+        select.classList.toggle('d-none', data.entradas.length === 0);
+        if (row.dataset.stockTouched !== '1') select.value = pickDefault(row, data);
+        select.classList.toggle('text-success', select.value !== '');
+        box.classList.replace('d-none', 'd-flex');
+    }
+
+    async function loadStock(row) {
+        const box = row.querySelector('[data-role="estoque-box"]');
+        if (!box || !stockUrl) return;
+        const code = rowCode(row);
+        if (row.dataset.stockCode !== code) {
+            row.dataset.stockCode = code;
+            row.dataset.stockTouched = '';
+        }
+        if (!code) {
+            box.classList.replace('d-flex', 'd-none');
+            row.querySelector('[data-role="estoque"]').value = '';
+            return;
+        }
+        try {
+            if (!stockCache[code]) {
+                const response = await fetch(stockUrl.replace('__CODIGO__', encodeURIComponent(code)), { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                if (!response.ok) throw new Error(String(response.status));
+                stockCache[code] = await response.json();
+            }
+        } catch (error) {
+            box.classList.replace('d-flex', 'd-none');
+            return;
+        }
+        if (row.dataset.stockCode === code) fillStock(row, stockCache[code]);
+    }
+
+    form.addEventListener('input', (event) => {
+        if (event.target.matches('[data-role="outro"]')) {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => search(event.target.value.trim()), 250);
+        }
+        recalc();
+        const row = event.target.closest('tr[data-line]');
+        if (row && event.target.matches('[data-role="qty"], [data-role="outro"]')) loadStock(row);
+    });
+    form.addEventListener('change', (event) => {
+        if (event.target.matches('[data-role="acao"]')) {
+            const cell = event.target.closest('td');
+            const other = cell.querySelector('[data-role="outro"]');
+            const isOther = event.target.value === 'outro';
+            other.classList.toggle('d-none', !isOther);
+            other.required = isOther;
+            if (isOther) other.focus();
+            const nomeGalint = cell.querySelector('[data-role="nome-galint"]');
+            nomeGalint.classList.toggle('d-none', event.target.value !== 'novo');
+            nomeGalint.required = event.target.value === 'novo';
+            if (!isOther) cell.querySelector('[data-role="nome-item"]').classList.add('d-none');
+        }
+        if (event.target.matches('[data-role="estoque"]')) {
+            const row = event.target.closest('tr[data-line]');
+            row.dataset.stockTouched = '1';
+            event.target.classList.toggle('text-success', event.target.value !== '');
+        }
+        recalc();
+        const row = event.target.closest('tr[data-line]');
+        if (row && event.target.matches('[data-role="acao"], [data-role="outro"]')) loadStock(row);
+    });
+    recalc();
+    form.querySelectorAll('tr[data-line]').forEach((row) => loadStock(row));
+
+    window.GalintProvaReal?.guardSubmit(form, () => {
+        const lines = [];
+        let sum = 0;
+        form.querySelectorAll('tr[data-line]').forEach((row) => {
+            if (!row.querySelector('input[type="checkbox"]').checked) return;
+            const qty = parse(row.querySelector('[data-role="qty"]').value);
+            const price = parse(row.querySelector('[data-role="price"]').value);
+            if (Number.isFinite(qty * price)) sum += qty * price;
+            const label = row.dataset.nomeNf || row.querySelector('input[name^="descricao_"]').value;
+            const stock = row.querySelector('[data-role="estoque"]');
+            if (stock && stock.value && !stock.closest('[data-role="estoque-box"]').classList.contains('d-none') && !stock.classList.contains('d-none')) {
+                lines.push({ label, stockText: `${stock.selectedOptions[0].textContent}: não soma de novo`, moneyText: '' });
+                return;
+            }
+            const proof = rowProof(row);
+            if (proof && (proof.hasPackaging || proof.suspicious)) {
+                lines.push({ ...proof, label });
+            }
+        });
+        const nota = Number.isFinite(totalNota) ? ` (NF: ${brl(totalNota)})` : '';
+        lines.push({ label: 'Total dos itens marcados', stockText: `${brl(sum)}${nota}`, moneyText: '' });
+        return lines;
+    });
+})();
+</script>
+<script src="{{ url_for('static', filename='js/rascunho-form.js', v='20261130a') }}"></script>
+<script>
+// Rascunho automático da conferência (26/11/2026): a escolha de cada linha volta se a página fechar.
+window.GalintRascunho?.ligar(document.getElementById('nfLeituraForm'), { chave: 'nf-conferir-{{ reading.id }}' });
+</script>
+{% endblock %}

@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Financeiro{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">{% endblock %}
+{% block page_header %}{% endblock %}
 
 {% macro brl(value) -%}
     {%- if value is none -%}
@@ -31,1561 +33,300 @@
 {% set consumo_analitico_recentes = consumo_analitico.get('recent_entries', []) if consumo_analitico else [] %}
 {% set valor_estoque_pdf_url = url_for('inventory.valor_estoque_pdf', exercicio=exercise.label) if endpoint_exists('inventory.valor_estoque_pdf') else None %}
 
-<div class="finance-shell">
-    <section class="finance-topbar mb-4">
-        <div class="finance-topbar-main">
-            <div class="finance-title-block">
-                <div class="finance-badge"><i class="bi bi-cash-stack"></i> Financeiro</div>
-                <h1>Financeiro do estoque</h1>
-                <p class="mb-0">Leitura direta do exercício {{ exercise.label }} com foco em saldo atual, consumo, reposição e pendências fiscais{% if uf_empresa %} • UF padrão {{ uf_empresa }}{% endif %}.</p>
-            </div>
-            <div class="finance-context-grid">
-                <article class="finance-context-card">
-                    <span class="finance-context-label">Exercício</span>
-                    <strong>{{ exercise.label }}</strong>
-                </article>
-                <article class="finance-context-card">
-                    <span class="finance-context-label">Categorias</span>
-                    <strong>{{ category_cards|length }}</strong>
-                </article>
-                <article class="finance-context-card">
-                    <span class="finance-context-label">Sem comprovação</span>
-                    <strong>{{ brl(total_sem_comprovacao_exercicio) }}</strong>
-                </article>
-            </div>
-        </div>
-
-        <div class="finance-toolbar">
-            <div class="finance-toolbar-left">
-                {% if exercise_options %}
-                <form class="finance-toolbar-form" method="get">
-                    <select class="form-select finance-control" name="exercicio" onchange="this.form.submit()">
-                        {% for option in exercise_options %}
-                        <option value="{{ option.label }}" {% if option.label == exercise.label %}selected{% endif %}>Exercício {{ option.label }}</option>
-                        {% endfor %}
-                    </select>
-                </form>
-                {% endif %}
-                <span class="finance-chip">Estoque atual + prestação de contas</span>
-                <span class="finance-chip">Visual ERP compacto</span>
-            </div>
-            <div class="finance-toolbar-right">
-                <div class="finance-toggle-group">
-                    <button class="btn btn-outline-secondary btn-sm" type="button" data-finance-expand-all>
-                        <i class="bi bi-arrows-expand me-1"></i> Expandir tudo
-                    </button>
-                    <button class="btn btn-outline-secondary btn-sm" type="button" data-finance-collapse-all>
-                        <i class="bi bi-arrows-collapse me-1"></i> Recolher tudo
-                    </button>
-                </div>
-                <div class="d-flex gap-2 flex-wrap">
-                    {% if valor_estoque_pdf_url %}
-                    <a class="btn btn-outline-success btn-sm finance-action-btn" href="{{ valor_estoque_pdf_url }}">
-                        <i class="bi bi-file-earmark-pdf me-1"></i> Exportar PDF
-                    </a>
-                    {% endif %}
-                    <a class="btn btn-outline-light btn-sm finance-action-btn" href="{{ url_for('inventory.list_items') }}">
-                        <i class="bi bi-boxes me-1"></i> Voltar para Itens
-                    </a>
-                </div>
-            </div>
-        </div>
-    </section>
-
+{# 02/12/2026: Financeiro no padrão da Documentos Fiscais (galint-form.css). Pedido do usuário: "alterar essas páginas e
+   as suas subpáginas no mesmo padrão da documentos fiscais. sem verbosidade, formulários compactos alinhados".
+   Mesclados: Resumo e Categorias (os cartões e as pizzas viraram uma tabela por categoria que abre os itens).
+   Novo: aba Conferência (services/conferencia_valores.py), com os itens de preço ou quantidade que não batem.
+   Os id e data-fin-* / data-preco-* do JS são os mesmos. Sem rolagem interna: as listas do Consumo mostram 12 e o
+   resto fica no PDF/Excel e no detalhe. #}
 <style>
-    @import url("{{ url_for('static', filename='css/category-visual-system.css') }}");
-
-    .finance-shell {
-        --finance-text-primary: #f4f7fb;
-        --finance-text-secondary: rgba(225, 233, 244, 0.9);
-        --finance-text-muted: rgba(164, 177, 196, 0.9);
-        --finance-surface-card: linear-gradient(180deg, rgba(12, 18, 28, 0.98), rgba(16, 24, 37, 0.96));
-        --finance-surface-card-strong: linear-gradient(180deg, rgba(15, 21, 33, 0.98), rgba(17, 26, 40, 0.98));
-        --finance-surface-soft: rgba(13, 20, 31, 0.82);
-        --finance-surface-soft-2: rgba(17, 25, 39, 0.78);
-        --finance-border-soft: rgba(129, 146, 169, 0.2);
-        --finance-border-strong: rgba(129, 146, 169, 0.3);
-        --finance-focus: rgba(96, 165, 250, 0.48);
-        --finance-accent: var(--galint-azul-300, #60a5fa);
-        --finance-accent-2: #34d399;
-        --finance-accent-3: #f59e0b;
-        background:
-            radial-gradient(circle at top left, rgba(37, 99, 235, 0.08), transparent 24%),
-            radial-gradient(circle at top right, rgba(16, 185, 129, 0.06), transparent 20%),
-            linear-gradient(180deg, #0a1018 0%, #0d131c 100%);
-        border: 1px solid var(--finance-border-soft);
-        border-radius: 24px;
-        padding: 1rem;
-        color: var(--galint-neutro-200, #e2e8f0);
-        box-shadow: 0 18px 38px rgba(2, 6, 23, 0.32);
-    }
-
-    .finance-topbar,
-    .finance-section,
-    .category-card,
-    .consumption-hub,
-    .value-table {
-        border: 1px solid var(--finance-border-soft);
-        background: var(--finance-surface-card);
-        box-shadow: 0 12px 26px rgba(2, 6, 23, 0.22);
-    }
-
-    .finance-topbar {
-        border-radius: 18px;
-        padding: 1rem 1.05rem;
-        background:
-            linear-gradient(180deg, rgba(12, 18, 28, 0.98), rgba(16, 24, 37, 0.96)),
-            linear-gradient(90deg, rgba(96, 165, 250, 0.08), transparent 35%, rgba(52, 211, 153, 0.05));
-    }
-
-    .finance-topbar-main {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 1rem;
-        margin-bottom: 0.95rem;
-    }
-
-    .finance-title-block h1 {
-        margin: 0.55rem 0 0.35rem;
-        font-size: clamp(1.45rem, 2vw, 1.9rem);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: var(--finance-text-primary);
-    }
-
-    .finance-title-block p {
-        max-width: 58rem;
-        color: var(--finance-text-secondary);
-        line-height: 1.45;
-        font-size: 0.94rem;
-    }
-
-    .finance-context-grid {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(120px, 1fr));
-        gap: 0.7rem;
-        min-width: min(100%, 410px);
-    }
-
-    .finance-context-card {
-        border-radius: 14px;
-        padding: 0.75rem 0.85rem;
-        background: var(--finance-surface-soft-2);
-        border: 1px solid var(--finance-border-soft);
-        display: grid;
-        gap: 0.25rem;
-    }
-
-    .finance-context-card strong {
-        font-size: 1rem;
-        color: var(--finance-text-primary);
-    }
-
-    .finance-context-label {
-        font-size: 0.68rem;
-        text-transform: uppercase;
-        letter-spacing: 0.09em;
-        color: var(--galint-azul-200, #93c5fd);
-    }
-
-    .finance-toolbar {
-        display: flex;
-        justify-content: space-between;
-        gap: 0.9rem;
-        align-items: center;
-        flex-wrap: wrap;
-        padding-top: 0.9rem;
-        border-top: 1px solid rgba(129, 146, 169, 0.14);
-    }
-
-    .finance-toolbar-left,
-    .finance-toolbar-right {
-        display: flex;
-        gap: 0.75rem;
-        align-items: center;
-        flex-wrap: wrap;
-    }
-
-    .finance-toolbar-form {
-        margin: 0;
-    }
-
-    .finance-badge,
-    .finance-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.4rem;
-        border-radius: 999px;
-        padding: 0.32rem 0.72rem;
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 0.02em;
-    }
-
-    .finance-badge {
-        background: rgba(96, 165, 250, 0.13);
-        color: var(--galint-azul-150, #bfdbfe);
-    }
-
-    .finance-chip {
-        background: rgba(148, 163, 184, 0.1);
-        color: var(--finance-text-secondary);
-        border: 1px solid rgba(129, 146, 169, 0.16);
-    }
-
-    .finance-toggle-group {
-        display: inline-flex;
-        gap: 0.5rem;
-        flex-wrap: wrap;
-    }
-
-    .finance-action-btn {
-        border-radius: 12px;
-        padding-inline: 0.9rem;
-        min-height: 38px;
-    }
-
-    .finance-control,
-    .finance-control:focus {
-        background: rgba(8, 15, 28, 0.92);
-        color: var(--galint-neutro-050, #f8fafc);
-        border-color: rgba(148, 163, 184, 0.24);
-        box-shadow: none;
-        min-height: 42px;
-        border-radius: 12px;
-        padding: 0.58rem 0.82rem;
-    }
-
-    .finance-control:focus {
-        border-color: var(--finance-focus);
-    }
-
-    .finance-section {
-        border-radius: 18px;
-        overflow: hidden;
-        margin-bottom: 1rem;
-    }
-
-    .finance-section-head {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 0.9rem;
-        padding: 0.95rem 1rem;
-        background: linear-gradient(180deg, rgba(15, 21, 33, 0.98), rgba(18, 26, 39, 0.95));
-        border-bottom: 1px solid rgba(129, 146, 169, 0.12);
-    }
-
-    .finance-section-kicker {
-        font-size: 0.68rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--galint-ciano-300, #7dd3fc);
-        margin-bottom: 0.22rem;
-    }
-
-    .finance-section-title {
-        font-size: 1rem;
-        font-weight: 700;
-        color: var(--finance-text-primary);
-        margin: 0;
-    }
-
-    .finance-section-note {
-        margin: 0.18rem 0 0;
-        color: var(--finance-text-muted);
-        font-size: 0.84rem;
-        line-height: 1.45;
-    }
-
-    .finance-section-toggle {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.42rem;
-        border-radius: 10px;
-        border: 1px solid rgba(129, 146, 169, 0.24);
-        background: rgba(15, 23, 42, 0.5);
-        color: var(--finance-text-primary);
-        padding: 0.42rem 0.72rem;
-        font-size: 0.8rem;
-        white-space: nowrap;
-    }
-
-    .finance-section-toggle:hover {
-        border-color: rgba(191, 219, 254, 0.42);
-        background: rgba(30, 41, 59, 0.8);
-    }
-
-    .finance-collapse {
-        padding: 1rem;
-    }
-
-    .finance-kpi-grid {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.8rem;
-    }
-
-    .finance-kpi-card {
-        position: relative;
-        border-radius: 16px;
-        border: 1px solid var(--finance-border-soft);
-        background: var(--finance-surface-card-strong);
-        padding: 0.9rem 0.95rem;
-        overflow: hidden;
-        min-height: 118px;
-    }
-
-    .finance-kpi-card::before {
-        content: "";
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 2px;
-        background: rgba(96, 165, 250, 0.5);
-    }
-
-    .finance-kpi-card.accent-green::before {
-        background: rgba(52, 211, 153, 0.55);
-    }
-
-    .finance-kpi-card.accent-amber::before {
-        background: rgba(245, 158, 11, 0.6);
-    }
-
-    .finance-kpi-card.accent-rose::before {
-        background: rgba(244, 114, 182, 0.6);
-    }
-
-    .finance-kpi-card.accent-violet::before {
-        background: rgba(167, 139, 250, 0.55);
-    }
-
-    .finance-kpi-label {
-        color: var(--galint-neutro-400, #94a3b8);
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-        margin-bottom: 0.5rem;
-    }
-
-    .finance-kpi-value {
-        font-size: clamp(1.05rem, 1.65vw, 1.45rem);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: var(--finance-text-primary);
-        margin-bottom: 0.35rem;
-        line-height: 1.15;
-    }
-
-    .finance-kpi-meta {
-        color: var(--finance-text-muted);
-        font-size: 0.8rem;
-        line-height: 1.45;
-        margin: 0;
-    }
-
-    .finance-pizza-grid {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.8rem;
-    }
-
-    .finance-pizza-kpi {
-        --category-accent: var(--galint-neutro-400, #94a3b8);
-        --category-soft: rgba(148, 163, 184, 0.18);
-        --kpi-ring: conic-gradient(from -90deg, rgba(51, 65, 85, 0.76) 0% 100%);
-        position: relative;
-        overflow: hidden;
-        border-radius: 16px;
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        background:
-            radial-gradient(circle at top left, var(--category-soft), transparent 26%),
-            linear-gradient(180deg, rgba(15, 21, 33, 0.98), rgba(17, 26, 40, 0.96));
-        padding: 0.95rem;
-        min-height: 240px;
-    }
-
-    .finance-pizza-kpi::before {
-        content: "";
-        position: absolute;
-        inset: 0 0 auto;
-        height: 2px;
-        background: linear-gradient(90deg, var(--category-accent), transparent 80%);
-    }
-
-    .finance-pizza-kpi-top {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 0.8rem;
-        margin-bottom: 0.7rem;
-    }
-
-    .finance-pizza-value {
-        font-size: clamp(1.02rem, 1.5vw, 1.28rem);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        color: var(--finance-text-primary);
-        line-height: 1.15;
-    }
-
-    .finance-pizza-ring {
-        width: 84px;
-        min-width: 84px;
-        aspect-ratio: 1;
-        border-radius: 50%;
-        padding: 7px;
-        background: var(--kpi-ring);
-        box-shadow: 0 18px 26px rgba(2, 6, 23, 0.24);
-    }
-
-    .finance-pizza-core {
-        width: 100%;
-        height: 100%;
-        border-radius: 50%;
-        display: grid;
-        place-items: center;
-        text-align: center;
-        background: linear-gradient(180deg, rgba(10, 16, 24, 0.98), rgba(14, 22, 34, 0.96));
-        border: 1px solid rgba(148, 163, 184, 0.12);
-        color: var(--finance-text-primary);
-    }
-
-    .finance-pizza-core strong {
-        display: block;
-        font-size: 1rem;
-        font-weight: 900;
-        line-height: 1;
-    }
-
-    .finance-pizza-core span {
-        display: block;
-        margin-top: 0.14rem;
-        color: var(--finance-text-muted);
-        font-size: 0.58rem;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-
-    .finance-pizza-note {
-        margin: 0;
-        color: var(--finance-text-muted);
-        font-size: 0.78rem;
-        line-height: 1.45;
-    }
-
-    .finance-pizza-highlight {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        margin-top: 0.7rem;
-        padding: 0.45rem 0.55rem;
-        border-radius: 12px;
-        background: var(--category-soft);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        color: var(--finance-text-secondary);
-        font-size: 0.74rem;
-    }
-
-    .finance-pizza-highlight strong {
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .finance-pizza-highlight-dot,
-    .finance-pizza-dot {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        flex-shrink: 0;
-        background: var(--category-accent);
-    }
-
-    .finance-pizza-legend {
-        display: grid;
-        gap: 0.38rem;
-        margin-top: 0.8rem;
-    }
-
-    .finance-pizza-legend-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 0.55rem;
-        padding-top: 0.36rem;
-        border-top: 1px solid rgba(148, 163, 184, 0.1);
-    }
-
-    .finance-pizza-legend-row.is-aggregate {
-        border-top-style: dashed;
-    }
-
-    .finance-pizza-legend-label {
-        min-width: 0;
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        color: var(--finance-text-secondary);
-        font-size: 0.75rem;
-    }
-
-    .finance-pizza-legend-label span:last-child {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .finance-pizza-legend-values {
-        display: grid;
-        justify-items: end;
-        gap: 0.05rem;
-        white-space: nowrap;
-    }
-
-    .finance-pizza-legend-values strong {
-        color: var(--galint-neutro-050, #f8fafc);
-        font-size: 0.74rem;
-    }
-
-    .finance-pizza-legend-values span {
-        color: var(--finance-text-muted);
-        font-size: 0.68rem;
-    }
-
-    .finance-pizza-legend-note {
-        margin: 0.55rem 0 0;
-        color: var(--finance-text-muted);
-        font-size: 0.72rem;
-        line-height: 1.45;
-    }
-
-    .finance-pizza-legend-tag {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 20px;
-        padding: 0.12rem 0.42rem;
-        border-radius: 999px;
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        background: rgba(100, 116, 139, 0.16);
-        color: var(--galint-neutro-200, #e2e8f0);
-        font-size: 0.64rem;
-        font-weight: 800;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-    }
-
-    .value-table {
-        background: linear-gradient(180deg, rgba(12, 19, 30, 0.98), rgba(16, 24, 37, 0.96));
-        border-radius: 16px;
-        overflow: hidden;
-        box-shadow: none;
-    }
-
-    .value-table-fracionado {
-        margin-bottom: 0;
-    }
-
-    .value-table thead th {
-        background: rgba(15, 23, 42, 0.82);
-        color: var(--galint-azul-200, #93c5fd);
-        border: none;
-        font-size: 0.76rem;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        padding: 0.72rem 0.82rem;
-    }
-
-    .value-table tbody td {
-        padding: 0.72rem 0.82rem;
-        vertical-align: middle;
-        color: var(--galint-neutro-200, #e2e8f0);
-    }
-
-    .value-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.35rem;
-        padding: 0.15rem 0.6rem;
-        border-radius: 999px;
-        font-size: 0.75rem;
-        background: rgba(59, 130, 246, 0.14);
-        color: var(--galint-azul-150, #bfdbfe);
-        border: 1px solid rgba(59, 130, 246, 0.32);
-        white-space: nowrap;
-    }
-
-    .missing {
-        color: var(--galint-perigo-600, #b91c1c);
-        font-weight: 700;
-    }
-
-    .category-card {
-        --category-accent: var(--galint-azul-300, #60a5fa);
-        --category-soft: rgba(96, 165, 250, 0.18);
-        --category-soft-strong: rgba(96, 165, 250, 0.3);
-        position: relative;
-        border-radius: 18px;
-        overflow: hidden;
-        background:
-            radial-gradient(circle at top left, var(--category-soft), transparent 26%),
-            linear-gradient(180deg, rgba(12, 19, 30, 0.98), rgba(16, 24, 37, 0.96));
-        border: 1px solid rgba(148, 163, 184, 0.16);
-    }
-
-    .category-card::before {
-        content: "";
-        position: absolute;
-        inset: 0 0 auto;
-        height: 2px;
-        background: linear-gradient(90deg, var(--category-accent), transparent 82%);
-        z-index: 1;
-    }
-
-    .category-head {
-        padding: 0.95rem 1rem;
-        background:
-            radial-gradient(circle at top right, var(--category-soft), transparent 28%),
-            linear-gradient(180deg, rgba(15, 21, 33, 0.98), rgba(18, 26, 39, 0.95));
-        border-bottom: 1px solid rgba(148, 163, 184, 0.14);
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .category-head-identity {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        min-width: 0;
-    }
-
-    .category-icon {
-        width: 38px;
-        height: 38px;
-        border-radius: 14px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--category-soft);
-        border: 1px solid var(--category-soft-strong);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-        font-size: 1.2rem;
-        flex-shrink: 0;
-    }
-
-    .category-title-row {
-        display: flex;
-        align-items: center;
-        gap: 0.55rem;
-        flex-wrap: wrap;
-    }
-
-    .category-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.32rem;
-        min-height: 24px;
-        padding: 0.16rem 0.52rem;
-        border-radius: 999px;
-        background: var(--category-soft);
-        border: 1px solid var(--category-soft-strong);
-        color: var(--galint-neutro-050, #f8fafc);
-        font-size: 0.66rem;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-    }
-
-    .category-head-main {
-        display: flex;
-        justify-content: space-between;
-        gap: 1rem;
-        align-items: flex-start;
-        flex-wrap: wrap;
-    }
-
-    .category-head-side {
-        display: grid;
-        gap: 0.45rem;
-        justify-items: end;
-        text-align: right;
-    }
-
-    .category-eyebrow {
-        font-size: 0.68rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--category-accent);
-        margin-bottom: 0.2rem;
-    }
-
-    .category-head .text-muted,
-    .category-head .small {
-        color: var(--finance-text-muted) !important;
-    }
-
-    .category-head strong {
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .category-metrics {
-        display: grid;
-        grid-template-columns: repeat(5, minmax(0, 1fr));
-        gap: 0.55rem;
-        margin-top: 0.75rem;
-    }
-
-    .category-metric {
-        background: rgba(12, 19, 30, 0.8);
-        border: 1px solid var(--category-soft-strong);
-        border-radius: 12px;
-        padding: 0.62rem 0.72rem;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-    }
-
-    .category-metric .label {
-        font-size: 0.68rem;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        color: var(--category-accent);
-        margin-bottom: 0.18rem;
-    }
-
-    .category-metric .value {
-        font-size: 0.96rem;
-        font-weight: 800;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .category-table-wrap {
-        padding: 0;
-        border-top: 1px solid rgba(129, 146, 169, 0.12);
-    }
-
-    .finance-shell .text-muted,
-    .finance-shell .small.text-muted,
-    .finance-shell .form-text {
-        color: var(--finance-text-muted) !important;
-    }
-
-    .finance-shell .table {
-        --bs-table-bg: transparent;
-        --bs-table-color: var(--galint-neutro-200, #e2e8f0);
-        --bs-table-border-color: rgba(148, 163, 184, 0.12);
-        --bs-table-hover-bg: rgba(37, 99, 235, 0.12);
-        --bs-table-hover-color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .finance-shell .btn-outline-secondary {
-        color: var(--galint-neutro-200, #e2e8f0);
-        border-color: rgba(148, 163, 184, 0.32);
-        background: rgba(15, 23, 42, 0.3);
-    }
-
-    .finance-shell .btn-outline-secondary:hover {
-        color: var(--galint-branco, #ffffff);
-        border-color: rgba(226, 232, 240, 0.68);
-        background: rgba(51, 65, 85, 0.62);
-    }
-
-    .consumption-hub {
-        margin-bottom: 0;
-        border-radius: 16px;
-        border-color: rgba(56, 189, 248, 0.12);
-        background: linear-gradient(180deg, rgba(10, 18, 29, 0.98), rgba(14, 24, 37, 0.95));
-        box-shadow: none;
-        overflow: hidden;
-    }
-
-    .consumption-hub-head {
-        padding: 1rem 1rem 0.35rem;
-    }
-
-    .consumption-summary-grid {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 0.7rem;
-        padding: 0 1rem 1rem;
-    }
-
-    .consumption-summary-card {
-        border-radius: 14px;
-        padding: 0.82rem 0.9rem;
-        background: linear-gradient(155deg, rgba(15, 23, 42, 0.95), rgba(10, 48, 73, 0.66));
-        border: 1px solid rgba(125, 211, 252, 0.12);
-    }
-
-    .consumption-summary-label {
-        display: block;
-        font-size: 0.73rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--galint-ciano-300, #7dd3fc);
-        margin-bottom: 0.32rem;
-    }
-
-    .consumption-summary-value {
-        font-size: 1.15rem;
-        font-weight: 800;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .consumption-summary-caption {
-        margin-top: 0.25rem;
-        color: rgba(203, 213, 225, 0.82);
-        font-size: 0.82rem;
-    }
-
-    .consumption-panels {
-        display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
-        gap: 1rem;
-        padding: 0 1rem 1rem;
-    }
-
-    .consumption-card {
-        border-radius: 14px;
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        background: linear-gradient(180deg, rgba(13, 22, 35, 0.96), rgba(16, 27, 43, 0.94));
-        box-shadow: none;
-        overflow: hidden;
-    }
-
-    .consumption-card-head {
-        padding: 0.9rem 0.95rem 0.28rem;
-    }
-
-    .consumption-card-body {
-        padding: 0 0.95rem 0.95rem;
-    }
-
-    .consumption-mini-table thead th {
-        background: rgba(15, 23, 42, 0.88);
-        color: var(--galint-azul-200, #93c5fd);
-        border: none;
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        padding: 0.7rem 0.72rem;
-        white-space: nowrap;
-    }
-
-    .consumption-mini-table tbody td {
-        padding: 0.72rem;
-        vertical-align: top;
-        color: var(--galint-neutro-200, #e2e8f0);
-        border-color: rgba(148, 163, 184, 0.12);
-    }
-
-    .consumption-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.3rem;
-        padding: 0.2rem 0.55rem;
-        border-radius: 999px;
-        background: rgba(34, 197, 94, 0.12);
-        border: 1px solid rgba(74, 222, 128, 0.18);
-        color: #bbf7d0;
-        font-size: 0.74rem;
-    }
-
-    .consumption-subgrid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 1rem;
-        padding: 0 1rem 1rem;
-    }
-
-    .consumption-list {
-        display: grid;
-        gap: 0.8rem;
-    }
-
-    .consumption-list-item {
-        padding: 0.85rem 0.9rem;
-        border-radius: 16px;
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        background: rgba(15, 23, 42, 0.6);
-    }
-
-    .consumption-list-item.category-accented {
-        background:
-            radial-gradient(circle at top left, var(--category-soft), transparent 26%),
-            rgba(15, 23, 42, 0.6);
-        border-color: var(--category-soft-strong);
-    }
-
-    .consumption-category-heading {
-        display: flex;
-        align-items: center;
-        gap: 0.45rem;
-        min-width: 0;
-    }
-
-    .consumption-category-icon {
-        width: 28px;
-        height: 28px;
-        border-radius: 10px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--category-soft);
-        border: 1px solid var(--category-soft-strong);
-        flex-shrink: 0;
-    }
-
-    .consumption-list-item strong {
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .consumption-list-meta {
-        color: rgba(203, 213, 225, 0.82);
-        font-size: 0.82rem;
-        line-height: 1.45;
-    }
-
-    @media (max-width: 991px) {
-        .category-metrics {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-
-        .finance-shell {
-            padding: 1rem;
-        }
-
-        .finance-topbar-main,
-        .finance-toolbar,
-        .category-head-main {
-            flex-direction: column;
-        }
-
-        .finance-context-grid,
-        .finance-kpi-grid,
-        .finance-pizza-grid {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            width: 100%;
-        }
-
-        .category-head-side {
-            width: 100%;
-            justify-items: start;
-            text-align: left;
-        }
-
-        .consumption-summary-grid,
-        .consumption-panels,
-        .consumption-subgrid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    @media (max-width: 640px) {
-        .category-metrics {
-            grid-template-columns: 1fr;
-        }
-
-        .finance-context-grid,
-        .finance-kpi-grid,
-        .finance-pizza-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .finance-pizza-kpi-top,
-        .category-head-identity {
-            flex-direction: column;
-        }
-
-        .consumption-summary-grid {
-            padding-inline: 1rem;
-        }
-
-        .consumption-panels,
-        .consumption-subgrid {
-            padding-inline: 1rem;
-        }
-    }
+    .fin-gf { max-width: none; }
+    .fin-gf .fin-exercicio { width: auto; }
+    .fin-gf tr[data-bs-toggle], .fin-gf tr[data-fin-consumo] { cursor: pointer; }
+    .fin-gf .fin-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+    .fin-gf .fin-grade > .gf-panel { margin-top: 0 !important; }
+    @media (max-width: 992px) { .fin-gf .fin-grade { grid-template-columns: 1fr; } }
+    .fin-gf .fin-grade .gf-table td small { display: block; color: var(--gf-muted); font-size: 0.74rem; }
+    .fin-gf .fin-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    .fin-modal-kpis { display: flex; flex-wrap: wrap; gap: 1px; background: var(--gf-panel-line); border: 1px solid var(--gf-panel-line); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
+    .fin-modal-kpis > div { flex: 1 1 140px; padding: 6px 12px; background: var(--gf-panel); }
+    .fin-modal-kpis span { display: block; font-size: 0.72rem; color: var(--gf-muted); }
+    .fin-modal-kpis strong { font-size: 0.95rem; }
+    .fin-sub { font-size: 0.74rem; color: var(--gf-muted); }
+    .price-card { border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; }
+    .price-card.selected { border-color: var(--gf-accent); box-shadow: inset 3px 0 0 var(--gf-accent); }
+    .price-card .price-amount { font-weight: 700; }
+    .price-card .price-meta { font-size: 0.8rem; }
 </style>
+{% set fin_tabs = [('resumo', 'Resumo', 'bi-speedometer2'), ('consumo', 'Consumo', 'bi-geo-alt')] %}
+{% if consumo_fracionado_por_local %}{% set fin_tabs = fin_tabs + [('fracionado', 'Fracionado', 'bi-droplet-half')] %}{% endif %}
+{% if conferencia %}{% set fin_tabs = fin_tabs + [('conferencia', 'Conferência', 'bi-exclamation-diamond')] %}{% endif %}
+{% set fin_tab = request.args.get('aba') or 'resumo' %}
+{% if fin_tab == 'categorias' or fin_tab not in fin_tabs|map(attribute=0)|list %}{% set fin_tab = 'resumo' %}{% endif %}
 
-<section class="finance-section mb-4">
-    <div class="finance-section-head">
-        <div>
-            <div class="finance-section-kicker">Resumo executivo</div>
-            <h2 class="finance-section-title">Indicadores principais do exercício</h2>
-            <p class="finance-section-note">Painel direto, com leitura de caixa, consumo, reposição e pendência fiscal sem cards superdimensionados.</p>
+<div class="gf fin-gf">
+    <nav class="gf-tabs" role="tablist" aria-label="Financeiro">
+        {% for key, label, icon in fin_tabs %}
+        <a class="{{ 'active' if key == fin_tab else '' }}" href="?aba={{ key }}&exercicio={{ exercise.label }}" role="tab"
+            data-bs-toggle="pill" data-bs-target="#fin-{{ key }}" data-fin-tab="{{ key }}" aria-controls="fin-{{ key }}"
+            aria-selected="{{ 'true' if key == fin_tab else 'false' }}"><i class="bi {{ icon }} me-1"></i>{{ label }}{% if key == 'conferencia' %} <span class="gf-chip danger">{{ conferencia.total }}</span>{% endif %}</a>
+        {% endfor %}
+        <div class="gf-tabs-end">
+            {% if exercise_options %}
+            <form method="get" class="d-inline">
+                <input type="hidden" name="aba" value="{{ fin_tab }}" data-fin-aba-input>
+                <select class="form-select form-select-sm fin-exercicio" name="exercicio" onchange="this.form.submit()" aria-label="Exercício">
+                    {% for option in exercise_options %}<option value="{{ option.label }}" {% if option.label == exercise.label %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
+                </select>
+            </form>
+            {% endif %}
+            {% if valor_estoque_pdf_url %}<a class="btn btn-outline-secondary btn-sm" href="{{ valor_estoque_pdf_url }}"><i class="bi bi-file-earmark-pdf me-1"></i>Prestação de contas</a>{% endif %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label) }}"><i class="bi bi-file-earmark-pdf me-1"></i>Consumo PDF</a>
+            {% if endpoint_exists('inventory.consumption_report_xlsx') %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_xlsx', exercicio=exercise.label) }}"><i class="bi bi-file-earmark-excel me-1"></i>Consumo Excel</a>
+            {% endif %}
         </div>
-        <button class="finance-section-toggle" type="button"
-            data-bs-toggle="collapse" data-bs-target="#finance-summary-panel"
-            aria-expanded="true" aria-controls="finance-summary-panel"
-            data-finance-toggle data-toggle-expand-label="Expandir" data-toggle-collapse-label="Recolher">
-            <span data-toggle-label>Recolher</span>
-            <i class="bi bi-chevron-up" data-toggle-icon></i>
-        </button>
-    </div>
-    <div class="collapse show finance-collapse" id="finance-summary-panel" data-finance-collapsible>
-        <div class="finance-kpi-grid">
-            <article class="finance-kpi-card">
-                <div class="finance-kpi-label">Estoque por compra</div>
-                <div class="finance-kpi-value">{{ brl(total_compra) }}</div>
-                <p class="finance-kpi-meta">{{ missing_compra }} item(ns) sem valor de compra preenchido.</p>
-            </article>
-            <article class="finance-kpi-card accent-green">
-                <div class="finance-kpi-label">Estoque por reposição</div>
-                <div class="finance-kpi-value">{{ brl(total_reposicao) }}</div>
-                <p class="finance-kpi-meta">{{ missing_reposicao }} item(ns) sem preço de reposição.</p>
-            </article>
-            <article class="finance-kpi-card accent-amber">
-                <div class="finance-kpi-label">Investido no exercício</div>
-                <div class="finance-kpi-value">{{ brl(total_investido_exercicio) }}</div>
-                <p class="finance-kpi-meta">{% if exercise.start_date is defined and exercise.end_date is defined %}{{ exercise.start_date.strftime('%d/%m/%Y') }} até {{ exercise.end_date.strftime('%d/%m/%Y') }}{% else %}Período do exercício atual.{% endif %}</p>
-            </article>
-            <article class="finance-kpi-card accent-violet">
-                <div class="finance-kpi-label">Consumido no exercício</div>
-                <div class="finance-kpi-value">{{ brl(total_consumido_exercicio) }}</div>
-                <p class="finance-kpi-meta">Consumo estimado com base no custo de compra normalizado.</p>
-            </article>
-            <article class="finance-kpi-card accent-rose">
-                <div class="finance-kpi-label">Sem comprovação</div>
-                <div class="finance-kpi-value">{{ brl(total_sem_comprovacao_exercicio) }}</div>
-                <p class="finance-kpi-meta">Compras manuais, estimadas ou ainda sem documento fiscal vinculado.</p>
-            </article>
-        </div>
-    </div>
-</section>
+    </nav>
 
-{% if finance_category_kpis %}
-<section class="finance-section mb-4">
-    <div class="finance-section-head">
-        <div>
-            <div class="finance-section-kicker">ERP por categoria</div>
-            <h2 class="finance-section-title">KPIs pizza com cores padrão das categorias</h2>
-            <p class="finance-section-note">Cada KPI é fatiado pelas categorias do estoque e respeita a mesma cor padrão usada nos cards e nos demais indicadores do sistema.</p>
+    <div class="tab-content">
+        {# ---------- Resumo (com as categorias) ---------- #}
+        <div class="tab-pane fade{% if fin_tab == 'resumo' %} show active{% endif %}" id="fin-resumo" role="tabpanel">
+            <div class="gf-stats">
+                <div class="gf-stat"><span>Estoque (compra){% if missing_compra %} · {{ missing_compra }} sem preço{% endif %}</span><strong>{{ brl(total_compra) }}</strong></div>
+                <div class="gf-stat"><span>Estoque (reposição){% if missing_reposicao %} · {{ missing_reposicao }} sem preço{% endif %}</span><strong>{{ brl(total_reposicao) }}</strong></div>
+                <div class="gf-stat is-accent"><span>Investido {{ exercise.label }}</span><strong>{{ brl(total_investido_exercicio) }}</strong></div>
+                <div class="gf-stat"><span>Consumido {{ exercise.label }}</span><strong>{{ brl(total_consumido_exercicio) }}</strong></div>
+                <div class="gf-stat {{ 'is-warn' if total_sem_comprovacao_exercicio else '' }}"><span>Sem comprovação</span><strong>{{ brl(total_sem_comprovacao_exercicio) }}</strong></div>
+            </div>
+            <div class="gf-panel p-0">
+                <table class="gf-table table table-hover align-middle mb-0">
+                    <thead><tr><th>Categoria</th><th class="text-end">Itens</th><th class="text-end">Estoque (compra)</th><th class="text-end">Reposição</th><th class="text-end">Investido</th><th class="text-end">Consumido</th><th class="text-end">Sem comprovação</th></tr></thead>
+                    <tbody>
+                        {% for card in category_cards %}
+                        <tr data-bs-toggle="modal" data-bs-target="#fin-cat-{{ loop.index }}" tabindex="0">
+                            <td><span class="fin-dot" style="background: {{ card.color }}"></span><strong>{{ card.categoria }}</strong></td>
+                            <td class="text-end">{{ card['items']|length }}</td>
+                            <td class="text-end text-nowrap">{{ brl(card.total_atual_compra) }}</td>
+                            <td class="text-end text-nowrap gf-muted">{{ brl(card.total_atual_reposicao) }}</td>
+                            <td class="text-end text-nowrap">{{ brl(card.total_investido) }}</td>
+                            <td class="text-end text-nowrap">{{ brl(card.total_consumido) }}</td>
+                            <td class="text-end text-nowrap {{ 'text-warning' if card.total_sem_comprovacao else 'gf-muted' }}">{{ brl(card.total_sem_comprovacao) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
-        <button class="finance-section-toggle" type="button"
-            data-bs-toggle="collapse" data-bs-target="#finance-category-pizza-panel"
-            aria-expanded="true" aria-controls="finance-category-pizza-panel"
-            data-finance-toggle data-toggle-expand-label="Expandir" data-toggle-collapse-label="Recolher">
-            <span data-toggle-label>Recolher</span>
-            <i class="bi bi-chevron-up" data-toggle-icon></i>
-        </button>
-    </div>
-    <div class="collapse show finance-collapse" id="finance-category-pizza-panel" data-finance-collapsible>
-        {% set legend_items = category_visual_catalog %}
-        {% set legend_kicker = 'Padrao oficial' %}
-        {% set legend_title = 'Cores oficiais das categorias' %}
-        {% set legend_note = 'A mesma paleta governa estas pizzas, os cards financeiros e a classificacao do item.' %}
-        {% set legend_badge = 'Leitura ERP' %}
-        {% set legend_compact = true %}
-        {% include 'partials/category_visual_legend.html' %}
-        <div class="finance-pizza-grid">
-            {% for kpi in finance_category_kpis %}
-            <article class="finance-pizza-kpi"
-                style="--category-accent: {{ kpi.accent_color }}; --category-soft: {{ kpi.accent_soft }}; --kpi-ring: {{ kpi.ring_gradient }};">
-                <div class="finance-pizza-kpi-top">
-                    <div>
-                        <div class="finance-kpi-label">{{ kpi.title }}</div>
-                        <div class="finance-pizza-value">{{ brl(kpi.value) }}</div>
-                    </div>
-                    <div class="finance-pizza-ring" aria-hidden="true">
-                        <div class="finance-pizza-core">
-                            <div>
-                                <strong>{{ kpi.segments_count }}</strong>
-                                <span>cats</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <p class="finance-pizza-note">{{ kpi.note }}</p>
-                {% if kpi.legend_note %}
-                <p class="finance-pizza-legend-note">{{ kpi.legend_note }}</p>
-                {% endif %}
-                {% if kpi.top_category %}
-                <div class="finance-pizza-highlight">
-                    <span class="finance-pizza-highlight-dot"></span>
-                    <span><strong>{{ kpi.top_category }}</strong> lidera com {{ kpi.top_share_pct|number_br(1, True) }}%.</span>
-                </div>
-                {% endif %}
-                <div class="finance-pizza-legend">
-                    {% for segment in kpi.segments %}
-                    <div class="finance-pizza-legend-row{% if segment.is_aggregate %} is-aggregate{% endif %}">
-                        <div class="finance-pizza-legend-label">
-                            <span class="finance-pizza-dot" style="background: {{ segment.color }};"></span>
-                            <span>{{ segment.categoria }}</span>
-                            {% if segment.hidden_categories_count %}
-                            <span class="finance-pizza-legend-tag">{{ segment.hidden_categories_count }} agrupadas</span>
-                            {% endif %}
-                        </div>
-                        <div class="finance-pizza-legend-values">
-                            <strong>{{ brl(segment.value) }}</strong>
-                            <span>{{ segment.share_pct|round(1)|number_br }}%</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-    </div>
-</section>
-{% endif %}
 
-{% if consumo_fracionado_por_local %}
-<section class="finance-section mb-4">
-    <div class="finance-section-head">
-        <div>
-            <div class="finance-section-kicker">Consumo fracionado</div>
-            <h2 class="finance-section-title">Resumo por local</h2>
-            <p class="finance-section-note">Mostra somente saídas com litros ou quilos registrados e custo interno calculado por capacidade.</p>
-        </div>
-        <button class="finance-section-toggle" type="button"
-            data-bs-toggle="collapse" data-bs-target="#finance-fracionado-panel"
-            aria-expanded="false" aria-controls="finance-fracionado-panel"
-            data-finance-toggle data-toggle-expand-label="Expandir" data-toggle-collapse-label="Recolher">
-            <span data-toggle-label>Expandir</span>
-            <i class="bi bi-chevron-down" data-toggle-icon></i>
-        </button>
-    </div>
-    <div class="collapse finance-collapse" id="finance-fracionado-panel" data-finance-collapsible>
-        <section class="value-table value-table-fracionado p-3">
-            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
-                <div>
-                    <h2 class="h5 mb-1">Consumo fracionado por local</h2>
-                    <div class="text-muted small">
-                        Considera apenas saídas com litros/kg registrados; custo interno = preço da embalagem ÷ capacidade.
-                    </div>
+        {# ---------- Consumo ---------- #}
+        <div class="tab-pane fade{% if fin_tab == 'consumo' %} show active{% endif %}" id="fin-consumo" role="tabpanel">
+            <div class="gf-stats">
+                <div class="gf-stat is-accent"><span>Valor consumido</span><strong>{{ brl(consumo_analitico_resumo.total_valor) }}</strong></div>
+                <div class="gf-stat"><span>Saídas</span><strong>{{ consumo_analitico_resumo.saidas or 0 }}</strong></div>
+                <div class="gf-stat"><span>Locais</span><strong>{{ consumo_analitico_resumo.locais or 0 }}</strong></div>
+                <div class="gf-stat"><span>Colaboradores</span><strong>{{ consumo_analitico_resumo.colaboradores or 0 }}</strong></div>
+            </div>
+            {% set limite = 12 %}
+            <div class="fin-grade">
+                <div class="gf-panel p-0">
+                    <table class="gf-table table table-hover align-middle mb-0">
+                        <thead><tr><th>Local</th><th class="text-end">Valor</th></tr></thead>
+                        <tbody>
+                            {% for row in consumo_analitico_locais[:limite] %}
+                            <tr data-fin-consumo="local" data-fin-value="{{ row.local }}" tabindex="0"><td>{{ row.local }}<small>{{ row.saidas or 0 }} saídas · {{ row.itens or 0 }} itens</small></td><td class="text-end text-nowrap fw-semibold">{{ brl(row.total_valor) }}</td></tr>
+                            {% else %}<tr><td colspan="2" class="text-muted">Sem consumo.</td></tr>{% endfor %}
+                        </tbody>
+                        {% if consumo_analitico_locais|length > limite %}<tfoot><tr><td colspan="2" class="gf-muted">{{ limite }} de {{ consumo_analitico_locais|length }}</td></tr></tfoot>{% endif %}
+                    </table>
                 </div>
-                <div class="d-flex flex-wrap gap-2 align-items-start">
-                    <div class="text-end small text-muted">
-                        <div><strong>{{ brl(total_fracionado_valor) }}</strong></div>
-                        <div>{{ total_fracionado_litros|number_br(2, True) }} L • {{ total_fracionado_quilos|number_br(2, True) }} Kg</div>
-                        {% if fracionado_linhas_ignoradas %}
-                        <div>{{ fracionado_linhas_ignoradas }} linha(s) ignorada(s) (sem preço/capacidade).</div>
-                        {% endif %}
-                    </div>
-                    <div class="d-flex gap-2 flex-wrap">
-                        <a class="btn btn-sm btn-outline-info" href="{{ url_for('inventory.consumption_dashboard', exercicio=exercise.label) }}">
-                            <i class="bi bi-geo-alt me-1"></i> Abrir painel
-                        </a>
-                        <a class="btn btn-sm btn-outline-success" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label) }}">
-                            <i class="bi bi-file-earmark-pdf me-1"></i> PDF geral
-                        </a>
-                    </div>
+                <div class="gf-panel p-0">
+                    <table class="gf-table table table-hover align-middle mb-0">
+                        <thead><tr><th>Categoria</th><th class="text-end">Valor</th></tr></thead>
+                        <tbody>
+                            {% for row in consumo_analitico_categorias[:limite] %}
+                            <tr data-fin-consumo="categoria" data-fin-value="{{ row.categoria }}" tabindex="0"><td><span class="fin-dot" style="background: {{ row.color }}"></span>{{ row.categoria }}<small>{{ row.saidas or 0 }} saídas · {{ row.locais or 0 }} locais</small></td><td class="text-end text-nowrap fw-semibold">{{ brl(row.total_valor) }}</td></tr>
+                            {% else %}<tr><td colspan="2" class="text-muted">Sem consumo.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="gf-panel p-0">
+                    <table class="gf-table table table-hover align-middle mb-0">
+                        <thead><tr><th>Colaborador</th><th class="text-end">Valor</th></tr></thead>
+                        <tbody>
+                            {% for row in consumo_analitico_funcionarios[:limite] %}
+                            <tr {% if row.matricula %}data-fin-consumo="matricula" data-fin-value="{{ row.matricula }}" data-fin-label="{{ row.nome }}" tabindex="0"{% endif %}><td>{{ row.nome or 'Não informado' }}<small>{{ row.cargo or '—' }} · {{ row.saidas or 0 }} saídas</small></td><td class="text-end text-nowrap fw-semibold">{{ brl(row.total_valor) }}</td></tr>
+                            {% else %}<tr><td colspan="2" class="text-muted">Sem consumo.</td></tr>{% endfor %}
+                        </tbody>
+                        {% if consumo_analitico_funcionarios|length > limite %}<tfoot><tr><td colspan="2" class="gf-muted">{{ limite }} de {{ consumo_analitico_funcionarios|length }}</td></tr></tfoot>{% endif %}
+                    </table>
+                </div>
+                <div class="gf-panel p-0">
+                    <table class="gf-table table align-middle mb-0">
+                        <thead><tr><th>Últimos consumos</th><th class="text-end">Qtd · valor</th></tr></thead>
+                        <tbody>
+                            {% for row in consumo_analitico_recentes[:limite] %}
+                            <tr><td>{{ row.descricao_item }}<small>{{ row.data_saida_label or '—' }} · {{ row.colaborador_nome or '—' }} · {{ row.local }}</small></td><td class="text-end text-nowrap">{{ row.quantidade_display }}<small>{{ brl(row.valor_total) }}</small></td></tr>
+                            {% else %}<tr><td colspan="2" class="text-muted">Sem consumo.</td></tr>{% endfor %}
+                        </tbody>
+                    </table>
                 </div>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Local</th>
-                            <th>Colaborador</th>
-                            <th>Cargo</th>
-                            <th>Material</th>
-                            <th>Onde usou</th>
-                            <th class="text-end">Litros</th>
-                            <th class="text-end">Kg</th>
-                            <th class="text-end">Saídas</th>
-                            <th class="text-end">Itens</th>
-                            <th class="text-end">Total</th>
-                        </tr>
-                    </thead>
+        </div>
+
+        {# ---------- Fracionado ---------- #}
+        {% if consumo_fracionado_por_local %}
+        <div class="tab-pane fade{% if fin_tab == 'fracionado' %} show active{% endif %}" id="fin-fracionado" role="tabpanel">
+            <div class="gf-stats">
+                <div class="gf-stat is-accent"><span>Valor{% if fracionado_linhas_ignoradas %} · {{ fracionado_linhas_ignoradas }} sem preço{% endif %}</span><strong>{{ brl(total_fracionado_valor) }}</strong></div>
+                <div class="gf-stat"><span>Litros</span><strong>{{ total_fracionado_litros|number_br(2, True) }}</strong></div>
+                <div class="gf-stat"><span>Quilos</span><strong>{{ total_fracionado_quilos|number_br(2, True) }}</strong></div>
+            </div>
+            <div class="gf-panel p-0">
+                <table class="gf-table table table-hover align-middle mb-0">
+                    <thead><tr><th>Local</th><th>Colaborador</th><th>Material</th><th class="text-end">Litros</th><th class="text-end">Kg</th><th class="text-end">Saídas</th><th class="text-end">Total</th></tr></thead>
                     <tbody>
                         {% for row in consumo_fracionado_por_local %}
                         <tr>
-                            <td class="fw-semibold">{{ row.local }}</td>
-                            <td>{{ row.ultimo_colaborador_nome or 'Não informado' }}</td>
-                            <td class="text-muted">{{ row.ultimo_colaborador_cargo or 'Sem cargo' }}</td>
-                            <td>{{ row.ultimo_material_nome or '—' }}</td>
-                            <td class="text-muted">{{ row.ultimo_contexto or row.local }}</td>
-                            <td class="text-end text-muted">{{ (row.total_litros or 0)|number_br(2, True) }}</td>
-                            <td class="text-end text-muted">{{ (row.total_quilos or 0)|number_br(2, True) }}</td>
-                            <td class="text-end text-muted">{{ row.saidas or 0 }}</td>
-                            <td class="text-end text-muted">{{ row.itens or 0 }}</td>
-                            <td class="text-end">{{ brl(row.total_valor) }}</td>
+                            <td><strong>{{ row.local }}</strong></td>
+                            <td>{{ row.ultimo_colaborador_nome or '—' }}</td>
+                            <td class="gf-muted">{{ row.ultimo_material_nome or '—' }}</td>
+                            <td class="text-end">{{ (row.total_litros or 0)|number_br(2, True) }}</td>
+                            <td class="text-end">{{ (row.total_quilos or 0)|number_br(2, True) }}</td>
+                            <td class="text-end">{{ row.saidas or 0 }}</td>
+                            <td class="text-end text-nowrap fw-semibold">{{ brl(row.total_valor) }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-        </section>
-    </div>
-</section>
-{% endif %}
-
-{% if consumo_analitico_locais or consumo_analitico_recentes %}
-<section class="finance-section mb-4">
-    <div class="finance-section-head">
-        <div>
-            <div class="finance-section-kicker">Consumo rastreado</div>
-            <h2 class="finance-section-title">Painel analítico por local, categoria e colaborador</h2>
-            <p class="finance-section-note">Mantém a leitura executiva compacta e abre o detalhe analítico só quando necessário.</p>
         </div>
-        <button class="finance-section-toggle" type="button"
-            data-bs-toggle="collapse" data-bs-target="#finance-consumo-panel"
-            aria-expanded="false" aria-controls="finance-consumo-panel"
-            data-finance-toggle data-toggle-expand-label="Expandir" data-toggle-collapse-label="Recolher">
-            <span data-toggle-label>Expandir</span>
-            <i class="bi bi-chevron-down" data-toggle-icon></i>
-        </button>
-    </div>
-    <div class="collapse finance-collapse" id="finance-consumo-panel" data-finance-collapsible>
-<section class="consumption-hub">
-    <div class="consumption-hub-head d-flex justify-content-between align-items-start flex-wrap gap-3">
-        <div>
-            <h2 class="h4 mb-1">Painel de consumo rastreado</h2>
-            <p class="text-muted mb-0">Cruza local, colaborador, cargo, material, quantidade, valor e contexto de uso para abrir a próxima fase da análise por local.</p>
-        </div>
-        <div class="d-flex gap-2 flex-wrap">
-            <a class="btn btn-outline-info rounded-pill px-4" href="{{ url_for('inventory.consumption_dashboard', exercicio=exercise.label) }}">
-                <i class="bi bi-bar-chart-line me-1"></i> Painel completo
-            </a>
-            <a class="btn btn-outline-success rounded-pill px-4" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label) }}">
-                <i class="bi bi-file-earmark-pdf me-1"></i> Relatório geral
-            </a>
-        </div>
-    </div>
+        {% endif %}
 
-    <div class="consumption-summary-grid">
-        <article class="consumption-summary-card">
-            <span class="consumption-summary-label">Valor rastreado</span>
-            <div class="consumption-summary-value">{{ brl(consumo_analitico_resumo.total_valor) }}</div>
-            <div class="consumption-summary-caption">Valor consumido com base no custo de compra normalizado do exercício.</div>
-        </article>
-        <article class="consumption-summary-card">
-            <span class="consumption-summary-label">Saídas rastreadas</span>
-            <div class="consumption-summary-value">{{ consumo_analitico_resumo.saidas or 0 }}</div>
-            <div class="consumption-summary-caption">Lançamentos com item, responsável, local e quantidade consolidados.</div>
-        </article>
-        <article class="consumption-summary-card">
-            <span class="consumption-summary-label">Locais atendidos</span>
-            <div class="consumption-summary-value">{{ consumo_analitico_resumo.locais or 0 }}</div>
-            <div class="consumption-summary-caption">Frentes de uso com rastreabilidade operacional dentro do exercício.</div>
-        </article>
-        <article class="consumption-summary-card">
-            <span class="consumption-summary-label">Colaboradores</span>
-            <div class="consumption-summary-value">{{ consumo_analitico_resumo.colaboradores or 0 }}</div>
-            <div class="consumption-summary-caption">Responsáveis identificados nos consumos rastreados.</div>
-        </article>
-    </div>
-
-    <div class="consumption-panels">
-        <article class="consumption-card">
-            <div class="consumption-card-head d-flex justify-content-between align-items-start gap-2 flex-wrap">
-                <div>
-                    <h3 class="h6 mb-1">Locais com maior consumo</h3>
-                    <div class="text-muted small">Cada linha já expõe o último responsável, cargo e material usado naquele local.</div>
-                </div>
-                <span class="consumption-chip"><i class="bi bi-geo-alt"></i> Drilldown por local</span>
+        {# ---------- Conferência de valores ---------- #}
+        {% if conferencia %}
+        <div class="tab-pane fade{% if fin_tab == 'conferencia' %} show active{% endif %}" id="fin-conferencia" role="tabpanel">
+            <div class="gf-stats">
+                {% for g in conferencia.resumo %}
+                <div class="gf-stat {{ {1: 'is-danger', 2: 'is-warn', 3: ''}[g.gravidade] }}"><span>{{ g.gravidade }}. {{ g.label }} · {{ g.itens }}</span><strong>{{ brl(g.valor) }}{% if g.a_mais %} <small class="gf-muted">({{ brl(g.a_mais) }} a mais)</small>{% endif %}</strong></div>
+                {% endfor %}
             </div>
-            <div class="consumption-card-body table-responsive">
-                <table class="table consumption-mini-table mb-0">
-                    <thead>
-                        <tr>
-                            <th>Local</th>
-                            <th>Colaborador</th>
-                            <th>Material</th>
-                            <th class="text-end">Valor</th>
-                            <th></th>
-                        </tr>
-                    </thead>
+            <div class="gf-panel p-0">
+                <table class="gf-table table table-hover align-middle mb-0">
+                    <thead><tr><th></th><th>Item</th><th>Un.</th><th class="text-end">Preço usado</th><th class="text-end">NF · compra · reposição</th><th class="text-end">Saiu · entrou</th><th class="text-end">Consumo (sistema)</th><th class="text-end">Corrigido</th><th>Por que</th><th></th></tr></thead>
                     <tbody>
-                        {% for row in consumo_analitico_locais[:6] %}
+                        {% for l in conferencia.linhas %}
                         <tr>
-                            <td>
-                                <div class="fw-semibold">{{ row.local }}</div>
-                                <div class="text-muted small">{{ row.saidas or 0 }} saída(s) • {{ row.itens or 0 }} item(ns)</div>
-                            </td>
-                            <td>
-                                <div>{{ row.ultimo_colaborador_nome or row.colaborador_destaque or 'Não informado' }}</div>
-                                <div class="text-muted small">{{ row.ultimo_colaborador_cargo or row.cargo_destaque or 'Sem cargo' }}</div>
-                            </td>
-                            <td>
-                                <div>{{ row.ultimo_material_nome or row.material_destaque or '—' }}</div>
-                                <div class="text-muted small">{{ row.ultimo_contexto or 'Sem contexto' }}</div>
-                            </td>
-                            <td class="text-end">{{ brl(row.total_valor) }}</td>
-                            <td class="text-end">
-                                <a class="btn btn-sm btn-outline-info" href="{{ url_for('inventory.consumption_by_local', local=row.local, exercicio=exercise.label) }}">Abrir</a>
-                            </td>
+                            <td><span class="gf-chip {{ {1: 'danger', 2: 'warn', 3: ''}[l.gravidade] }}" title="{{ l.gravidade_label }}">{{ l.gravidade }}</span></td>
+                            <td><strong>{{ l.descricao }}</strong> <span class="gf-muted">{{ l.codigo }} · {{ l.categoria }}</span></td>
+                            <td class="gf-muted">{{ l.unidade }}</td>
+                            <td class="text-end text-nowrap">{{ brl(l.preco_usado) }}</td>
+                            <td class="text-end text-nowrap gf-muted">{{ brl(l.preco_nf) }} · {{ brl(l.preco_compra) }} · {{ brl(l.preco_reposicao) }}</td>
+                            <td class="text-end text-nowrap">{{ l.saiu|number_br(2, True) }} · {{ l.entrou|number_br(2, True) }}</td>
+                            <td class="text-end text-nowrap fw-semibold">{{ brl(l.valor_sistema) }}</td>
+                            <td class="text-end text-nowrap">{{ brl(l.valor_corrigido) }}</td>
+                            <td class="gf-muted"><div class="text-truncate" style="max-width: 22rem" title="{{ l.motivos }}">{{ l.motivos }}</div></td>
+                            <td class="text-end"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.edit_item_form', codigo=l.codigo) }}" title="Editar item"><i class="bi bi-pencil"></i></a></td>
                         </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-        </article>
-
-        <article class="consumption-card">
-            <div class="consumption-card-head">
-                <h3 class="h6 mb-1">Últimos consumos rastreados</h3>
-                <div class="text-muted small">Nome, cargo, material, onde usou, quantidade e valor já aparecem na visão principal.</div>
-            </div>
-            <div class="consumption-card-body consumption-list">
-                {% for row in consumo_analitico_recentes[:6] %}
-                <div class="consumption-list-item">
-                    <div class="d-flex justify-content-between gap-2 flex-wrap">
-                        <strong>{{ row.colaborador_nome or 'Não informado' }}</strong>
-                        <span class="text-muted small">{{ row.data_saida_label or '-' }}</span>
-                    </div>
-                    <div class="consumption-list-meta">{{ row.cargo or 'Sem cargo' }} • {{ row.descricao_item }} • {{ row.local }}</div>
-                    <div class="consumption-list-meta">{{ row.quantidade_display }} • {{ brl(row.valor_total) }}</div>
-                    <div class="consumption-list-meta">{{ row.contexto_uso or row.local }}</div>
-                </div>
-                {% endfor %}
-            </div>
-        </article>
-    </div>
-
-    <div class="consumption-subgrid">
-        <article class="consumption-card">
-            <div class="consumption-card-head">
-                <h3 class="h6 mb-1">Categorias mais consumidas</h3>
-                <div class="text-muted small">Cada categoria abre sua subpágina com materiais, locais e responsáveis.</div>
-            </div>
-            <div class="consumption-card-body consumption-list">
-                {% for row in consumo_analitico_categorias[:5] %}
-                <div class="consumption-list-item category-accented" style="--category-accent: {{ row.color }}; --category-soft: {{ row.soft }}; --category-soft-strong: {{ row.soft_strong }};">
-                    <div class="d-flex justify-content-between gap-2 flex-wrap">
-                        <div class="consumption-category-heading">
-                            <span class="consumption-category-icon">{{ row.icon }}</span>
-                            <strong>{{ row.categoria }}</strong>
-                        </div>
-                        <span>{{ brl(row.total_valor) }}</span>
-                    </div>
-                    <div class="consumption-list-meta">{{ row.saidas or 0 }} saída(s) • {{ row.locais or 0 }} local(is) • {{ row.colaboradores or 0 }} colaborador(es)</div>
-                    <div class="consumption-list-meta">Destaque: {{ row.material_destaque or '—' }} • Local: {{ row.local_destaque or '—' }}</div>
-                    <div class="mt-2">
-                        <a class="btn btn-sm btn-outline-info" href="{{ url_for('inventory.consumption_by_category', categoria=row.categoria, exercicio=exercise.label) }}">Ver categoria</a>
-                    </div>
-                </div>
-                {% endfor %}
-            </div>
-        </article>
-
-        <article class="consumption-card">
-            <div class="consumption-card-head">
-                <h3 class="h6 mb-1">Colaboradores com maior consumo</h3>
-                <div class="text-muted small">O parecer administrativo avalia rastreabilidade operacional, não produtividade isolada.</div>
-            </div>
-            <div class="consumption-card-body consumption-list">
-                {% for row in consumo_analitico_funcionarios[:5] %}
-                <div class="consumption-list-item">
-                    <div class="d-flex justify-content-between gap-2 flex-wrap">
-                        <strong>{{ row.nome or 'Não informado' }}</strong>
-                        <span>{{ brl(row.total_valor) }}</span>
-                    </div>
-                    <div class="consumption-list-meta">{{ row.cargo or 'Sem cargo' }} • {{ row.saidas or 0 }} saída(s) • {{ row.locais or 0 }} local(is)</div>
-                    <div class="consumption-list-meta">Parecer: {{ row.parecer_administrativo.label if row.parecer_administrativo else 'Sem base' }}</div>
-                    {% if row.matricula %}
-                    <div class="mt-2">
-                        <a class="btn btn-sm btn-outline-info" href="{{ url_for('inventory.consumption_by_employee', matricula=row.matricula, exercicio=exercise.label) }}">Ver colaborador</a>
-                    </div>
-                    {% endif %}
-                </div>
-                {% endfor %}
-            </div>
-        </article>
-    </div>
-</section>
-    </div>
-</section>
-{% endif %}
-
-<section class="finance-section mb-4">
-    <div class="finance-section-head">
-        <div>
-            <div class="finance-section-kicker">Categorias</div>
-            <h2 class="finance-section-title">Carteira financeira por categoria</h2>
-            <p class="finance-section-note">Cada card mostra o resumo da categoria e abre a grade analítica somente sob demanda.</p>
         </div>
-        <div class="text-end small text-muted">{{ category_cards|length }} categoria(s) carregada(s)</div>
+        {% endif %}
     </div>
-</section>
-
-<div class="d-grid gap-3">
-    {% for card in category_cards %}
-    {% set cat_id = 'cat_' ~ loop.index %}
-    <section class="category-card" style="--category-accent: {{ card.color }}; --category-soft: {{ card.soft }}; --category-soft-strong: {{ card.soft_strong }};">
-        <div class="category-head">
-            <div class="category-head-main">
-                <div class="category-head-identity">
-                    <div class="category-icon">{{ card.icon }}</div>
-                    <div>
-                        <div class="category-eyebrow">Categoria</div>
-                        <div class="category-title-row">
-                            <h2 class="h5 mb-0">{{ card.categoria }}</h2>
-                            <span class="category-chip">{{ card['items']|length }} item(ns)</span>
-                        </div>
-                        <div class="text-muted small">Carteira financeira e consumo rastreado usando a mesma cor padrão desta categoria.</div>
-                    </div>
-                </div>
-                <div class="category-head-side small text-muted">
-                    {% if card.top_item_nome %}
-                    Mais usado: <strong>{{ card.top_item_nome }}</strong> ({{ card.top_item_quantidade }})
-                    {% else %}
-                    Ainda sem consumo registrado neste exercício.
-                    {% endif %}
-                    {% if card.top_fornecedor_nome %}
-                    <div>Fornecedor destaque: <strong>{{ card.top_fornecedor_nome }}</strong></div>
-                    {% endif %}
-                    <button class="finance-section-toggle" type="button"
-                        data-bs-toggle="collapse" data-bs-target="#{{ cat_id }}"
-                        aria-expanded="{{ 'true' if loop.first else 'false' }}" aria-controls="{{ cat_id }}"
-                        data-finance-toggle data-toggle-expand-label="Abrir detalhes" data-toggle-collapse-label="Fechar detalhes">
-                        <span data-toggle-label>{{ 'Fechar detalhes' if loop.first else 'Abrir detalhes' }}</span>
-                        <i class="bi {{ 'bi-chevron-up' if loop.first else 'bi-chevron-down' }}" data-toggle-icon></i>
-                    </button>
-                </div>
-            </div>
-            <div class="category-metrics">
-                <div class="category-metric">
-                    <div class="label">Investido</div>
-                    <div class="value">{{ brl(card.total_investido) }}</div>
-                </div>
-                <div class="category-metric">
-                    <div class="label">Consumido</div>
-                    <div class="value">{{ brl(card.total_consumido) }}</div>
-                </div>
-                <div class="category-metric">
-                    <div class="label">Atual compra</div>
-                    <div class="value">{{ brl(card.total_atual_compra) }}</div>
-                </div>
-                <div class="category-metric">
-                    <div class="label">Atual reposição</div>
-                    <div class="value">{{ brl(card.total_atual_reposicao) }}</div>
-                </div>
-                <div class="category-metric">
-                    <div class="label">Sem comprovação</div>
-                    <div class="value">{{ brl(card.total_sem_comprovacao) }}</div>
-                </div>
-            </div>
-        </div>
-        <div class="collapse finance-category-collapse{% if loop.first %} show{% endif %}" id="{{ cat_id }}" data-finance-collapsible>
-        <div class="table-responsive value-table category-table-wrap" style="border:none; box-shadow:none; border-radius:0;">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Item</th>
-                        <th>Saldo</th>
-                        <th>Investido no exercício</th>
-                        <th>Compra atual</th>
-                        <th>Consumo</th>
-                        <th>Reposição</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in card['items'] %}
-                    <tr>
-                        <td>
-                            <div class="fw-semibold">{{ item.descricao }}</div>
-                            <div class="text-muted small">
-                                <span class="value-pill">Código {{ item.codigo }}</span>
-                                {% if item.fornecedor_preferido_nome %}
-                                <span class="value-pill">{{ item.fornecedor_preferido_nome }}</span>
-                                {% endif %}
-                            </div>
-                        </td>
-                        <td class="text-muted">{{ item.saldo_display or item.saldo }}</td>
-                        <td>
-                            <div>{{ brl(item.investido_exercicio) }}</div>
-                            <div class="text-muted small">Sem comprov.: {{ brl(item.sem_comprovacao_valor_exercicio) }}</div>
-                        </td>
-                        <td>
-                            {% if item.preco_compra_unitario_base is not none %}
-                            <div>{{ brl(item.preco_compra_unitario_base) }}</div>
-                            {% if item.preco_compra_unitario is not none and item.preco_compra_unitario != item.preco_compra_unitario_base %}
-                            <div class="text-muted small">Informado: {{ brl(item.preco_compra_unitario) }}{% if item.preco_compra_unidade_preco %} / {{ item.preco_compra_unidade_preco|upper }}{% endif %}</div>
-                            {% endif %}
-                            <div class="text-muted small">Atual: {{ brl(item.valor_estoque_compra_total) }}</div>
-                            {% else %}
-                            <span class="missing">—</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            <div>{{ item.consumo_quantidade_exercicio or 0 }}</div>
-                            <div class="text-muted small">{{ brl(item.consumo_valor_exercicio) }}</div>
-                        </td>
-                        <td>
-                            {% if item.preco_reposicao_unitario_base is not none %}
-                            <div>{{ brl(item.preco_reposicao_unitario_base) }}</div>
-                            {% if item.preco_reposicao_unitario is not none and item.preco_reposicao_unitario != item.preco_reposicao_unitario_base %}
-                            <div class="text-muted small">Informado: {{ brl(item.preco_reposicao_unitario) }}{% if item.preco_reposicao_unidade_preco %} / {{ item.preco_reposicao_unidade_preco|upper }}{% endif %}</div>
-                            {% endif %}
-                            <div class="text-muted small">Atual: {{ brl(item.valor_estoque_reposicao_total) }}</div>
-                            {% else %}
-                            <span class="missing">—</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-end">
-                            <div class="d-inline-flex gap-2">
-                                <button class="btn btn-sm btn-outline-primary" type="button"
-                                    data-preco-codigo="{{ item.codigo|e }}">
-                                    <i class="bi bi-search me-1"></i> Buscar preco...
-                                </button>
-                                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('inventory.edit_item_form', codigo=item.codigo) }}">
-                                    <i class="bi bi-pencil me-1"></i> Editar
-                                </a>
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        </div>
-    </section>
-    {% endfor %}
 </div>
 
-</div>
-
-<div class="modal fade" id="priceSuggestionsModal" tabindex="-1" aria-labelledby="priceSuggestionsModalLabel"
-    aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <div class="modal-content price-suggest-modal">
+{# ---------- Itens da categoria ---------- #}
+{% for card in category_cards %}
+<div class="modal fade" id="fin-cat-{{ loop.index }}" tabindex="-1" aria-labelledby="fin-cat-{{ loop.index }}-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content gf">
             <div class="modal-header">
-                <h5 class="modal-title" id="priceSuggestionsModalLabel">Buscar preco de reposicao</h5>
+                <div class="gf-title mb-0" id="fin-cat-{{ loop.index }}-title"><span class="fin-dot" style="background: {{ card.color }}"></span>{{ card.categoria }}</div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
-                <div class="row g-3 align-items-end">
-                    <div class="col-md-8">
-                        <label class="form-label" for="price-query">Busca</label>
-                        <input class="form-control" id="price-query" placeholder="Ex.: cimento 50kg Votoran">
-                    </div>
-                    <div class="col-md-2">
-                        <label class="form-label" for="price-uf">UF</label>
-                        <input class="form-control text-uppercase" id="price-uf" maxlength="2" placeholder="SP">
-                    </div>
-                    <div class="col-md-2 d-grid">
-                        <button class="btn btn-primary" type="button" id="price-refresh-btn">
-                            <i class="bi bi-search me-1"></i> Pesquisar
-                        </button>
-                    </div>
+                <div class="fin-modal-kpis">
+                    <div><span>Estoque (compra)</span><strong>{{ brl(card.total_atual_compra) }}</strong></div>
+                    <div><span>Reposição</span><strong>{{ brl(card.total_atual_reposicao) }}</strong></div>
+                    <div><span>Investido</span><strong>{{ brl(card.total_investido) }}</strong></div>
+                    <div><span>Consumido</span><strong>{{ brl(card.total_consumido) }}</strong></div>
+                    <div><span>Sem comprovação</span><strong>{{ brl(card.total_sem_comprovacao) }}</strong></div>
                 </div>
+                <table class="gf-table table table-hover align-middle mb-0">
+                    <thead><tr><th>Item</th><th>Saldo</th><th class="text-end">Investido</th><th class="text-end">Compra</th><th class="text-end">Consumo</th><th class="text-end">Reposição</th><th></th></tr></thead>
+                    <tbody>
+                        {% for item in card['items'] %}
+                        <tr>
+                            <td><strong>{{ item.descricao }}</strong><div class="fin-sub">{{ item.codigo }}{% if item.fornecedor_preferido_nome %} · {{ item.fornecedor_preferido_nome }}{% endif %}</div></td>
+                            <td class="text-nowrap">{{ item.saldo_display or item.saldo }}</td>
+                            <td class="text-end text-nowrap">{{ brl(item.investido_exercicio) }}</td>
+                            <td class="text-end text-nowrap">{% if item.preco_compra_unitario_base is not none %}{{ brl(item.preco_compra_unitario_base) }}<div class="fin-sub">{{ brl(item.valor_estoque_compra_total) }}</div>{% else %}—{% endif %}</td>
+                            <td class="text-end text-nowrap">{{ item.consumo_quantidade_exercicio or 0 }}<div class="fin-sub">{{ brl(item.consumo_valor_exercicio) }}</div></td>
+                            <td class="text-end text-nowrap">{% if item.preco_reposicao_unitario_base is not none %}{{ brl(item.preco_reposicao_unitario_base) }}<div class="fin-sub">{{ brl(item.valor_estoque_reposicao_total) }}</div>{% else %}—{% endif %}</td>
+                            <td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-outline-secondary" type="button" data-preco-codigo="{{ item.codigo|e }}" title="Buscar preço de reposição"><i class="bi bi-search"></i></button>
+                                <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('inventory.edit_item_form', codigo=item.codigo) }}" title="Editar item"><i class="bi bi-pencil"></i></a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
 
-                <div class="d-flex gap-2 flex-wrap mt-3" id="price-providers"></div>
+{# ---------- Detalhe do consumo (local, categoria ou colaborador) ---------- #}
+<div class="modal fade" id="fin-consumo-modal" tabindex="-1" aria-labelledby="fin-consumo-title" aria-hidden="true"
+    data-url="{{ url_for('inventory.consumption_detail') if endpoint_exists('inventory.consumption_detail') else '' }}" data-exercicio="{{ exercise.label }}">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content gf">
+            <div class="modal-header gap-2">
+                <div class="gf-title mb-0" id="fin-consumo-title" data-fin-cm-title>Consumo</div>
+                <a class="btn btn-sm btn-outline-secondary ms-auto" href="#" data-fin-cm-pdf><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+                <a class="btn btn-sm btn-outline-secondary" href="#" data-fin-cm-xlsx><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+                <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="fin-modal-kpis" data-fin-cm-kpis></div>
+                <table class="gf-table table table-hover align-middle mb-0">
+                    <thead><tr><th>Data</th><th>Colaborador</th><th>Material</th><th>Local</th><th class="text-end">Qtd</th><th class="text-end">Valor</th></tr></thead>
+                    <tbody data-fin-cm-rows></tbody>
+                </table>
+                <div class="fin-sub mt-2" data-fin-cm-more></div>
+            </div>
+        </div>
+    </div>
+</div>
 
-                <div class="alert alert-light border mt-3 d-none" id="price-stats"></div>
-
-                <div class="mt-3">
-                    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-                        <strong>Sugestoes</strong>
-                        <div class="input-group input-group-sm" style="max-width: 320px;">
-                            <span class="input-group-text">Manual</span>
-                            <input class="form-control" id="price-manual" type="number" step="0.01" min="0"
-                                placeholder="0,00">
-                        </div>
-                    </div>
-                    <div id="price-results" class="price-results"></div>
-                    <div id="price-empty" class="text-muted small d-none">Nenhuma sugestao encontrada para esta busca.</div>
+{# ---------- Preço de reposição ---------- #}
+<div class="modal fade" id="priceSuggestionsModal" tabindex="-1" aria-labelledby="priceSuggestionsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content gf price-suggest-modal">
+            <div class="modal-header">
+                <div class="gf-title mb-0" id="priceSuggestionsModalLabel"><i class="bi bi-search me-1"></i>Preço de reposição</div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row align-items-end">
+                    <div class="col-md-7"><label class="form-label" for="price-query">Busca</label><input class="form-control" id="price-query"></div>
+                    <div class="col-md-2"><label class="form-label" for="price-uf">UF</label><input class="form-control text-uppercase" id="price-uf" maxlength="2"></div>
+                    <div class="col-md-3 d-grid"><button class="btn btn-primary" type="button" id="price-refresh-btn"><i class="bi bi-search me-1"></i>Pesquisar</button></div>
                 </div>
+                <div class="d-flex gap-2 flex-wrap mt-2" id="price-providers"></div>
+                <div class="gf-note mt-2 d-none" id="price-stats"></div>
+                <div class="d-flex align-items-end justify-content-between gap-2 mt-2 mb-1">
+                    <strong>Sugestões</strong>
+                    <div class="input-group input-group-sm" style="max-width: 240px;"><span class="input-group-text">Manual</span><input class="form-control" id="price-manual" type="number" step="0.01" min="0" placeholder="0,00"></div>
+                </div>
+                <div id="price-results" class="price-results"></div>
+                <div id="price-empty" class="gf-muted small d-none">Nenhuma sugestão.</div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-outline-secondary" type="button" id="price-use-median">Usar mediana</button>
-                <button class="btn btn-success" type="button" id="price-save">
-                    <i class="bi bi-check2-circle me-1"></i> Salvar
-                </button>
+                <button class="btn btn-primary" type="button" id="price-save"><i class="bi bi-check-lg me-1"></i>Salvar</button>
             </div>
         </div>
     </div>
@@ -1641,44 +382,6 @@
         } catch (_) {
             throw new Error('Resposta JSON invalida do servidor.');
         }
-    };
-
-    const setupFinancePanels = () => {
-        const setToggleState = (button, expanded) => {
-            const label = button.querySelector('[data-toggle-label]');
-            const icon = button.querySelector('[data-toggle-icon]');
-            const expandLabel = button.getAttribute('data-toggle-expand-label') || 'Expandir';
-            const collapseLabel = button.getAttribute('data-toggle-collapse-label') || 'Recolher';
-
-            if (label) {
-                label.textContent = expanded ? collapseLabel : expandLabel;
-            }
-            if (icon) {
-                icon.classList.toggle('bi-chevron-up', expanded);
-                icon.classList.toggle('bi-chevron-down', !expanded);
-            }
-            button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        };
-
-        document.querySelectorAll('[data-finance-toggle]').forEach((button) => {
-            const targetSelector = button.getAttribute('data-bs-target');
-            const target = targetSelector ? document.querySelector(targetSelector) : null;
-            if (!target) return;
-
-            setToggleState(button, target.classList.contains('show'));
-            target.addEventListener('shown.bs.collapse', () => setToggleState(button, true));
-            target.addEventListener('hidden.bs.collapse', () => setToggleState(button, false));
-        });
-
-        const allPanels = Array.from(document.querySelectorAll('[data-finance-collapsible]'));
-        const runPanelAction = (method) => {
-            allPanels.forEach((panel) => {
-                bootstrap.Collapse.getOrCreateInstance(panel, { toggle: false })[method]();
-            });
-        };
-
-        document.querySelector('[data-finance-expand-all]')?.addEventListener('click', () => runPanelAction('show'));
-        document.querySelector('[data-finance-collapse-all]')?.addEventListener('click', () => runPanelAction('hide'));
     };
 
     const normalizePriceQueryText = (value) => String(value || '')
@@ -1883,7 +586,7 @@
                     const updated = data.item || {};
                     Object.assign(currentPriceItem, updated);
                     priceModalInstance?.hide();
-                    window.location.reload();
+                    reloadKeepingPlace();
                 } catch (err) {
                     if (window.Swal) {
                         await Swal.fire('Erro', String(err?.message || err), 'error');
@@ -1895,17 +598,136 @@
         }
     };
 
-    document.querySelectorAll('[data-preco-codigo]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const codigo = btn.getAttribute('data-preco-codigo');
-            const item = itemsByCode.get(String(codigo));
-            if (item) {
-                openPriceModal(item);
+    // ---------- Abas: a aba aberta fica no endereço (?aba=), para voltar nela depois de salvar ----------
+    const setupFinanceTabs = () => {
+        const abaInput = document.querySelector('[data-fin-aba-input]');
+        document.querySelectorAll('[data-fin-tab]').forEach((button) => {
+            button.addEventListener('shown.bs.tab', () => {
+                const aba = button.getAttribute('data-fin-tab');
+                const url = new URL(window.location.href);
+                url.searchParams.set('aba', aba);
+                ['local', 'categoria', 'matricula', 'cat'].forEach((key) => url.searchParams.delete(key));
+                window.history.replaceState(null, '', url);
+                if (abaInput) abaInput.value = aba;
+            });
+        });
+    };
+
+    const showFinanceTab = (aba) => {
+        const button = document.querySelector(`[data-fin-tab="${aba}"]`);
+        if (button) bootstrap.Tab.getOrCreateInstance(button).show();
+    };
+
+    // ---------- Consumo de um local, categoria ou colaborador num modal ----------
+    const consumoModalEl = document.getElementById('fin-consumo-modal');
+    const consumoModal = consumoModalEl ? bootstrap.Modal.getOrCreateInstance(consumoModalEl) : null;
+
+    const openConsumo = async (kind, value, label) => {
+        if (!consumoModalEl || !value || !consumoModalEl.dataset.url) return;
+        const url = new URL(consumoModalEl.dataset.url, window.location.origin);
+        url.searchParams.set('exercicio', consumoModalEl.dataset.exercicio || '');
+        url.searchParams.set(kind, value);
+        const titleEl = consumoModalEl.querySelector('[data-fin-cm-title]');
+        const kpisEl = consumoModalEl.querySelector('[data-fin-cm-kpis]');
+        const rowsEl = consumoModalEl.querySelector('[data-fin-cm-rows]');
+        const moreEl = consumoModalEl.querySelector('[data-fin-cm-more]');
+        titleEl.textContent = label || value;
+        kpisEl.innerHTML = '';
+        moreEl.textContent = '';
+        rowsEl.innerHTML = '<tr><td colspan="6"><div class="spinner-border spinner-border-sm"></div></td></tr>';
+        consumoModal.show();
+        try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' } });
+            const data = await readJsonResponse(response);
+            if (!response.ok || !data?.success) throw new Error(data?.message || 'Falha ao carregar.');
+            titleEl.textContent = data.titulo || label || value;
+            consumoModalEl.querySelector('[data-fin-cm-pdf]').href = data.pdf_url;
+            consumoModalEl.querySelector('[data-fin-cm-xlsx]').href = data.xlsx_url;
+            kpisEl.innerHTML = (data.resumo || [])
+                .map((kpi) => `<div><span>${escapeHtml(kpi.rotulo)}</span><strong>${escapeHtml(kpi.valor)}</strong></div>`)
+                .join('');
+            rowsEl.innerHTML = (data.linhas || []).map((row) => `
+                <tr>
+                    <td class="text-nowrap">${escapeHtml(row.data)}</td>
+                    <td>${escapeHtml(row.colaborador)}</td>
+                    <td>${escapeHtml(row.material)}</td>
+                    <td>${escapeHtml(row.local)}</td>
+                    <td class="text-end text-nowrap">${escapeHtml(row.quantidade)}</td>
+                    <td class="text-end text-nowrap">${formatBrl(row.valor)}</td>
+                </tr>`).join('') || '<tr><td colspan="6">Sem consumo.</td></tr>';
+            if (data.total_linhas > (data.linhas || []).length) {
+                moreEl.textContent = `${(data.linhas || []).length} de ${data.total_linhas} lançamentos. Todos estão no PDF e no Excel.`;
             }
+        } catch (error) {
+            rowsEl.innerHTML = `<tr><td colspan="6" class="text-danger">${escapeHtml(error?.message || error)}</td></tr>`;
+        }
+    };
+
+    document.querySelectorAll('[data-fin-consumo]').forEach((row) => {
+        const open = () => openConsumo(row.dataset.finConsumo, row.dataset.finValue, row.dataset.finLabel);
+        row.addEventListener('click', open);
+        row.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') open();
         });
     });
 
-    setupFinancePanels();
+    // ---------- Buscar preço a partir do modal da categoria ----------
+    // Dois modais do Bootstrap abertos ao mesmo tempo brigam pelo fundo: o da categoria fecha, o de
+    // preço abre e, ao fechar o de preço, a categoria volta. Depois de salvar, a página recarrega na
+    // mesma aba com a mesma categoria aberta (?aba=categorias&cat=...).
+    let categoryModalToRestore = null;
+
+    document.querySelectorAll('[data-preco-codigo]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const item = itemsByCode.get(String(btn.getAttribute('data-preco-codigo')));
+            if (!item) return;
+            const parentModal = btn.closest('.modal');
+            if (!parentModal) {
+                openPriceModal(item);
+                return;
+            }
+            categoryModalToRestore = parentModal;
+            parentModal.addEventListener('hidden.bs.modal', () => openPriceModal(item), { once: true });
+            bootstrap.Modal.getOrCreateInstance(parentModal).hide();
+        });
+    });
+
+    priceModalElement?.addEventListener('hidden.bs.modal', () => {
+        if (categoryModalToRestore) {
+            bootstrap.Modal.getOrCreateInstance(categoryModalToRestore).show();
+            categoryModalToRestore = null;
+        }
+    });
+
+    const reloadKeepingPlace = () => {
+        const url = new URL(window.location.href);
+        if (categoryModalToRestore) {
+            url.searchParams.set('aba', 'categorias');
+            url.searchParams.set('cat', categoryModalToRestore.id);
+        }
+        categoryModalToRestore = null;
+        window.location.replace(url);
+    };
+
+    setupFinanceTabs();
     bindPriceModalControls();
+
+    // Endereço antigo do painel de Consumo (/consumo/local?local=...) chega aqui com o filtro: abre o modal.
+    (() => {
+        const params = new URLSearchParams(window.location.search);
+        const catModal = params.get('cat') ? document.getElementById(params.get('cat')) : null;
+        if (catModal) {
+            showFinanceTab('categorias');
+            bootstrap.Modal.getOrCreateInstance(catModal).show();
+            return;
+        }
+        for (const kind of ['local', 'categoria', 'matricula']) {
+            if (params.get(kind)) {
+                showFinanceTab('consumo');
+                openConsumo(kind, params.get(kind), params.get(kind));
+                return;
+            }
+        }
+    })();
 </script>
 {% endblock %}

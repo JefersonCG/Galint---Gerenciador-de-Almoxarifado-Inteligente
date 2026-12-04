@@ -2,17 +2,21 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import logging
 import re
 import unicodedata
 import uuid
 from datetime import date, datetime, timedelta
 from functools import wraps
+from io import BytesIO
 from typing import Any
 
 import jwt
 from pathlib import Path
 from flask import Blueprint, current_app, g, jsonify, request, send_file
+from sqlalchemy import func as sa_func
+from sqlalchemy.orm import selectinload
 
 # Configurar poppler automaticamente (Windows)
 try:
@@ -26,6 +30,7 @@ from ..services.auth import (
     create_mobile_token,
     get_mobile_user,
 )
+from ..services.balance_provider import balance_provider
 from ..services.category_catalog import DEFAULT_INVENTORY_CATEGORY_NAME, category_catalog_service
 from ..services.finance_service import finance_service
 from ..services.inventory_engine import PRE_CADASTRO_PENDING_EXIT_MESSAGE
@@ -41,12 +46,14 @@ from ..services.inventory import (
 )
 from ..services.legacy_stock_normalizer import resolve_canonical_unit
 from ..services.operation_visual_payload import operation_visual_payload_service
+from ..services import stock_count_service
 from ..services.unit_conversion_engine import UnitConversionError, unit_conversion_engine
 from ..services.item_foto_service import ItemFotoService
-from ..services.telegram_reports import TelegramReportService
+from ..services import report_export_service
 from ..services.telegram_service import TelegramService
 from ..services.tool_custody_service import ToolCustodyService
 from ..utils.time_service import TimeService
+from ..services import plantao as plantao_service
 from ..extensions import db
 from ..models import (
     ApkAuditLog,
@@ -59,6 +66,8 @@ from ..models import (
     InventarioEvento,
     Item,
     Saida,
+    StockBalance,
+    StockMovement,
     Usuario,
     RetiradaFerramenta,
 )
@@ -489,6 +498,17 @@ def _is_admin_or_manager(user) -> bool:
     cargo = (getattr(user, "cargo", "") or "").strip().lower()
     return "gerente" in cargo
 
+
+def _pode_devolver_pelo_app(user) -> bool:
+    """Devolução pelo app: administrador/gerente ou quem tem "App só de retirada" (30/11/2026).
+
+    Pedido do usuário: supervisores e zeladores usam o app com Retirada, Devolução e "Será que temos!?". Erro que
+    originou: FELIPE (zelador, sem ser administrador) recebia "Acesso negado" ao devolver; o mesmo valeria para
+    JARLENE, AUGUSTO CESAR e EDNILSOM. Em nome de outra pessoa continua só administrador/gerente.
+    """
+    return _is_admin_or_manager(user) or bool(getattr(user, "app_so_retirada", 0))
+
+
 def _can_operate_mobile_custody(user) -> bool:
     if not user:
         return False
@@ -563,6 +583,10 @@ def mobile_login_required(func):
         if not user:
             user = get_mobile_user(token)
 
+        # Cadastro excluído (02/12/2026): o app sai na próxima chamada.
+        if user is not None and getattr(user, "excluido_em", None) is not None:
+            user = None
+
         if not user:
             return jsonify({"error": "Token inválido ou expirado. Faça login novamente."}), 401
 
@@ -573,6 +597,9 @@ def mobile_login_required(func):
         session_ok, session_error = _validate_mobile_session_token(token, user)
         if not session_ok:
             return jsonify({"error": session_error or "Sessão inválida. Faça login novamente."}), 401
+
+        if plantao_service.fora_do_plantao(user, TimeService.now_local()):
+            return jsonify({"error": PLANTAO_ENCERRADO, "plantao_encerrado": True}), 401
 
         g.mobile_user = user
         return func(*args, **kwargs)
@@ -611,13 +638,47 @@ def token_required(func):
         if not current_user:
             current_user = get_mobile_user(token)
 
+        if current_user is not None and getattr(current_user, "excluido_em", None) is not None:
+            current_user = None
+
         if not current_user:
             return jsonify({"success": False, "message": "Token inválido ou expirado. Faça login novamente."}), 401
+
+        if plantao_service.fora_do_plantao(current_user, TimeService.now_local()):
+            return jsonify({"success": False, "plantao_encerrado": True, "message": PLANTAO_ENCERRADO}), 401
 
         g.mobile_user = current_user
         return func(current_user, *args, **kwargs)
 
     return wrapper
+
+
+PLANTAO_ENCERRADO = "Plantão encerrado. Entre de novo no próximo plantão."
+
+
+def _sem_acento_maiusculo(texto: str | None) -> str:
+    sem = "".join(c for c in unicodedata.normalize("NFD", str(texto or "")) if unicodedata.category(c) != "Mn")
+    return " ".join(sem.upper().split())
+
+
+def _usuarios_pelo_nome(texto: str) -> list[Usuario]:
+    """Login do app pelo nome (27/11/2026): nome inteiro, primeiro nome ou trecho, sem diferença de acento.
+
+    Pedido do usuário: no celular da supervisão e da zeladoria "o login dele seja pelo primeiro nome". Nome inteiro
+    igual vence ("LEONARDO" e não "LEONARDO ( LBM )"); depois o primeiro nome ("ISAIAS" = ISAÍAS); por último o
+    trecho, como era antes (ilike). Mais de um resultado volta como ambíguo.
+    """
+    alvo = _sem_acento_maiusculo(texto)
+    if not alvo:
+        return []
+    todos = [(usuario, _sem_acento_maiusculo(usuario.nome)) for usuario in Usuario.ativos().all()]
+    exatos = [usuario for usuario, nome in todos if nome == alvo]
+    if exatos:
+        return exatos
+    primeiros = [usuario for usuario, nome in todos if re.split(r"[^A-Z0-9]+", nome)[0] == alvo]
+    if primeiros:
+        return primeiros
+    return [usuario for usuario, nome in todos if alvo in nome]
 
 
 @blueprint.post("/login")
@@ -634,13 +695,20 @@ def mobile_login():
                 "message": "Matrícula/Nome e senha são obrigatórios",
             }), 400
 
-        # Buscar por matrícula (numérico) ou por nome (ilike)
+        # 01/12/2026 (GALINT na internet): 5 senhas erradas bloqueiam a pessoa e o endereço por 15 min; as contas de
+        # teste não entram pelo endereço publicado. Ver services/login_tentativas.py.
+        from ..services import login_tentativas
+
+        minutos = login_tentativas.minutos_de_bloqueio(None)
+        if minutos:
+            return jsonify({"success": False, "message": login_tentativas.aviso_de_bloqueio(minutos)}), 429
+
+        # Buscar por matrícula (numérico) ou por nome. 27/11/2026: "o login dele seja pelo primeiro nome": nome
+        # inteiro, primeiro nome ou trecho, sem diferença de acento ("ISAIAS" acha ISAÍAS).
         if matricula_ou_nome.isdigit():
-            user = Usuario.query.filter_by(matricula=matricula_ou_nome).first()
+            user = Usuario.ativos().filter_by(matricula=matricula_ou_nome).first()
         else:
-            users = Usuario.query.filter(
-                Usuario.nome.ilike(f"%{matricula_ou_nome}%")
-            ).all()
+            users = _usuarios_pelo_nome(matricula_ou_nome)
 
             if len(users) == 0:
                 user = None
@@ -658,10 +726,15 @@ def mobile_login():
                 }), 400
 
         if not user:
+            login_tentativas.registrar_falha(None)
             return jsonify({
                 "success": False,
                 "message": "Usuário não encontrado",
             }), 404
+
+        minutos = login_tentativas.minutos_de_bloqueio(user.matricula)
+        if minutos:
+            return jsonify({"success": False, "message": login_tentativas.aviso_de_bloqueio(minutos)}), 429
 
         blocked, block_reason = _mobile_user_block_info(user)
         if blocked:
@@ -672,13 +745,29 @@ def mobile_login():
             }), 403
 
         # Verificar senha
-        if not user.check_password(senha):
+        senha_certa = not login_tentativas.conta_bloqueada_na_internet(user.matricula) and (
             # Compatibilidade: alguns ambientes usam authenticate() para login de sessão
-            if not authenticate(user.matricula, senha):
+            user.check_password(senha) or bool(authenticate(user.matricula, senha))
+        )
+        if not senha_certa:
+            login_tentativas.registrar_falha(user.matricula)
+            return jsonify({
+                "success": False,
+                "message": "Senha incorreta",
+            }), 401
+        login_tentativas.registrar_sucesso(user.matricula)
+
+        # Plantão (27/11/2026): fora dele não entra; o token vence no fim dele.
+        janela_plantao = None
+        if plantao_service.tem_plantao(user):
+            janela_plantao = plantao_service.janela_do_usuario(user, TimeService.now_local())
+            if janela_plantao is None:
                 return jsonify({
                     "success": False,
-                    "message": "Senha incorreta",
-                }), 401
+                    "fora_do_plantao": True,
+                    "message": f"Fora do seu plantão ({plantao_service.rotulo(user)}).",
+                }), 403
+        fim_plantao = janela_plantao[1] if janela_plantao else None
 
         # Invalidar sessão mobile anterior da mesma matrícula
         if user.active_session_id and user.active_session_id.startswith('mobile:'):
@@ -687,10 +776,15 @@ def mobile_login():
             _invalidate_mobile_token(user.active_session_id.replace('mobile:', '', 1))
         
         # Gerar token JWT
+        # 01/12/2026 (print do celular da zeladoria: "UniqueViolation ... device_sessions_session_token_hash_key"): com o
+        # plantão (27/11), o token vence no fim dele, uma hora fixa; a mesma pessoa entrando de novo no mesmo plantão
+        # recebia o MESMO token (só matrícula e vencimento), e a sessão nova batia na unicidade do hash. O "jti" deixa
+        # cada login com um token próprio.
         token = jwt.encode(
             {
                 "matricula": user.matricula,
-                "exp": TimeService.now_db() + timedelta(days=30),
+                "exp": int(fim_plantao.timestamp()) if fim_plantao else TimeService.now_db() + timedelta(days=30),
+                "jti": uuid.uuid4().hex,
             },
             current_app.config.get("SECRET_KEY"),
             algorithm="HS256",
@@ -715,7 +809,7 @@ def mobile_login():
                 device_id=device.id,
                 user_id=user.matricula,
                 session_token_hash=session_token_hash,
-                expires_at=TimeService.now_db() + timedelta(days=30),
+                expires_at=fim_plantao.replace(tzinfo=None) if fim_plantao else TimeService.now_db() + timedelta(days=30),
                 ip_address=_get_client_ip(),
                 user_agent=request.headers.get("User-Agent"),
                 status="active",
@@ -747,6 +841,16 @@ def mobile_login():
                     "is_admin": is_admin,
                     "cargo": getattr(user, "cargo", None),
                     "is_manager": is_manager,
+                    "pode_ajustar_estoque": stock_count_service.can_adjust_stock(user),
+                    # Celular da supervisão e zeladoria (26/11/2026): tela inicial só com Retirada, Devolução e
+                    # "Será que temos!?".
+                    "app_so_retirada": bool(getattr(user, "app_so_retirada", 0)),
+                    # Plantão (27/11/2026): o app desloga sozinho em "ate" (milissegundos) e pede a digital no login.
+                    "plantao": {
+                        "inicio": plantao_service.normalizar_hora(user.plantao_inicio),
+                        "fim": plantao_service.normalizar_hora(user.plantao_fim),
+                        "ate": int(fim_plantao.timestamp() * 1000),
+                    } if fim_plantao else None,
                 },
                 "device": {
                     "device_uuid": getattr(device, "device_uuid", None),
@@ -759,9 +863,11 @@ def mobile_login():
 
     except Exception as e:
         logger.exception("Erro no login mobile")
+        db.session.rollback()
+        # 01/12/2026: o aviso não mostra mais o SQL e os dados técnicos na tela do celular; o detalhe fica no log.
         return jsonify({
             "success": False,
-            "message": f"Erro no servidor: {str(e)}",
+            "message": "Não foi possível entrar agora. Tente de novo; se continuar, avise o almoxarifado.",
         }), 500
 
 
@@ -880,7 +986,7 @@ def mobile_logout():
 
         if session:
             session.status = "logged_out"
-            session.logged_out_at = func.now()
+            session.logged_out_at = TimeService.now_db()  # era func.now() sem import (NameError)
 
         if device_uuid:
             device = Device.query.filter_by(device_uuid=device_uuid).first()
@@ -935,19 +1041,46 @@ def mobile_register_notification_push():
 def mobile_notifications_inbox():
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 20, type=int)
+    # ?data=AAAA-MM-DD (app 2.8.0): avisos só daquele dia, para achar e compartilhar de novo uma saída.
+    dia = None
+    data_texto = (request.args.get("data") or "").strip()
+    if data_texto:
+        try:
+            from datetime import date as _date
+
+            dia = _date.fromisoformat(data_texto)
+        except ValueError:
+            return jsonify({"success": False, "message": "Data inválida (use AAAA-MM-DD)."}), 400
 
     from ..services.galint_notify_service import GalintNotifyService
 
     return jsonify(
         {
             "success": True,
+            "data": dia.isoformat() if dia else None,
             **GalintNotifyService.list_inbox(
                 matricula=g.mobile_user.matricula,
                 page=page,
                 per_page=per_page,
+                dia=dia,
             ),
         }
     )
+
+
+@blueprint.get("/notifications/inbox/<int:message_id>/compartilhar")
+@mobile_login_required
+def mobile_notifications_share(message_id: int):
+    """Conteúdo para compartilhar de novo a saída, retirada ou devolução do aviso (app 2.8.0, 01/12/2026)."""
+    from ..services import aviso_compartilhar
+
+    try:
+        conteudo = aviso_compartilhar.montar(matricula=g.mobile_user.matricula, message_id=message_id)
+    except LookupError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 404
+    except aviso_compartilhar.NaoCompartilhavel as exc:
+        return jsonify({"success": False, "message": str(exc)}), 422
+    return jsonify({"success": True, **conteudo})
 
 
 @blueprint.post("/notifications/inbox/<int:message_id>/read")
@@ -962,6 +1095,15 @@ def mobile_notifications_mark_read(message_id: int):
     if recipient is None:
         return jsonify({"success": False, "message": "Notificação não encontrada"}), 404
     return jsonify({"success": True, "message_id": message_id, "status": recipient.status})
+
+
+@blueprint.post("/notifications/inbox/read-all")
+@mobile_login_required
+def mobile_notifications_mark_all_read():
+    from ..services.galint_notify_service import GalintNotifyService
+
+    updated = GalintNotifyService.mark_all_read(matricula=g.mobile_user.matricula)
+    return jsonify({"success": True, "updated": updated, "unread_count": 0})
 
 
 @blueprint.get("/itens/<codigo>")
@@ -980,6 +1122,116 @@ def buscar_item_por_codigo(current_user: Usuario, codigo: str):
     return jsonify({
         "success": True,
         "data": _serialize_mobile_stock_item(item),
+    }), 200
+
+
+@blueprint.get("/conferencia-estoque/item")
+@mobile_login_required
+def mobile_stock_count_lookup():
+    """Conferência física pelo app: item do código lido na planilha, com foto e saldo do sistema."""
+    codigo = (request.args.get("codigo") or "").strip()
+    if not codigo:
+        return jsonify({"success": False, "message": "Leia ou digite o código de barras."}), 400
+
+    item = _find_item_by_barcode(codigo)
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado.", "codigo_lido": codigo}), 404
+
+    try:
+        payload = stock_count_service.item_snapshot(item)
+    except stock_count_service.StockCountError as exc:
+        return jsonify({"success": False, "message": str(exc)}), exc.status
+
+    payload["foto_url"] = operation_visual_payload_service._build_photo_url(stock_count_service.photo_static_path(item))
+    payload["categoria"] = item.categoria
+    payload["localizacao"] = item.localizacao
+    payload["pode_ajustar"] = stock_count_service.can_adjust_stock(g.mobile_user)
+    return jsonify({"success": True, "item": payload}), 200
+
+
+@blueprint.post("/conferencia-estoque/ajuste")
+@mobile_login_required
+def mobile_stock_count_adjust():
+    """Grava a quantidade contada no app pelo mesmo motor auditado do site (aceita zero)."""
+    data = request.get_json(silent=True)
+    codigo = str(data.get("codigo") or "").strip() if isinstance(data, dict) else ""
+    if not codigo:
+        return jsonify({"success": False, "message": "Informe o código do item."}), 400
+
+    user = g.mobile_user
+    user_id = str(getattr(user, "matricula", "") or "").strip()
+    try:
+        stock_count_service.ensure_can_adjust_stock(user)
+        result = stock_count_service.apply_count(
+            codigo,
+            data,
+            user_id=user_id,
+            user_name=getattr(user, "nome", None),
+            source=stock_count_service.SOURCE_MOBILE_APP,
+            route=request.path,
+            ip_address=_get_client_ip(),
+            user_agent=request.user_agent.string if request.user_agent else None,
+        )
+    except stock_count_service.StockCountError as exc:
+        return jsonify({"success": False, "message": str(exc)}), exc.status
+    except Exception:
+        logger.exception("Falha ao gravar contagem física pelo app")
+        return jsonify({"success": False, "message": "Não foi possível salvar a contagem."}), 500
+
+    item = db.session.get(Item, result.get("codigo_atual") or codigo)
+    return jsonify({
+        "success": True,
+        "changed": bool(result.get("changed")),
+        "message": result.get("message") or "Contagem física registrada.",
+        "saldo_display": item.get_saldo_fisico_display() if item is not None else None,
+    }), 200
+
+
+@blueprint.get("/itens/nomes")
+@token_required
+def sugerir_nomes_item(current_user: Usuario):
+    """Nome padrão no cadastro do app (24/11/2026): nomes de grupo primeiro, depois nomes já cadastrados."""
+    from ..services.item_grupo_service import name_suggestions
+
+    return jsonify({"success": True, "data": name_suggestions(str(request.args.get("q") or ""))}), 200
+
+
+@blueprint.get("/itens/<codigo>/ultima_entrada")
+@token_required
+def buscar_ultima_entrada(current_user: Usuario, codigo: str):
+    """Última NF (ou documento) em que o item entrou: número e data, para o cartão do "Lançar entrada".
+
+    Pedido do usuário em 24/11/2026 ("aplique o número da NF e a data que o item anterior foi inserido no
+    sistema"). A data é a do recebimento (entrada no estoque); sem ela, a da emissão; sem as duas, a do
+    lançamento. Mostrar a última NF também denuncia o lançamento repetido da mesma NF (caso da fita da NF
+    617377 no mesmo dia).
+    """
+    from ..models import DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem
+
+    codigo = (codigo or "").strip()
+    if not codigo:
+        return jsonify({"success": False, "message": "Código não fornecido"}), 400
+    data_documento = sa_func.coalesce(DocumentoEntradaEstoque.data_recebimento, DocumentoEntradaEstoque.data_emissao)
+    row = (
+        db.session.query(DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem)
+        .join(DocumentoEntradaEstoqueItem, DocumentoEntradaEstoqueItem.documento_id == DocumentoEntradaEstoque.id_documento)
+        .filter(DocumentoEntradaEstoqueItem.codigo_item == codigo)
+        .order_by(data_documento.desc().nullslast(), DocumentoEntradaEstoqueItem.id_documento_item.desc())
+        .first()
+    )
+    if row is None:
+        return jsonify({"success": True, "data": None}), 200
+    documento, linha = row
+    data_ref = documento.data_recebimento or documento.data_emissao or (linha.criado_em.date() if linha.criado_em else None)
+    return jsonify({
+        "success": True,
+        "data": {
+            "numero": documento.numero_documento,
+            "tipo_documento": documento.tipo_documento,
+            "data": data_ref.isoformat() if data_ref else None,
+            "quantidade": float(linha.quantidade) if linha.quantidade is not None else None,
+            "unidade": linha.unidade_quantidade,
+        },
     }), 200
 
 
@@ -1189,6 +1441,27 @@ def retirar_multipla_mobile(current_user: Usuario):
                     })
                     continue
 
+            # Ferramenta na custódia do dia: confere antes de gravar qualquer coisa deste item (antes a
+            # conferência vinha depois da saída e do razão já estarem na sessão, e o "continue" deixava
+            # a saída gravada mesmo com a ferramenta indisponível).
+            needs_daily_custody = "ferrament" in (item.categoria or "").lower() and tipo_custodia_item != "permanente"
+            tool_quantity = int(max(1, round(float(quantidade_operacao or 1))))
+            if needs_daily_custody:
+                quantidade_em_uso = db.session.query(
+                    sa_func.coalesce(sa_func.sum(RetiradaFerramenta.quantidade), 0)
+                ).filter(
+                    RetiradaFerramenta.codigo_item == item.codigo_item,
+                    RetiradaFerramenta.status == 'em_uso'
+                ).scalar() or 0
+                if saldo_atual - float(quantidade_em_uso) < tool_quantity:
+                    resultados.append({
+                        "index": idx,
+                        "codigo": codigo,
+                        "success": False,
+                        "message": f"Ferramenta indisponível. {int(quantidade_em_uso)} em uso por outro(s) funcionário(s)",
+                    })
+                    continue
+
             # Criar saída
             saida = Saida()
             saida.codigo_item = item.codigo_item
@@ -1218,42 +1491,18 @@ def retirar_multipla_mobile(current_user: Usuario):
             )
 
             db.session.add(saida)
-            # Se for ferramenta, também criar registro em retiradas_ferramentas (apenas custódia diária)
-            try:
-                categoria_text = (item.categoria or '').lower()
-                if 'ferrament' in categoria_text and tipo_custodia_item != "permanente":
-                    # VALIDAÇÃO CRÍTICA: Verificar se há saldo disponível para ferramentas
-                    from sqlalchemy import func
-                    quantidade_em_uso = db.session.query(
-                        func.coalesce(func.sum(RetiradaFerramenta.quantidade), 0)
-                    ).filter(
-                        RetiradaFerramenta.codigo_item == item.codigo_item,
-                        RetiradaFerramenta.status == 'em_uso'
-                    ).scalar() or 0
-                    
-                    saldo_disponivel_ferramenta = saldo_atual - quantidade_em_uso
-                    
-                    if saldo_disponivel_ferramenta < quantidade_operacao:
-                        resultados.append({
-                            "index": idx,
-                            "codigo": codigo,
-                            "success": False,
-                            "message": f"Ferramenta indisponível. {int(quantidade_em_uso)} em uso por outro(s) funcionário(s)"
-                        })
-                        continue  # Pula este item
-                    
-                    retirada = RetiradaFerramenta(
-                        codigo_item=item.codigo_item,
-                        matricula=retirante_user.matricula,
-                        quantidade=int(quantidade_int or 1),
-                        local_servico=str(local_servico_geral or '').upper(),
-                        observacao=str(obs_final or '').upper(),
-                        status='em_uso',
-                    )
-                    db.session.add(retirada)
-            except Exception as e:
-                logger.warning(f"Erro ao criar RetiradaFerramenta para {item.codigo_item}: {e}")
-                pass
+            # Ferramenta: registro na custódia do dia (retiradas_ferramentas). Até 23/11/2026 usava
+            # "quantidade_int", que não existe nesta rota desde eb50423a (09/04/2026): o NameError
+            # caía no except e a custódia não era criada.
+            if needs_daily_custody:
+                db.session.add(RetiradaFerramenta(
+                    codigo_item=item.codigo_item,
+                    matricula=retirante_user.matricula,
+                    quantidade=tool_quantity,
+                    local_servico=str(local_servico_geral or '').upper(),
+                    observacao=str(obs_final or '').upper(),
+                    status='em_uso',
+                ))
             saidas_criadas.append(saida)
             ledger_results.append((ledger_result, saida))
             resultados.append({
@@ -1261,7 +1510,9 @@ def retirar_multipla_mobile(current_user: Usuario):
                 "codigo": codigo,
                 "success": True,
                 "descricao": item.descricao,
-                "quantidade": quantidade_int
+                # Era "quantidade_int", nome que não existe aqui desde eb50423a (09/04/2026): o
+                # NameError derrubava toda retirada múltipla com "Erro interno ao processar retiradas".
+                "quantidade": int(quantidade_operacao) if float(quantidade_operacao).is_integer() else float(quantidade_operacao),
             })
 
         if not saidas_criadas:
@@ -2003,7 +2254,7 @@ def devolver_ferramenta_mobile(current_user: Usuario):
     A devolução é registrada como InventarioEvento (tipo: devolucao_ferramenta).
     """
     try:
-        if not _is_admin_or_manager(current_user):
+        if not _pode_devolver_pelo_app(current_user):
             return jsonify({"success": False, "message": "Acesso negado"}), 403
 
         data = request.get_json() or {}
@@ -2179,6 +2430,127 @@ def devolver_ferramenta_mobile(current_user: Usuario):
         }), 500
 
 
+def _resposta_sera_que_temos(consulta: str):
+    """Itens parecidos com a foto, do mais para o menos parecido, com saldo e foto (como na consulta do app)."""
+    from ..services import busca_visual
+
+    try:
+        resultado = busca_visual.consultar(consulta)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except busca_visual.BuscaVisualIndisponivel as exc:
+        return jsonify({"success": False, "message": str(exc)}), 503
+    if not resultado.get("pronto"):
+        return jsonify({"success": True, "pronto": False, "consulta": consulta}), 200
+
+    notas = [r for r in resultado.get("resultados") or [] if r.get("codigo")]
+    # Sempre os 3 primeiros (a Fase 0 mostrou que limiar fixo não serve); o 4º e o 5º só quando empatam com o 3º
+    # (itens que usam a mesma foto, como as CURVA 90 de 32/40/50/60 mm).
+    if len(notas) > 3:
+        corte = float(notas[2].get("nota") or 0) - 0.005
+        notas = notas[:3] + [r for r in notas[3:] if float(r.get("nota") or 0) >= corte]
+    codigos = [str(r["codigo"]) for r in notas]
+    itens = (
+        Item.query.options(selectinload(Item.product_units))
+        .filter(Item.codigo_item.in_(codigos), Item.pre_cadastro_pendente.isnot(True))
+        .all()
+    ) if codigos else []
+    por_codigo = {item.codigo_item: item for item in itens}
+    with balance_provider.prefetched_balances(itens):
+        lista = [
+            {**_serialize_mobile_stock_item(por_codigo[str(r["codigo"])]), "nota": r.get("nota")}
+            for r in notas
+            if str(r["codigo"]) in por_codigo
+        ]
+    return jsonify({"success": True, "pronto": True, "consulta": consulta, "itens": lista, "ms": resultado.get("ms")}), 200
+
+
+@blueprint.post("/sera-que-temos")
+@token_required
+def sera_que_temos_mobile(current_user: Usuario):
+    """"Será que temos!?" (26/11/2026): foto do celular → itens parecidos do estoque (DINOv2 + OpenCLIP).
+
+    A primeira busca liga o serviço de visão; enquanto ele carrega, a resposta é {"pronto": false} e o app pergunta
+    de novo em GET /sera-que-temos/<consulta>.
+    """
+    from ..services import busca_visual
+
+    foto = request.files.get("foto")
+    if foto is None:
+        return jsonify({"success": False, "message": "Falta a foto."}), 400
+    if not busca_visual.disponivel():
+        return jsonify({"success": False, "message": "O Será que temos!? não está instalado neste servidor."}), 503
+    try:
+        consulta = busca_visual.guardar_consulta(foto)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    busca_visual.garantir_ligado()
+    return _resposta_sera_que_temos(consulta)
+
+
+@blueprint.get("/sera-que-temos/<consulta>")
+@token_required
+def sera_que_temos_resultado_mobile(current_user: Usuario, consulta: str):
+    return _resposta_sera_que_temos(consulta)
+
+
+@blueprint.post("/sera-que-temos/<consulta>/confirmar")
+@token_required
+def sera_que_temos_confirmar_mobile(current_user: Usuario, consulta: str):
+    """A pessoa tocou no item certo: a foto vira referência dele e a próxima busca acerta mais."""
+    from ..services import busca_visual
+
+    codigo = str((request.get_json(silent=True) or {}).get("codigo") or "").strip()
+    if not codigo:
+        return jsonify({"success": False, "message": "Falta o item."}), 400
+    try:
+        busca_visual.confirmar(consulta, codigo, matricula=getattr(current_user, "matricula", None))
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    return jsonify({"success": True}), 200
+
+
+@blueprint.get("/devolucao/tipo/<path:codigo>")
+@token_required
+def tipo_devolucao_mobile(current_user: Usuario, codigo: str):
+    """Como o item volta na devolução do app (26/11/2026): ferramenta, fracionado ou unitário.
+
+    Pedido do usuário: "sempre que for devolução, reconheça se é ferramenta, fracionado ou item unitário;
+    se devolver uma lata de tinta pela metade, tenho que pôr que foi metade". A unidade é a mesma que
+    registrar_devolucao_material usa (litro, quilo, metro, unidade ou par), e "conteudo" é quanto cabe
+    numa embalagem nessa unidade (lata de 18 L = 18), para o app oferecer ¼, ½ e ¾ da lata.
+    """
+    item = db.session.get(Item, (codigo or "").strip())
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado"}), 404
+    if "ferrament" in (item.categoria or "").strip().lower():
+        return jsonify({"success": True, "data": {"tipo": "ferramenta", "unidade": "unidade", "unidade_curta": "un", "decimal": False}})
+    unidade = inventory_service._get_default_material_return_unit_code(item)
+    meta = inventory_service._build_material_return_unit_meta(unidade)
+    embalagem = (item.tipo_embalagem_novo or "").strip().lower() or None
+    conteudo = None
+    if embalagem and embalagem != unidade:
+        try:
+            from ..services.unit_conversion_engine import unit_conversion_engine
+
+            por_embalagem = float(unit_conversion_engine.convert_item_to_base(item, 1.0, embalagem).quantity_base)
+            por_unidade = float(unit_conversion_engine.convert_item_to_base(item, 1.0, unidade).quantity_base)
+            conteudo = round(por_embalagem / por_unidade, 6) if por_embalagem > 0 and por_unidade > 0 else None
+        except Exception:
+            conteudo = None
+    return jsonify({
+        "success": True,
+        "data": {
+            "tipo": "fracionado" if meta["allow_decimal"] else "unitario",
+            "unidade": unidade,
+            "unidade_curta": meta["unit_display"],
+            "decimal": bool(meta["allow_decimal"]),
+            "embalagem": embalagem if conteudo and conteudo > 0 else None,
+            "conteudo": conteudo if conteudo and conteudo > 0 else None,
+        },
+    })
+
+
 @blueprint.post("/devolver_material")
 @token_required
 def devolver_material_mobile(current_user: Usuario):
@@ -2187,7 +2559,7 @@ def devolver_material_mobile(current_user: Usuario):
     Gera registro em Entrada para aparecer no histórico de entradas.
     """
     try:
-        if not _is_admin_or_manager(current_user):
+        if not _pode_devolver_pelo_app(current_user):
             return jsonify({"success": False, "message": "Acesso negado"}), 403
 
         data = request.get_json() or {}
@@ -2198,18 +2570,24 @@ def devolver_material_mobile(current_user: Usuario):
         if not codigo:
             return jsonify({"success": False, "message": "Código do item é obrigatório"}), 400
 
+        # Devolução fracionada pelo app (26/11/2026). Pedido do usuário: "se devolver uma lata de tinta pela
+        # metade, tenho que pôr que foi metade". Item em litro, quilo ou metro aceita fração (a lata de 18 L
+        # pela metade chega aqui como 9, na unidade base do item); unidade e ferramenta seguem inteiras.
         try:
-            quantidade_int = int(quantidade)
-            if quantidade_int <= 0:
+            quantidade_num = float(str(quantidade).strip().replace(",", "."))
+            if not (quantidade_num > 0) or quantidade_num == float("inf"):
                 raise ValueError()
         except (ValueError, TypeError):
             return jsonify({"success": False, "message": "Quantidade inválida"}), 400
+        quantidade_int = int(round(quantidade_num))
 
         item = Item.query.filter(Item.codigo_item == codigo).first()
         if not item:
             return jsonify({"success": False, "message": "Item não encontrado"}), 404
 
         categoria = (item.categoria or "").strip().lower()
+        if "ferrament" in categoria and abs(quantidade_num - quantidade_int) > 1e-9:
+            return jsonify({"success": False, "message": "Ferramenta volta em unidades inteiras."}), 400
 
         devolvedor_user = current_user
         if matricula_devolvedor and matricula_devolvedor != current_user.matricula:
@@ -2296,10 +2674,35 @@ def devolver_material_mobile(current_user: Usuario):
                 },
             }), 201
 
+        unidade_devolucao = inventory_service._get_default_material_return_unit_code(item)
+        unidade_app = inventory_service._normalize_material_return_unit_code(data.get("unidade"))
+        if unidade_app and unidade_app != unidade_devolucao:
+            quantidade_num = inventory_service._convert_material_quantity_between_units(
+                item=item, quantity=quantidade_num, from_unit=unidade_app, to_unit=unidade_devolucao
+            )
+            if quantidade_num <= 0:
+                return jsonify({"success": False, "message": "Unidade de devolução inválida para este item."}), 400
+        quantidade_num = round(quantidade_num, 6)
+        unit_meta = inventory_service._build_material_return_unit_meta(unidade_devolucao)
+        if not unit_meta["allow_decimal"] and abs(quantidade_num - round(quantidade_num)) > 1e-6:
+            return jsonify({"success": False, "message": "Este item volta em quantidade inteira."}), 400
+
+        # 2.6.2 (27/11/2026): quem devolve nem sempre é quem retirou. Com retirada pendente dele, abate a dele; sem,
+        # abate a retirada pendente mais recente de quem retirou ("Retirado por X | Devolvido por Y"), como o site
+        # já permite. Sem retirada pendente de ninguém, segue recusada, e o aviso diz por quê ("Já devolvida: a
+        # última retirada (1 unidade, ISAQUE GABRIEL, 07/08/2026) voltou em 04/09/2026."). Origem: a LUVA CORRER
+        # SOLDA 25MM, recusada só com "não há retirada pendente para este material".
+        pendente_proprio = inventory_service.get_material_return_pending(
+            codigo=item.codigo_item,
+            matricula=devolvedor_user.matricula,
+            unit_code=unidade_devolucao,
+        )
         evento = inventory_service.registrar_devolucao_material(
             codigo=item.codigo_item,
-            quantidade=quantidade_int,
-            matricula=devolvedor_user.matricula,
+            quantidade=quantidade_num if unit_meta["allow_decimal"] else round(quantidade_num),
+            retirada_matricula=devolvedor_user.matricula if pendente_proprio > 1e-9 else None,
+            devolvido_por_matricula=devolvedor_user.matricula,
+            from_unit=unidade_devolucao,
             observacao=None,
             commit=True,
         )
@@ -2347,60 +2750,102 @@ def devolver_material_mobile(current_user: Usuario):
         }), 500
 
 
+def _mobile_report_file(report: report_export_service.Report, fmt: str):
+    content = report.render(fmt)
+    return send_file(
+        BytesIO(content),
+        mimetype=report_export_service.FORMATS[fmt],
+        as_attachment=True,
+        download_name=report.filename(fmt),
+    )
+
+
+def _mobile_report_from_args(tipo: str, args) -> tuple[report_export_service.Report, dict[str, Any]]:
+    """Monta o relatório pedido pelo app. ValueError vira 400 com a mensagem."""
+    scope = (args.get("escopo") or args.get("scope") or "all").strip().lower()
+    if scope not in report_export_service.SCOPES:
+        raise ValueError("Escopo inválido")
+    if tipo in {"dia", "daily"}:
+        raw_day = (args.get("data") or "").strip()
+        try:
+            day = date.fromisoformat(raw_day) if raw_day else None
+        except ValueError as exc:
+            raise ValueError("Data inválida") from exc
+        return report_export_service.daily_report(day, scope), {}
+    if tipo in {"mes", "monthly"}:
+        today = TimeService.now_local()
+        try:
+            year = int(args.get("ano") or args.get("year") or today.year)
+            month = int(args.get("mes") or args.get("month") or today.month)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Ano/mês inválido") from exc
+        if not 1 <= month <= 12 or not 2000 <= year <= 2100:
+            raise ValueError("Ano/mês inválido")
+        return report_export_service.monthly_report(year, month, scope), {}
+    if tipo in {"consumo", "consumption"}:
+        panel = finance_service.get_consumption_panel_report(
+            (args.get("exercicio") or "").strip() or None,
+            local_name=(args.get("local") or "").strip() or None,
+            category_name=(args.get("categoria") or "").strip() or None,
+            employee_id=(args.get("matricula") or "").strip() or None,
+        )
+        return (
+            report_export_service.consumption_report(panel=panel),
+            {"opcoes": report_export_service.consumption_options(panel)},
+        )
+    raise ValueError("Relatório inválido")
+
+
+@blueprint.get("/relatorios/<tipo>")
+@mobile_login_required
+def mobile_relatorio(tipo: str):
+    """Relatórios do app (23/11/2026): o resumo para a tela e o arquivo em PDF ou Excel.
+
+    formato=resumo (padrão) devolve o JSON da tela; formato=pdf|xlsx devolve o arquivo que o app
+    compartilha no WhatsApp. Os dois saem do mesmo relatório (report_export_service).
+    """
+    if not _mobile_admin_only(g.mobile_user):
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+    fmt = (request.args.get("formato") or "resumo").strip().lower()
+    if fmt != "resumo" and fmt not in report_export_service.FORMATS:
+        return jsonify({"success": False, "message": "Formato inválido"}), 400
+    try:
+        report, extra = _mobile_report_from_args(tipo.strip().lower(), request.args)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    if fmt == "resumo":
+        return jsonify({"success": True, "data": {**report.as_summary_json(), **extra}}), 200
+    return _mobile_report_file(report, fmt)
+
+
 @blueprint.get("/reports/daily")
 @mobile_login_required
 def mobile_report_daily():
-    current_user = g.mobile_user
-    if not _mobile_admin_only(current_user):
+    """Rota do app até a 2.2.4. Agora sai do mesmo relatório legível (PDF ou xlsx)."""
+    if not _mobile_admin_only(g.mobile_user):
         return jsonify({"success": False, "message": "Acesso negado"}), 403
-
-    scope = (request.args.get("scope") or "all").strip().lower()
     fmt = (request.args.get("format") or "pdf").strip().lower()
-
-    if scope not in {"all", "materials", "tools"}:
-        return jsonify({"success": False, "message": "Escopo inválido"}), 400
-    if fmt not in {"pdf", "xlsx", "jpeg", "jpg"}:
-        return jsonify({"success": False, "message": "Formato inválido. Use PDF."}), 400
-
-    # Usar caminho absoluto relativo à raiz do projeto
-    from flask import current_app
-    instance_path = Path(current_app.instance_path)
-    reports_dir = instance_path / "reports"
-    reports_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = TimeService.now_local().strftime('%Y%m%d_%H%M%S')
-
-    target = reports_dir / f"saidas_dia_{scope}_{timestamp}.pdf"
-    TelegramService.generate_saidas_dia_pdf(str(target), scope=scope)
-    return send_file(target, mimetype="application/pdf", as_attachment=True, download_name=target.name)
+    try:
+        report, _ = _mobile_report_from_args("dia", request.args)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    return _mobile_report_file(report, "xlsx" if fmt == "xlsx" else "pdf")
 
 
 @blueprint.get("/reports/monthly")
 @mobile_login_required
 def mobile_report_monthly():
-    current_user = g.mobile_user
-    if not _mobile_admin_only(current_user):
+    """Rota do app até a 2.2.4. Agora sai do mesmo relatório legível (PDF ou xlsx)."""
+    if not _mobile_admin_only(g.mobile_user):
         return jsonify({"success": False, "message": "Acesso negado"}), 403
-
-    scope = (request.args.get("scope") or "all").strip().lower()
-    fmt = (request.args.get("format") or "pdf").strip().lower()
-    year = request.args.get("year")
-    month = request.args.get("month")
-
-    try:
-        year_int = int(year)
-        month_int = int(month)
-        if month_int < 1 or month_int > 12:
-            raise ValueError()
-    except Exception:
+    if not request.args.get("year") or not request.args.get("month"):
         return jsonify({"success": False, "message": "Ano/mês inválido"}), 400
-
-    if scope not in {"all", "materials", "tools"}:
-        return jsonify({"success": False, "message": "Escopo inválido"}), 400
-    if fmt not in {"pdf", "xlsx", "jpeg", "jpg"}:
-        return jsonify({"success": False, "message": "Formato inválido. Use PDF."}), 400
-
-    path = TelegramReportService.generate_monthly_pdf_report(year_int, month_int, scope=scope)
-    return send_file(path, mimetype="application/pdf", as_attachment=True, download_name=Path(path).name)
+    fmt = (request.args.get("format") or "pdf").strip().lower()
+    try:
+        report, _ = _mobile_report_from_args("mes", request.args)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    return _mobile_report_file(report, "xlsx" if fmt == "xlsx" else "pdf")
 
 
 @blueprint.get("/erp/overview")
@@ -2521,51 +2966,13 @@ def mobile_consumption_report():
 @blueprint.get("/reports/consumption/pdf")
 @mobile_login_required
 def mobile_consumption_report_pdf():
-    current_user = g.mobile_user
-    if not _mobile_admin_only(current_user):
+    """Rota do app até a 2.2.4. Agora sai do mesmo relatório legível."""
+    if not _mobile_admin_only(g.mobile_user):
         return jsonify({"success": False, "message": "Acesso negado"}), 403
-
-    exercise_label = (request.args.get("exercicio") or "").strip() or None
-    local_name = (request.args.get("local") or "").strip() or None
-    category_name = (request.args.get("categoria") or "").strip() or None
-    employee_id = (request.args.get("matricula") or "").strip() or None
-    panel = finance_service.get_consumption_panel_report(
-        exercise_label,
-        local_name=local_name,
-        category_name=category_name,
-        employee_id=employee_id,
-    )
-    if not panel.get("entries"):
+    report, _ = _mobile_report_from_args("consumo", request.args)
+    if report.is_empty:
         return jsonify({"success": False, "message": "Não há dados de consumo para gerar este relatório."}), 404
-
-    pdf_buffer = finance_service.build_consumption_panel_pdf(
-        exercise_label,
-        local_name=local_name,
-        category_name=category_name,
-        employee_id=employee_id,
-    )
-    scope_type = panel.get("scope_type") or "geral"
-    filters = panel.get("filters") or {}
-    if scope_type == "local":
-        scope_value = filters.get("local") or "local"
-    elif scope_type == "categoria":
-        scope_value = filters.get("categoria") or "categoria"
-    elif scope_type == "funcionario":
-        scope_value = filters.get("matricula") or "funcionario"
-    else:
-        scope_value = "geral"
-    safe_scope_value = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(scope_value or "geral")).strip("_") or "geral"
-    filename = (
-        f"relatorio_consumo_{scope_type}_"
-        f"{safe_scope_value}_"
-        f"{TimeService.now_local().strftime('%Y%m%d_%H%M%S')}.pdf"
-    )
-    return send_file(
-        pdf_buffer,
-        mimetype="application/pdf",
-        as_attachment=True,
-        download_name=filename,
-    )
+    return _mobile_report_file(report, "pdf")
 
 
 @blueprint.get("/produtos/buscar/<codigo>")
@@ -2640,6 +3047,12 @@ def _mobile_admin_only(current_user: Usuario) -> bool:
     return _is_admin_flag(current_user)
 
 
+def _packaging_proof_fields(item: Item) -> dict[str, Any]:
+    from ..services.item_lookup_service import packaging_proof_fields
+
+    return packaging_proof_fields(item)
+
+
 def _serialize_mobile_stock_item(item: Item) -> dict[str, Any]:
     try:
         from ..services.embalagem_service import EmbalagemService
@@ -2663,6 +3076,8 @@ def _serialize_mobile_stock_item(item: Item) -> dict[str, Any]:
         "estoque_minimo": item.estoque_minimo,
         "tipo_embalagem_novo": item.tipo_embalagem_novo,
         "unidades_por_embalagem": item.unidades_por_embalagem,
+        # Prova real do lançamento de NF no app (24/11/2026): a mesma conta de embalagem do servidor.
+        **_packaging_proof_fields(item),
         "estoque_embalagens": item.estoque_embalagens,
         "estoque_unidades_soltas": item.estoque_unidades_soltas,
         "estoque_formatado": estoque_formatado,
@@ -2878,6 +3293,7 @@ def _serialize_mobile_document_item(item: Item) -> dict[str, Any]:
         "saldo_display": item.get_saldo_fisico_display(),
         "tipo_embalagem_novo": item.tipo_embalagem_novo,
         "unidades_por_embalagem": item.unidades_por_embalagem,
+        **_packaging_proof_fields(item),
     }
 
 
@@ -3032,6 +3448,181 @@ def mobile_daily_custody_panel(current_user: Usuario):
     ), 200
 
 
+@blueprint.get("/custodia")
+@token_required
+def mobile_com_quem_esta(current_user: Usuario):
+    """Com quem estão as ferramentas (app 2.6.2, comando de voz "custódia").
+
+    Pedido do usuário em 27/11/2026: "coloca um comando de custódia, para sabermos com quem está a ferramenta".
+    Mesma conta da página Custódia de ferramentas do site (ToolCustodyService.get_all_employees_with_tools:
+    temporária e permanente, sem devolução). ?codigo=<código ou código de barras> filtra um item. Só leitura.
+    """
+    codigo = (request.args.get("codigo") or "").strip()
+    codigo_item = None
+    if codigo:
+        item = _find_item_by_barcode(codigo)
+        if not item:
+            return jsonify({"success": False, "message": "Item não encontrado"}), 404
+        codigo_item = item.codigo_item
+
+    linhas: list[dict[str, Any]] = []
+    for pessoa in ToolCustodyService.get_all_employees_with_tools():
+        for ferramenta in pessoa.get("tools") or []:
+            if codigo_item and ferramenta.get("codigo_item") != codigo_item:
+                continue
+            local = str(ferramenta.get("local_servico") or "").strip()
+            linhas.append({
+                "codigo": ferramenta.get("codigo_item"),
+                "descricao": ferramenta.get("descricao"),
+                "nome": pessoa.get("nome"),
+                "matricula": pessoa.get("matricula"),
+                "quantidade": ferramenta.get("quantidade"),
+                "desde": ferramenta.get("data_saida_formatada"),
+                "dias": int(ferramenta.get("days_in_use") or 0),
+                "local": "" if local == "Não informado" else local,
+                "tipo_custodia": ferramenta.get("tipo_custodia") or "temporaria",
+                "atrasada": bool(ferramenta.get("is_alert")),
+            })
+    linhas.sort(key=lambda linha: (str(linha["descricao"] or ""), str(linha["nome"] or "")))
+    return jsonify({"success": True, "data": linhas}), 200
+
+
+def _ips_da_rede() -> list[str]:
+    """O IP deste computador na rede local (a interface da rota padrão; nenhum pacote sai)."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+        return [ip] if ip and not ip.startswith("127.") else []
+    except OSError:
+        return []
+
+
+@blueprint.get("/servidor")
+def mobile_servidor():
+    """Onde achar este GALINT (app 2.7.7). Pedido do usuário em 01/12/2026: "quando a porta do servidor mudar por algum
+    motivo, já altere automático no APK". O app que não acha mais o endereço salvo pergunta aqui, pelo endereço
+    publicado, qual é o da rede local agora, e troca sozinho. A porta da rede: a desta conexão, quando o pedido chega
+    direto ao GALINT da rede; pelo publicado (outro processo), GALINT_PORTA_REDE (padrão 5000)."""
+    if current_app.config.get("GALINT_PUBLICO"):
+        porta = int(os.environ.get("GALINT_PORTA_REDE") or 5000)
+    else:
+        porta = int(request.environ.get("SERVER_PORT") or os.environ.get("GALINT_PORTA_REDE") or 5000)
+    publico = (os.environ.get("GALINT_PUBLIC_URL") or "").strip().rstrip("/")
+    return jsonify({
+        "success": True,
+        "publico": publico or None,
+        "rede": [f"http://{ip}:{porta}" for ip in _ips_da_rede()],
+    }), 200
+
+
+@blueprint.post("/qr/ler")
+@token_required
+def mobile_qr_ler(current_user: Usuario):
+    """App 2.7.6, "💻 Entrar no computador": o QR da tela de login foi lido; devolve o computador e três números
+    (um é o da tela). Ver services/login_qr.py (01/12/2026, login web por QR como o Pipocas)."""
+    from ..services import login_qr
+
+    try:
+        dados = login_qr.ler_qr((request.get_json(silent=True) or {}).get("qr"), current_user)
+    except login_qr.QrInvalido as erro:
+        return jsonify({"success": False, "codigo": erro.codigo, "message": erro.mensagem}), erro.status
+    return jsonify({"success": True, "data": dados}), 200
+
+
+@blueprint.post("/qr/confirmar")
+@token_required
+def mobile_qr_confirmar(current_user: Usuario):
+    """O número tocado no app (depois da digital): o navegador que mostrou o QR entra com este usuário."""
+    from ..services import login_qr
+
+    corpo = request.get_json(silent=True) or {}
+    try:
+        registro = login_qr.confirmar_qr(corpo.get("qr"), current_user, corpo.get("numero"))
+    except login_qr.QrInvalido as erro:
+        return jsonify({"success": False, "codigo": erro.codigo, "message": erro.mensagem}), erro.status
+    logger.info("[QR] %s liberou a entrada no navegador %s (%s)", current_user.matricula, registro.navegador, registro.ip)
+    return jsonify({"success": True, "data": {"computador": registro.navegador or "Navegador"}}), 200
+
+
+@blueprint.get("/saidas/hoje")
+@token_required
+def mobile_saidas_de_hoje(current_user: Usuario):
+    """Saídas de hoje, da mais recente para a mais antiga (app 2.7.5, lista da Devolução).
+
+    Pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que apareça a
+    lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". Materiais e
+    ferramentas (tabela saidas). `pendente` diz se ainda há o que devolver daquele item por aquela pessoa (material:
+    get_material_return_pending; ferramenta: custódia em uso), para o app marcar o que já voltou. Quem tem "App só
+    de retirada" devolve em nome próprio, então vê só as saídas dele. Só leitura.
+
+    App 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): `pendente_quantidade`
+    diz quanto ainda falta devolver daquele item por aquela pessoa, na unidade base (a mesma da devolução de material;
+    ferramenta: unidades em uso), para a devolução de vários itens já vir preenchida. A `quantidade` da saída é a que
+    foi digitada (3 pacotes = 3) e não serve para isso.
+    """
+    if not _pode_devolver_pelo_app(current_user):
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+    from ..services.embalagem_service import EmbalagemService
+
+    inicio = datetime.combine(TimeService.now_db().date(), datetime.min.time())
+    consulta = (
+        Saida.query.options(selectinload(Saida.item), selectinload(Saida.usuario))
+        .filter(Saida.data_saida >= inicio)
+        .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+    )
+    if not _is_admin_or_manager(current_user):
+        consulta = consulta.filter(Saida.matricula == current_user.matricula)
+
+    pendencias: dict[tuple[str, str], float | None] = {}
+    linhas: list[dict[str, Any]] = []
+    for saida in consulta.limit(400).all():
+        item = saida.item
+        if item is None:
+            continue
+        ferramenta = "ferrament" in str(item.categoria or "").lower()
+        chave = (str(saida.codigo_item or ""), str(saida.matricula or ""))
+        if chave not in pendencias:
+            try:
+                if ferramenta:
+                    em_uso = RetiradaFerramenta.query.filter(
+                        RetiradaFerramenta.codigo_item == chave[0],
+                        RetiradaFerramenta.matricula == chave[1],
+                        RetiradaFerramenta.status == "em_uso",
+                    ).all()
+                    pendencias[chave] = float(sum(int(r.quantidade or 1) for r in em_uso))
+                else:
+                    pendencias[chave] = max(0.0, float(inventory_service.get_material_return_pending(
+                        codigo=chave[0], matricula=chave[1]
+                    ) or 0.0))
+            except Exception:
+                logger.exception("Saídas de hoje: pendência de %s/%s", chave[0], chave[1])
+                pendencias[chave] = None
+        try:
+            quantidade_texto = EmbalagemService.formatar_quantidade(float(saida.quantidade or 0), item)
+        except Exception:
+            quantidade_texto = f"{float(saida.quantidade or 0):g} {item.unidade or ''}".strip()
+        foto_path = stock_count_service.photo_static_path(item)
+        linhas.append({
+            "id": saida.id_saida,
+            "codigo": item.codigo_item,
+            "descricao": item.descricao,
+            "quantidade": float(saida.quantidade or 0),
+            "quantidade_texto": quantidade_texto,
+            "nome": saida.usuario.nome if saida.usuario else None,
+            "matricula": saida.matricula,
+            "local": str(saida.local_servico or "").strip(),
+            "hora": saida.data_saida.strftime("%H:%M") if saida.data_saida else "",
+            "ferramenta": ferramenta,
+            "pendente": None if pendencias[chave] is None else pendencias[chave] > 1e-9,
+            "pendente_quantidade": None if pendencias[chave] is None else round(pendencias[chave], 3),
+            "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
+        })
+    return jsonify({"success": True, "data": linhas}), 200
+
+
 @blueprint.get("/documentos-fiscais/config")
 @mobile_login_required
 def mobile_documentos_fiscais_config():
@@ -3067,6 +3658,44 @@ def mobile_documentos_fiscais_config():
                 {"value": "sem_comprovacao", "label": "Sem comprovação"},
             ],
         },
+    }), 200
+
+
+@blueprint.get("/chave-acesso")
+@mobile_login_required
+def mobile_access_key_preview():
+    """Lançamento rápido de entrada pelo app (21/11/2026): a chave lida pela câmera vira número da
+    NF, série, modelo e CNPJ do emitente (mesma decodificação do site, nf._decode_nfe_access_key),
+    com o fornecedor achado pelo CNPJ e, se a nota já está no GALINT, as datas dela."""
+    if not _mobile_documents_available():
+        return jsonify({"success": False, "message": "Documentos Fiscais indisponível neste ambiente."}), 404
+    if not _mobile_admin_only(g.mobile_user):
+        return jsonify({"success": False, "message": "Só administradores lançam entradas."}), 403
+
+    from . import nf as nf_views
+    from ..models import DocumentoEntradaEstoque
+
+    raw = str(request.args.get("chave") or "")
+    match = re.search(r"\d{44}", re.sub(r"\s+", "", raw))
+    decoded, error = nf_views._decode_nfe_access_key(match.group(0) if match else raw)
+    if error or decoded is None:
+        return jsonify({"success": False, "message": error or "Chave de acesso inválida."}), 400
+
+    supplier = nf_views._find_supplier_by_cnpj(decoded.get("cnpj_emitente"))
+    document = (
+        DocumentoEntradaEstoque.query
+        .filter(DocumentoEntradaEstoque.chave_acesso == decoded["chave_acesso"])
+        .order_by(DocumentoEntradaEstoque.id_documento.desc())
+        .first()
+    )
+    return jsonify({
+        "success": True,
+        "chave": decoded,
+        "fornecedor": (
+            {"id": supplier.id, "nome": supplier.nome_fantasia or supplier.razao_social}
+            if supplier else None
+        ),
+        "documento": nf_views._document_model_preview(document),
     }), 200
 
 
@@ -3321,6 +3950,18 @@ def mobile_registrar_documento_fiscal():
             logger.exception("Erro ao processar estoque do documento mobile")
             warnings.append(f"Documento salvo, mas houve erro ao integrar o estoque: {str(exc)}")
 
+        # Última compra no item (NF, chave, datas e preço), como faz Documentos Fiscais do site. Até
+        # 25/11/2026 a entrada pelo app não gravava e o cartão Financeiro ficava na NF anterior.
+        try:
+            from ..services.item_ultima_compra import record_item_last_purchase
+
+            if document_item is not None and documento is not None:
+                if record_item_last_purchase(db.session.get(Item, document_item.codigo_item), documento, document_item, actor=actor_id):
+                    db.session.commit()
+        except Exception:
+            db.session.rollback()
+            logger.exception("Falha ao gravar a última compra do item %s (documento mobile)", codigo)
+
         try:
             inventory_service.clear_runtime_cache("list_items")
             inventory_service.clear_runtime_cache("list_notas_fiscais:")
@@ -3404,6 +4045,113 @@ def mobile_registrar_documento_fiscal():
         return jsonify({"success": False, "message": f"Erro ao registrar documento fiscal: {str(exc)}"}), 500
 
 
+@blueprint.get("/app/atualizacao")
+def mobile_app_update():
+    """Tem versão nova do app? (atualização sozinha, 23/11/2026). Sem login: o app pergunta ao abrir."""
+    from ..services import app_release_service
+
+    current_code = request.args.get("code", default=0, type=int) or 0
+    latest = app_release_service.latest_release()
+    if latest is None:
+        return jsonify({"success": True, "disponivel": False}), 200
+    return jsonify({
+        "success": True,
+        "disponivel": latest["version_code"] > current_code,
+        "version_name": latest["version_name"],
+        "version_code": latest["version_code"],
+        "tamanho": latest["tamanho"],
+        "sha256": latest["sha256"],
+        "notas": latest["notas"],
+        "url": f"/api/mobile/app/apk/{latest['version_code']}",
+    }), 200
+
+
+@blueprint.get("/app/apk/<int:version_code>")
+def mobile_app_apk(version_code: int):
+    from ..services import app_release_service
+
+    path = app_release_service.release_file(version_code)
+    if path is None:
+        return jsonify({"success": False, "message": "Versão não encontrada."}), 404
+    return send_file(
+        path,
+        mimetype="application/vnd.android.package-archive",
+        as_attachment=True,
+        download_name=path.name,
+        conditional=True,
+    )
+
+
+def _unwrap_image_url(raw_value: str) -> str:
+    """Link copiado do Google/Bing Imagens no celular: às vezes vem a página da busca com a imagem
+    dentro (imgurl= / mediaurl=). Devolve o endereço da imagem."""
+    from urllib.parse import parse_qs, urlparse
+
+    text = (raw_value or "").strip()
+    if text.lower().startswith("data:image/"):
+        return text
+    try:
+        query = parse_qs(urlparse(text).query)
+    except ValueError:
+        return text
+    for key in ("imgurl", "mediaurl"):
+        if query.get(key):
+            return query[key][0]
+    return text
+
+
+@blueprint.post("/itens/<path:codigo>/foto/url")
+@mobile_login_required
+def mobile_item_photo_from_url(codigo: str):
+    """Foto do item pelo app (23/11/2026), como em Documentos Fiscais do site: a pessoa abre a busca
+    de imagens com o nome e a marca, copia o link da imagem e cola; o servidor baixa, reduz e grava.
+    Só administradores, como a mesma ação no site (/itens/<codigo>/foto/url)."""
+    import base64
+
+    if not _mobile_admin_only(g.mobile_user):
+        return jsonify({"success": False, "message": "Só administradores trocam a foto do item."}), 403
+    item = _find_item_by_barcode(codigo)
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+
+    data = request.get_json(silent=True) or {}
+    image_url = _unwrap_image_url(str(data.get("url") or ""))
+    if not image_url:
+        return jsonify({"success": False, "message": "Cole o link da imagem."}), 400
+    try:
+        if image_url.lower().startswith("data:image/"):
+            # "Copiar imagem" no Chrome do celular às vezes copia a imagem em base64 (data:image/...).
+            encoded = image_url.split(",", 1)[1] if "," in image_url else ""
+            photo_path = ItemFotoService._process_image_bytes(base64.b64decode(encoded), item.codigo_item)
+        else:
+            photo_path = ItemFotoService.download_foto_from_url(image_url, item.codigo_item)
+    except (ValueError, base64.binascii.Error) as exc:
+        return jsonify({"success": False, "message": str(exc) or "Imagem inválida."}), 400
+
+    previous = item.foto_path
+    if previous and previous != photo_path:
+        ItemFotoService.deletar_foto(previous)
+    item.foto_path = photo_path
+    item.ultima_edicao_em = TimeService.now_db()  # a base dos celulares recebe a foto nova
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "foto_url": operation_visual_payload_service._build_photo_url(stock_count_service.photo_static_path(item)),
+    }), 200
+
+
+@blueprint.get("/tema")
+def mobile_theme():
+    """Cores da Aparência para o app. Sem login: a abertura e a tela de entrada também usam."""
+    from ..models import EmpresaConfig
+    from ..services import theme_service
+
+    config = EmpresaConfig.query.order_by(EmpresaConfig.id).first()
+    response = jsonify({"success": True, "tema": theme_service.app_palette(config)})
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200
+
+
 @blueprint.get("/health")
 def health_check():
     """Verifica se API está funcionando."""
@@ -3419,7 +4167,7 @@ def health_check():
 def listar_usuarios_mobile(current_user: Usuario):
     """Lista todos os usuários cadastrados para autocomplete (nome + matrícula)."""
     try:
-        usuarios = Usuario.query.order_by(Usuario.nome).all()
+        usuarios = Usuario.ativos().order_by(Usuario.nome).all()
         resultado = [
             {
                 "matricula": u.matricula,
@@ -3458,9 +4206,135 @@ def listar_estoque():
             (Item.categoria.ilike(search_term))
         )
     
-    items = query.order_by(Item.descricao).all()
-    
-    return jsonify([_serialize_mobile_stock_item(item) for item in items]), 200
+    # O app pede a lista inteira a cada sincronização. Item a item eram ~20 mil consultas e
+    # ~28 s (o app desistia em 10 s e pedia de novo, entupindo o servidor): em lote, ~1 s.
+    items = query.options(selectinload(Item.product_units)).order_by(Item.descricao).all()
+
+    with balance_provider.prefetched_balances(items):
+        payload = [_serialize_mobile_stock_item(item) for item in items]
+    return jsonify(payload), 200
+
+
+# --- Base do app sempre igual à do servidor (21/11/2026) -----------------------------------
+# O app guarda o estoque inteiro no celular e, a cada 15 s, pergunta "o que mudou?". Sem
+# mudança, a resposta custa 7 consultas de máximo/contagem (milissegundos). Com mudança, só os
+# itens tocados descem. O cursor é opaco para o app: marcadores do banco em base64.
+_STOCK_CURSOR_VERSION = 1
+# Margem contra corridas de commit (um id menor gravado depois de um maior, um updated_at
+# anterior ao último visto): reenviar alguns itens a mais não faz mal, perder um faz.
+_STOCK_CURSOR_ID_OVERLAP = 5
+_STOCK_CURSOR_TIME_OVERLAP = timedelta(seconds=10)
+
+
+def _stock_change_markers() -> dict[str, Any]:
+    def max_of(column):
+        return db.session.query(sa_func.max(column)).scalar()
+
+    def iso(value):
+        return value.isoformat() if isinstance(value, datetime) else None
+
+    return {
+        "ver": _STOCK_CURSOR_VERSION,
+        "n": int(db.session.query(sa_func.count(Item.codigo_item)).scalar() or 0),
+        "e": int(max_of(Entrada.id_entrada) or 0),
+        "s": int(max_of(Saida.id_saida) or 0),
+        "v": int(max_of(InventarioEvento.id_evento) or 0),
+        "m": int(max_of(StockMovement.id) or 0),
+        "b": iso(max_of(StockBalance.updated_at)),
+        "u": iso(max_of(Item.ultima_edicao_em)),
+    }
+
+
+def _encode_stock_cursor(markers: dict[str, Any]) -> str:
+    import base64
+    import json
+
+    raw = json.dumps(markers, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def _decode_stock_cursor(value: str | None) -> dict[str, Any] | None:
+    import base64
+    import json
+
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(text.encode("ascii")).decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(decoded, dict) or decoded.get("ver") != _STOCK_CURSOR_VERSION:
+        return None
+    return decoded
+
+
+def _parse_cursor_time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value)) if value else None
+    except ValueError:
+        return None
+
+
+def _changed_item_codes(previous: dict[str, Any], current: dict[str, Any]) -> set[str]:
+    codes: set[str] = set()
+
+    def ids_after(column, item_column, key):
+        last_seen = int(previous.get(key) or 0)
+        if int(current.get(key) or 0) <= last_seen:
+            return
+        start = max(0, last_seen - _STOCK_CURSOR_ID_OVERLAP)
+        rows = db.session.query(item_column).filter(column > start, item_column.isnot(None)).distinct().all()
+        codes.update(str(row[0]) for row in rows if row[0])
+
+    def touched_after(column, item_column, key):
+        last_seen = _parse_cursor_time(previous.get(key))
+        now_seen = _parse_cursor_time(current.get(key))
+        if now_seen is None or (last_seen is not None and now_seen <= last_seen):
+            return
+        query = db.session.query(item_column).filter(column.isnot(None))
+        if last_seen is not None:
+            query = query.filter(column > last_seen - _STOCK_CURSOR_TIME_OVERLAP)
+        rows = query.filter(item_column.isnot(None)).distinct().all()
+        codes.update(str(row[0]) for row in rows if row[0])
+
+    ids_after(Entrada.id_entrada, Entrada.codigo_item, "e")
+    ids_after(Saida.id_saida, Saida.codigo_item, "s")
+    ids_after(InventarioEvento.id_evento, InventarioEvento.codigo_item, "v")
+    ids_after(StockMovement.id, StockMovement.product_id, "m")
+    touched_after(StockBalance.updated_at, StockBalance.product_id, "b")
+    touched_after(Item.ultima_edicao_em, Item.codigo_item, "u")
+    return codes
+
+
+@blueprint.get("/estoque/mudancas")
+@mobile_login_required
+def estoque_mudancas():
+    """O que mudou no estoque desde o cursor do app (sem cursor ou com itens novos/apagados: tudo)."""
+    current = _stock_change_markers()
+    cursor_in = request.args.get("cursor")
+    previous = _decode_stock_cursor(cursor_in)
+    cursor_out = _encode_stock_cursor(current)
+
+    if previous is None or int(previous.get("n") or -1) != current["n"]:
+        items = Item.query.options(selectinload(Item.product_units)).order_by(Item.descricao).all()
+        full = True
+    else:
+        codes = _changed_item_codes(previous, current)
+        if not codes:
+            return jsonify({"success": True, "full": False, "cursor": cursor_out, "items": [], "total_itens": current["n"]}), 200
+        items = Item.query.options(selectinload(Item.product_units)).filter(Item.codigo_item.in_(codes)).all()
+        full = False
+
+    with balance_provider.prefetched_balances(items):
+        payload = [_serialize_mobile_stock_item(item) for item in items]
+    return jsonify({
+        "success": True,
+        "full": full,
+        "cursor": cursor_out,
+        "items": payload,
+        "total_itens": current["n"],
+    }), 200
 
 
 @blueprint.get("/estoque/resumo")
@@ -3745,3 +4619,212 @@ def mobile_reports_download(filename: str):
         download_name=filename,
     )
 
+
+# ---------- Ler NF pelo app (2.9.0, 02/12/2026) ----------
+# Pedido do usuário: "que a conferência do apk possa ler, identificar e cadastrar NF via chave de acesso ... pegar o pdf
+# no android e enviar para LER NF e o LER NF já rode e confira e retorne os itens contidos na NF e pelo APK mesmo após o
+# cadastro dos itens ... em pré-cadastrados colocar a foto. pois no celular não consigo colocar o link da imagem".
+# Quem usa: administrador ou "Pode alterar o estoque" (resposta dele). O motor é o do Ler NF do site; ver
+# services/nf_mobile.py.
+def _nf_negado(user):
+    from ..services.nf_mobile import pode_ler_nf
+
+    if pode_ler_nf(user):
+        return None
+    return jsonify({"success": False, "message": "Só administrador ou quem pode alterar o estoque."}), 403
+
+
+def _nf_leitura_do_app(reading_id: int):
+    from ..models import NFLeitura
+
+    reading = db.session.get(NFLeitura, reading_id)
+    if reading is None or reading.status == "descartada":
+        return None
+    return reading
+
+
+@blueprint.post("/nf/chave")
+@token_required
+def mobile_nf_chave(current_user: Usuario):
+    """Chave lida na conferência (código de barras do DANFE ou QR da NFC-e): quem emitiu, número e se já consta."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    try:
+        dados = nf_mobile.identificar_chave((request.get_json(silent=True) or {}).get("chave"))
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": dados}), 200
+
+
+@blueprint.post("/nf/ler")
+@token_required
+def mobile_nf_ler(current_user: Usuario):
+    """PDF ou foto da NF (escolhido no celular, digitalizado ou compartilhado para o GALINT) entra no Ler NF."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_leitura_service
+
+    arquivo = request.files.get("arquivo")
+    if arquivo is None or not getattr(arquivo, "filename", ""):
+        return jsonify({"success": False, "message": "Falta o PDF ou a foto da NF."}), 400
+    repetidos: list[str] = []
+    try:
+        criadas = nf_leitura_service.enviar_arquivos([arquivo], usuario=current_user.matricula, repetidos=repetidos)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": {"leituras": [reading.id for reading in criadas], "avisos": repetidos}}), 200
+
+
+@blueprint.get("/nf/leituras/<int:reading_id>")
+@token_required
+def mobile_nf_leitura(current_user: Usuario, reading_id: int):
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": False, "message": "Leitura não encontrada."}), 404
+    return jsonify({"success": True, "data": nf_mobile.leitura_para_o_app(reading)}), 200
+
+
+@blueprint.post("/nf/leituras/<int:reading_id>/lancar")
+@token_required
+def mobile_nf_lancar(current_user: Usuario, reading_id: int):
+    """Itens conferidos no app: os novos vão para o pré-cadastro, os do GALINT entram no estoque (como no site)."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_mobile
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": False, "message": "Leitura não encontrada."}), 404
+    try:
+        feito = nf_mobile.lancar_pelo_app(reading, request.get_json(silent=True) or {},
+                                          usuario=current_user.matricula, usuario_nome=current_user.nome)
+    except ValueError as erro:
+        db.session.rollback()
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True, "data": feito}), 200
+
+
+@blueprint.post("/nf/leituras/<int:reading_id>/descartar")
+@token_required
+def mobile_nf_descartar(current_user: Usuario, reading_id: int):
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from ..services import nf_leitura_service
+
+    reading = _nf_leitura_do_app(reading_id)
+    if reading is None:
+        return jsonify({"success": True}), 200
+    try:
+        nf_leitura_service.descartar(reading)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    return jsonify({"success": True}), 200
+
+
+@blueprint.get("/pre-cadastrados")
+@token_required
+def mobile_pre_cadastrados(current_user: Usuario):
+    """Itens no pré-cadastro, por NF, com a foto (o app tira ou escolhe a foto de cada um). ?codigos=a,b filtra."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    from .inventory import _build_all_pre_registered_documents_payload
+
+    filtro = {parte.strip() for parte in str(request.args.get("codigos") or "").split(",") if parte.strip()}
+    documentos = []
+    for documento in _build_all_pre_registered_documents_payload():
+        itens = [item for item in documento.get("items") or [] if not filtro or item.get("codigo") in filtro]
+        if itens:
+            documentos.append((documento, itens))
+    codigos = [item["codigo"] for _documento, itens in documentos for item in itens]
+    modelos = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(codigos)).all()} if codigos else {}
+    saida = []
+    for documento, itens in documentos:
+        linhas = []
+        for item in itens:
+            modelo = modelos.get(item["codigo"])
+            foto_path = stock_count_service.photo_static_path(modelo) if modelo is not None else None
+            linhas.append({
+                "codigo": item["codigo"],
+                "descricao": item.get("descricao") or item["codigo"],
+                "quantidade": item.get("quantidade_documento_display") or "",
+                "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
+            })
+        saida.append({
+            "numero": documento.get("numero_documento"),
+            "tipo": documento.get("tipo_documento_label") or "",
+            "fornecedor": documento.get("fornecedor_nome") or "",
+            "data": documento.get("data_recebimento") or documento.get("data_emissao"),
+            "itens": linhas,
+        })
+    return jsonify({"success": True, "data": saida}), 200
+
+
+@blueprint.post("/itens/<path:codigo>/foto")
+@token_required
+def mobile_item_foto(current_user: Usuario, codigo: str):
+    """Foto do item tirada ou escolhida no celular (pré-cadastrados, 2.9.0): "no celular não consigo colocar o link
+    da imagem do item". Mesma gravação da foto por link (reduz e grava em static/uploads)."""
+    negado = _nf_negado(current_user)
+    if negado:
+        return negado
+    item = _find_item_by_barcode(codigo)
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+    foto = request.files.get("foto")
+    dados = foto.read() if foto is not None else b""
+    if not dados:
+        return jsonify({"success": False, "message": "Falta a foto."}), 400
+    if len(dados) > 20 * 1024 * 1024:
+        return jsonify({"success": False, "message": "Foto maior que 20 MB."}), 400
+    try:
+        photo_path = ItemFotoService._process_image_bytes(dados, item.codigo_item)
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro) or "Imagem inválida."}), 400
+    previous = item.foto_path
+    if previous and previous != photo_path:
+        ItemFotoService.deletar_foto(previous)
+    item.foto_path = photo_path
+    item.ultima_edicao_em = TimeService.now_db()  # a base dos celulares recebe a foto nova
+    db.session.commit()
+    return jsonify({
+        "success": True,
+        "foto_url": operation_visual_payload_service._build_photo_url(stock_count_service.photo_static_path(item)),
+    }), 200
+
+
+# ---------- Cartão em imagem para o WhatsApp (app 2.9.1, 02/12/2026) ----------
+# Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... e não texto"; até 4
+# itens com foto, acima disso só a lista. O desenho é services/cartao_movimento.py (o mesmo do site e dos Avisos).
+@blueprint.post("/cartao")
+@token_required
+def mobile_cartao(current_user: Usuario):
+    from ..services import cartao_movimento
+
+    try:
+        nome = cartao_movimento.guardar(request.get_json(silent=True) or {})
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    # O módulo nativo baixa a imagem sem o token: o nome (32 hex aleatórios) é a senha, e o arquivo some em 2 dias.
+    return jsonify({"success": True, "url": f"/api/mobile/cartao/{nome}.png"}), 200
+
+
+@blueprint.get("/cartao/<nome>.png")
+def mobile_cartao_imagem(nome: str):
+    from ..services import cartao_movimento
+
+    arquivo = cartao_movimento.caminho(nome)
+    if arquivo is None:
+        return jsonify({"success": False, "message": "Cartão não encontrado."}), 404
+    return send_file(arquivo, mimetype="image/png", max_age=3600)

@@ -1,6 +1,7 @@
 ﻿{% extends "base.html" %}
 {% block title %}Resumo Mensal{% endblock %}
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css', v='20261201') }}">
 <style>
     .galint-header {
         display: flex;
@@ -115,27 +116,9 @@
     }
 </style>
 {% endblock %}
-{% block page_header %}
-<div class="galint-header">
-    <div class="galint-logo-section">
-        <div class="galint-logo">📦</div>
-        <div class="galint-title-section">
-            <h1>{{ system_name }}</h1>
-            <p class="galint-subtitle">Sistema Integrado de Gestão de Almoxarifado</p>
-        </div>
-    </div>
-    <div class="galint-header-actions">
-        <div id="dashboard-month" class="galint-month-indicator" data-server-now="{{ dashboard_now_iso }}">
-            <span id="dashboard-month-icon" class="galint-month-icon">{{ dashboard_month_icon }}</span>
-            <strong id="dashboard-month-name">{{ dashboard_month_name }}</strong>
-        </div>
-        <div id="dashboard-clock" class="galint-clock" data-server-now="{{ dashboard_now_iso }}">{{ dashboard_clock_display }}</div>
-        <button id="tz-sync-btn" class="galint-tz-sync-btn" title="Sincronizar horário via Time Zone API" type="button">
-            <i class="bi bi-arrow-clockwise"></i>
-        </button>
-    </div>
-</div>
-{% endblock %}
+{# 01/12/2026: sem o título "Gerenciador de Almoxarifado Inteligente" abaixo do topo (o nome já está no menu
+   lateral); o mês e o relógio desceram para o cartão do relógio. #}
+{% block page_header %}{% endblock %}
 {% if shared_view %}
 <style>
     .topbar,
@@ -411,6 +394,38 @@
 </style>
 
 <div class="dashboard-shell">
+{# 01/12/2026, pedido do usuário com o print do Dashboard: o relógio desce para um cartão mais transparente (hora de
+   um lado; do outro, o mês com o ícone e a data); saem "Registros de entradas" e "Alertas de estoque" (os itens
+   zerados já estão no Estoque); entram as saídas do dia e quem mais retira material, passando como no segundo
+   monitor. Cores dos cartões: as do menu lateral (static/css/dashboard.css). #}
+{% set tema_mes = dashboard_month_theme %}
+<section class="gd-clock-card" id="dashboard-month" data-server-now="{{ dashboard_now_iso }}" aria-label="Data e hora">
+    <div class="gd-clock-side">
+        <span class="gd-eyebrow"><i class="bi bi-clock"></i> Agora</span>
+        <div id="dashboard-clock" class="gd-clock" data-server-now="{{ dashboard_now_iso }}">{{ dashboard_clock_display }}</div>
+        <div class="gd-clock-foot">
+            <span id="dashboard-date-long" class="gd-date-long">{{ dashboard_date_long }}</span>
+            <button id="tz-sync-btn" class="gd-clock-sync" title="Acertar o horário" aria-label="Acertar o horário" type="button">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+        </div>
+    </div>
+    <div class="gd-month-side" id="dashboard-month-box" style="--gd-month-color: {{ tema_mes.color }};">
+        <div class="gd-month-tile" aria-hidden="true">
+            <span class="gd-month-tile-top" id="dashboard-month-abbr">{{ tema_mes.abbr }}</span>
+            <span class="gd-month-tile-day" id="dashboard-day">{{ dashboard_day }}</span>
+            <span class="gd-month-tile-icon" id="dashboard-month-icon">{{ tema_mes.icon }}</span>
+        </div>
+        <div class="gd-month-text">
+            <strong id="dashboard-month-name">{{ dashboard_month_name }}</strong>
+            <span id="dashboard-year">{{ dashboard_year }}</span>
+            <span class="gd-month-note" id="dashboard-month-note">{{ tema_mes.note }}</span>
+        </div>
+    </div>
+</section>
+
+{% set sh = destaques.saidas_hoje or {} %}
+{% set ranking = destaques.ranking or [] %}
 <div class="galint-kpis">
     <div class="galint-kpi-card">
         <div class="galint-kpi-header">
@@ -427,56 +442,54 @@
         </div>
     </div>
 
-    <div class="galint-kpi-card">
+    {% set saidas_href = url_for('movements.saidas_hub') if not shared_view and endpoint_exists('movements.saidas_hub') else None %}
+    <{{ 'a' if saidas_href else 'div' }} class="galint-kpi-card gd-saidas{{ ' clickable' if saidas_href else '' }}"{% if saidas_href %} href="{{ saidas_href }}"{% endif %} id="gd-saidas">
         <div class="galint-kpi-header">
             <div class="galint-kpi-header-main">
-                <div class="galint-kpi-icon blue">●</div>
-                <div class="galint-kpi-label">Registros de Entradas</div>
+                <div class="galint-kpi-icon gd-icon-accent"><i class="bi bi-box-arrow-up-right"></i></div>
+                <div class="galint-kpi-label">Saídas de hoje</div>
             </div>
-            <div class="galint-kpi-chip">Histórico</div>
+            <div class="galint-kpi-chip gd-live"><span class="gd-live-dot"></span>Ao vivo</div>
         </div>
-        <div class="galint-kpi-value">{{ total_entradas_registradas|number_br }}</div>
-        <p class="galint-kpi-description">Total histórico de entradas registradas</p>
-        {% if not shared_view %}
-        <div class="galint-kpi-progress">
-            <div class="galint-kpi-progress-label">
-                Próximo relatório automático (PDF): Ciclo {{ proximo_ciclo_relatorio }}
-            </div>
-            <div class="galint-kpi-progress-bar">
-                <div class="galint-kpi-progress-fill" style="width: {{ progresso_relatorio_pct }}%;"></div>
-            </div>
-            <div class="galint-kpi-progress-meta">
-                Faltam {{ faltam_entradas }} entradas ({{ progresso_relatorio_pct }}% completo)
-            </div>
+        <div class="galint-kpi-value"><span id="gd-saidas-total">{{ sh.total|default(0) }}</span> <small class="gd-value-unit">{{ 'saída' if sh.total == 1 else 'saídas' }}</small></div>
+        <p class="galint-kpi-description">
+            <span id="gd-saidas-colab">{{ sh.colaboradores|default(0) }}</span> colaboradores ·
+            <span id="gd-saidas-itens">{{ sh.itens|default(0) }}</span> itens diferentes
+        </p>
+        <div class="galint-kpi-footnote gd-saidas-foot">
+            <span>Última <strong id="gd-saidas-ultima">{{ sh.ultima or '—' }}</strong></span>
+            <span>Ontem <strong id="gd-saidas-ontem">{{ sh.ontem|default(0) }}</strong></span>
         </div>
-        {% endif %}
-    </div>
+    </{{ 'a' if saidas_href else 'div' }}>
 
-    {% if shared_view %}
-    <div class="galint-kpi-card">
+    <div class="galint-kpi-card gd-rank" id="gd-rank" aria-live="polite">
         <div class="galint-kpi-header">
             <div class="galint-kpi-header-main">
-                <div class="galint-kpi-icon red">⚠</div>
-                <div class="galint-kpi-label">Alertas de Estoque</div>
+                <div class="galint-kpi-icon gd-icon-gold"><i class="bi bi-trophy-fill"></i></div>
+                <div class="galint-kpi-label">Quem mais retira material</div>
             </div>
-            <div class="galint-kpi-chip">Consulta</div>
+            <div class="galint-kpi-chip">{{ dashboard_month_name }}</div>
         </div>
-        <div class="galint-kpi-value">{{ low_stock }} itens</div>
-        <p class="galint-kpi-description">Disponível apenas com login</p>
+        <div class="gd-rank-stage" id="gd-rank-stage">
+            {% for pessoa in ranking %}
+            <div class="gd-rank-slide{{ ' is-active' if loop.first else '' }}" data-slide>
+                <div class="gd-rank-avatar">
+                    {% if pessoa.foto_url %}<img src="{{ pessoa.foto_url }}" alt="" loading="lazy">{% else %}<span>{{ pessoa.iniciais }}</span>{% endif %}
+                    <b class="gd-rank-pos gd-pos-{{ pessoa.posicao }}">{{ pessoa.posicao }}º</b>
+                </div>
+                <div class="gd-rank-text">
+                    <strong class="gd-rank-name">{{ pessoa.nome }}</strong>
+                    <span class="gd-rank-count">{{ pessoa.retiradas }} {{ 'retirada' if pessoa.retiradas == 1 else 'retiradas' }} no mês</span>
+                </div>
+            </div>
+            {% else %}
+            <div class="gd-rank-empty">Sem retiradas de material neste mês.</div>
+            {% endfor %}
+        </div>
+        <div class="gd-rank-dots" id="gd-rank-dots">
+            {% for pessoa in ranking %}<span class="{{ 'is-active' if loop.first else '' }}"></span>{% endfor %}
+        </div>
     </div>
-    {% else %}
-    <a href="{{ url_for('movements.gerar_pdf_alertas_estoque') }}" class="galint-kpi-card clickable" style="text-decoration: none; color: inherit;" target="_blank">
-        <div class="galint-kpi-header">
-            <div class="galint-kpi-header-main">
-                <div class="galint-kpi-icon red">⚠</div>
-                <div class="galint-kpi-label">Alertas de Estoque</div>
-            </div>
-            <div class="galint-kpi-chip">Exportável</div>
-        </div>
-        <div class="galint-kpi-value">{{ low_stock }} itens abaixo</div>
-        <p class="galint-kpi-description">Clique para baixar PDF</p>
-    </a>
-    {% endif %}
 </div>
 
 {% if category_summary %}
@@ -1162,33 +1175,6 @@
     }
 </style>
 
-{% set total_category_items = category_summary | sum(attribute='total_itens') %}
-{% set default_category_catalog = [
-    {'key': 'material-eletrico', 'label': 'Material Elétrico', 'route': 'Material Elétrico', 'icon': '⚡', 'color': '#22d3ee', 'soft': 'rgba(34, 211, 238, 0.22)'},
-    {'key': 'material-hidraulico', 'label': 'Material Hidráulico', 'route': 'Material Hidráulico', 'icon': '💧', 'color': '#38bdf8', 'soft': 'rgba(56, 189, 248, 0.22)'},
-    {'key': 'materiais-limpeza', 'label': 'Materiais de Limpeza', 'route': 'Materiais de Limpeza', 'icon': '🧽', 'color': '#34d399', 'soft': 'rgba(52, 211, 153, 0.22)'},
-    {'key': 'mat-pintura-drywall', 'label': 'Mat. Pintura e Drywall', 'route': 'Mat. Pintura e Drywall', 'icon': '🖌️', 'color': '#f59e0b', 'soft': 'rgba(245, 158, 11, 0.24)'},
-    {'key': 'ferramentas', 'label': 'Ferramentas', 'route': 'Ferramentas', 'icon': '🛠️', 'color': '#60a5fa', 'soft': 'rgba(96, 165, 250, 0.22)'},
-    {'key': 'equipamento', 'label': 'Equipamentos', 'route': 'Equipamento', 'icon': '⚙️', 'color': '#c084fc', 'soft': 'rgba(192, 132, 252, 0.22)'},
-    {'key': 'equipamento-ti', 'label': 'Equipamentos T.I', 'route': 'Equipamentos T.I', 'icon': '💻', 'color': '#818cf8', 'soft': 'rgba(129, 140, 248, 0.22)'},
-    {'key': 'material-construcao', 'label': 'Material Construção', 'route': 'Material Construção', 'icon': '🧱', 'color': '#fb7185', 'soft': 'rgba(251, 113, 133, 0.22)'},
-    {'key': 'material-ep', 'label': 'Material de EP', 'route': 'Material de EP', 'icon': '⛑️', 'color': '#fde047', 'soft': 'rgba(253, 224, 71, 0.2)'},
-    {'key': 'material-piscina', 'label': 'Material Piscina', 'route': 'Material Piscina', 'icon': '🛟', 'color': '#2dd4bf', 'soft': 'rgba(45, 212, 191, 0.22)'},
-    {'key': 'material-uso-geral', 'label': 'Material/Uso geral', 'route': 'Material/Uso geral', 'icon': '💼', 'color': '#a3e635', 'soft': 'rgba(163, 230, 53, 0.2)'}
-] %}
-{% set category_catalog = category_visual_catalog|default(default_category_catalog) %}
-{% set category_groups = [
-    {'id': 'infra', 'categories': ['material-eletrico', 'material-hidraulico', 'materiais-limpeza', 'mat-pintura-drywall']},
-    {'id': 'operacao', 'categories': ['ferramentas', 'equipamento', 'material-construcao', 'material-ep']},
-    {'id': 'apoio', 'categories': ['equipamento-ti', 'material-piscina', 'material-uso-geral']}
-] %}
-{% set unit_palette = {
-    'unidade': {'label': 'Unidade', 'color': '#38bdf8'},
-    'litro': {'label': 'Litro', 'color': '#22c55e'},
-    'kg': {'label': 'Kg', 'color': '#f59e0b'},
-    'metro': {'label': 'Metro', 'color': '#f97316'}
-} %}
-
 <div class="galint-categories" data-category-rotator data-view="pizza" data-rotate-ms="10000">
     <div class="galint-category-lab-header">
         <div class="galint-section-header">
@@ -1202,220 +1188,7 @@
             </div>
         </div>
     </div>
-    <div class="galint-category-stage">
-        {% for group in category_groups %}
-        {% set group_max = namespace(value=0) %}
-        {% for category_key in group.categories %}
-            {% set category_matches = (category_summary | selectattr('category_key', 'equalto', category_key) | list) %}
-            {% set category = category_matches[0] if category_matches else none %}
-            {% set category_total = category.total_itens if category else 0 %}
-            {% if category_total > group_max.value %}
-                {% set group_max.value = category_total %}
-            {% endif %}
-        {% endfor %}
-        <section class="galint-category-slide{% if loop.first %} is-active{% endif %}" data-slide data-index="{{ loop.index0 }}" aria-hidden="{{ 'false' if loop.first else 'true' }}">
-            <div class="galint-category-grid" data-count="{{ group.categories|length }}">
-                {% for category_key in group.categories %}
-                {% set category_matches = (category_summary | selectattr('category_key', 'equalto', category_key) | list) %}
-                {% set category = category_matches[0] if category_matches else none %}
-                {% set meta_matches = (category_catalog | selectattr('key', 'equalto', category_key) | list) %}
-                {% set fallback_meta_matches = (default_category_catalog | selectattr('key', 'equalto', category_key) | list) %}
-                {% set meta = meta_matches[0] if meta_matches else (fallback_meta_matches[0] if fallback_meta_matches else {
-                    'key': category_key,
-                    'label': category.categoria if category else category_key|replace('-', ' ')|title,
-                    'route': category.route_categoria if category else 'Sem categoria',
-                    'icon': '📦',
-                    'color': '#22d3ee',
-                    'soft': 'rgba(34, 211, 238, 0.22)'
-                }) %}
-                {% set display_name = category.categoria if category else meta.label %}
-                {% set route_categoria = category.route_categoria if category else meta.route %}
-                {% set total_itens = category.total_itens if category else 0 %}
-                {% set saldo_total = category.saldo_total if category else 0 %}
-                {% set unit_breakdown = category.unit_breakdown if category else [] %}
-                {% set photo_urls = category.photo_urls if category and category.photo_urls else [] %}
-                {% set share_catalog = (total_itens / total_category_items * 100) if total_category_items > 0 else 0 %}
-                {% set graph_height = (total_itens / group_max.value * 100) if group_max.value > 0 else 8 %}
-                {% set unit_segments = namespace(value='') %}
-                {% set segment_start = namespace(value=0.0) %}
-                {% for segment in unit_breakdown %}
-                    {% set unit_meta = unit_palette[segment.key] %}
-                    {% set segment_end = segment_start.value + segment.share_pct %}
-                    {% set unit_segments.value = unit_segments.value ~ unit_meta.color ~ ' ' ~ ('%.2f'|format(segment_start.value)) ~ '% ' ~ ('%.2f'|format(segment_end)) ~ '%, ' %}
-                    {% set segment_start.value = segment_end %}
-                {% endfor %}
-                {% if unit_segments.value %}
-                    {% set unit_segments.value = unit_segments.value ~ 'rgba(51, 65, 85, 0.65) ' ~ ('%.2f'|format(segment_start.value)) ~ '% 100%' %}
-                {% else %}
-                    {% set unit_segments.value = 'rgba(51, 65, 85, 0.75) 0% 100%' %}
-                {% endif %}
-                <a class="galint-showcase-card"
-                    href="{{ url_for('inventory.list_items', categoria=route_categoria) }}"
-                    aria-label="Abrir categoria {{ display_name }} com {{ total_itens }} itens e saldo total de {{ saldo_total|number_br }} unidades"
-                    style="--accent: {{ meta.color }}; --accent-soft: {{ meta.soft }}; --catalog-share: {{ share_catalog }}; --unit-ring: conic-gradient(from -90deg, {{ unit_segments.value }});">
-                    {% if photo_urls %}
-                    <div class="galint-showcase-media" data-photo-count="{{ photo_urls|length }}">
-                        {% for photo_url in photo_urls[:2] %}
-                        <span class="galint-showcase-photo-frame{% if loop.first %} is-active{% endif %}" style="--photo-delay: {{ loop.index0 * 2 }}s;">
-                            <img class="galint-showcase-photo galint-showcase-photo--blur" src="{{ photo_url }}" alt="" loading="lazy" decoding="async" aria-hidden="true">
-                            <img class="galint-showcase-photo galint-showcase-photo--main" src="{{ photo_url }}" alt="" loading="lazy" decoding="async" aria-hidden="true">
-                        </span>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
-                    <div class="galint-showcase-head">
-                        <div class="galint-showcase-head-main">
-                            <div class="galint-showcase-icon">{{ meta.icon }}</div>
-                            <div class="galint-showcase-title-wrap">
-                                <div class="galint-showcase-label">Categoria</div>
-                                <h4 class="galint-showcase-title">{{ display_name }}</h4>
-                            </div>
-                        </div>
-                        <div class="galint-showcase-chip">{{ share_catalog|round(1)|number_br }}% do catálogo</div>
-                    </div>
-
-                    <div class="galint-showcase-summary">
-                        <div class="galint-showcase-number">
-                            <strong>{{ total_itens|number_br }}</strong>
-                            <span>itens</span>
-                        </div>
-                        <p class="galint-showcase-note">
-                            {% if total_itens > 0 %}
-                            {{ total_itens|number_br }} item{% if total_itens != 1 %}s{% endif %} ativos nesta categoria com saldo consolidado de {{ saldo_total|number_br }}.
-                            {% else %}
-                            Categoria preparada para receber itens sem perder o agrupamento visual do dashboard.
-                            {% endif %}
-                        </p>
-                    </div>
-
-                    <div class="galint-mode-cards">
-                        <div class="galint-cards-grid">
-                            <div class="galint-cards-inline">
-                                <div class="galint-stat-box">
-                                    <div class="galint-stat-label">Saldo total</div>
-                                    <div class="galint-stat-value">{{ saldo_total|number_br }}</div>
-                                </div>
-                                <div class="galint-stat-box">
-                                    <div class="galint-stat-label">Unidade dominante</div>
-                                    <div class="galint-stat-value">{{ category.dominant_unit if category and category.dominant_unit else 'Sem leitura' }}</div>
-                                </div>
-                            </div>
-                            {% if unit_breakdown %}
-                            <div class="galint-stat-box">
-                                <div class="galint-stat-label">Mistura por unidade</div>
-                                <div class="galint-mix-bar" aria-hidden="true">
-                                    {% for segment in unit_breakdown %}
-                                    {% set unit_meta = unit_palette[segment.key] %}
-                                    <span style="width: {{ segment.share_pct }}%; background: {{ unit_meta.color }};"></span>
-                                    {% endfor %}
-                                </div>
-                            </div>
-                            <div class="galint-unit-list">
-                                {% for segment in unit_breakdown %}
-                                {% set unit_meta = unit_palette[segment.key] %}
-                                <div class="galint-unit-row">
-                                    <div class="galint-unit-row-label">
-                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
-                                        <span>{{ unit_meta.label }}</span>
-                                    </div>
-                                    <strong>{{ segment.count|number_br }} item{% if segment.count != 1 %}s{% endif %}</strong>
-                                </div>
-                                {% endfor %}
-                            </div>
-                            {% else %}
-                            <div class="galint-empty-hint">Sem dados de unidade ainda. O grupo permanece visível para manter o rodízio estrutural.</div>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="galint-mode-pizza">
-                        <div class="galint-pizza-layout">
-                            <div class="galint-pizza-ring">
-                                <div class="galint-pizza-core">
-                                    <div>
-                                        <strong>{{ total_itens|number_br }}</strong>
-                                        <span>itens</span>
-                                    </div>
-                                </div>
-                            </div>
-                            <p class="galint-pizza-caption">
-                                O anel é repartido por unidade, litro, kg e metro. O centro mantém a leitura principal do volume cadastrado.
-                            </p>
-                            {% if unit_breakdown %}
-                            <div class="galint-unit-list w-100">
-                                {% for segment in unit_breakdown %}
-                                {% set unit_meta = unit_palette[segment.key] %}
-                                <div class="galint-unit-row">
-                                    <div class="galint-unit-row-label">
-                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
-                                        <span>{{ unit_meta.label }}</span>
-                                    </div>
-                                    <strong>{{ segment.share_pct|round(1)|number_br }}%</strong>
-                                </div>
-                                {% endfor %}
-                            </div>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="galint-mode-graphs">
-                        <div class="galint-graph-grid">
-                            <div class="galint-graph-panel">
-                                <div class="galint-graph-title">
-                                    <span>Participação no grupo</span>
-                                    <strong>{{ total_itens|number_br }} itens</strong>
-                                </div>
-                                <div class="galint-graph-bar-shell">
-                                    <div class="galint-graph-column">
-                                        <div class="galint-graph-column-fill" style="height: {{ graph_height|round(1) }}%;"></div>
-                                    </div>
-                                    <div class="galint-graph-meta">
-                                        <div class="galint-graph-line">
-                                            <span>Catálogo geral</span>
-                                            <strong>{{ share_catalog|round(1)|number_br }}%</strong>
-                                        </div>
-                                        <div class="galint-graph-line">
-                                            <span>Saldo total</span>
-                                            <strong>{{ saldo_total|number_br }}</strong>
-                                        </div>
-                                        <div class="galint-mix-bar" aria-hidden="true">
-                                            {% for segment in unit_breakdown %}
-                                            {% set unit_meta = unit_palette[segment.key] %}
-                                            <span style="width: {{ segment.share_pct }}%; background: {{ unit_meta.color }};"></span>
-                                            {% endfor %}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                            {% if unit_breakdown %}
-                            <div class="galint-unit-list">
-                                {% for segment in unit_breakdown %}
-                                {% set unit_meta = unit_palette[segment.key] %}
-                                <div class="galint-unit-row">
-                                    <div class="galint-unit-row-label">
-                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
-                                        <span>{{ unit_meta.label }}</span>
-                                    </div>
-                                    <strong>{{ segment.count|number_br }} item{% if segment.count != 1 %}s{% endif %} • {{ segment.saldo_total|number_br }}</strong>
-                                </div>
-                                {% endfor %}
-                            </div>
-                            {% else %}
-                            <div class="galint-empty-hint">Sem composição por unidade para montar o gráfico desta categoria.</div>
-                            {% endif %}
-                        </div>
-                    </div>
-
-                    <div class="galint-showcase-footer">
-                        <span>{% if category and category.unit_mix_label %}<strong>{{ category.unit_mix_label }}</strong>{% else %}Pronto para novos lançamentos{% endif %}</span>
-                        <span class="galint-showcase-link">Abrir categoria</span>
-                    </div>
-                </a>
-                {% endfor %}
-            </div>
-        </section>
-        {% endfor %}
-    </div>
+    {% include 'dashboard/_categorias_palco.html' %}
 </div>
 <script>
     (function () {
@@ -1425,7 +1198,8 @@
         }
 
         const viewButtons = Array.from(root.querySelectorAll('[data-view-button]'));
-        const slides = Array.from(root.querySelectorAll('[data-slide]'));
+        // Os grupos são procurados na hora: o miolo é trocado a cada minuto (tempo real, 01/12/2026).
+        const getSlides = () => Array.from(root.querySelectorAll('[data-slide]'));
         const rotateMs = Math.max(parseInt(root.dataset.rotateMs || '10000', 10) || 10000, 1000);
 
         let activeIndex = 0;
@@ -1441,6 +1215,7 @@
         }
 
         function setSlide(index) {
+            const slides = getSlides();
             if (!slides.length) {
                 return;
             }
@@ -1457,7 +1232,7 @@
                 window.clearInterval(timerId);
                 timerId = null;
             }
-            if (slides.length <= 1) {
+            if (getSlides().length <= 1) {
                 return;
             }
             timerId = window.setInterval(() => {
@@ -1474,6 +1249,28 @@
         setView(root.dataset.view || 'pizza');
         setSlide(0);
         scheduleRotation();
+
+        // Tempo real (01/12/2026, "conforme o estoque reduz, reduz junto"): a cada minuto o servidor manda o miolo de
+        // novo com os números do momento; o grupo e o modo (Cards/Pizza/Gráficos) que estavam na tela continuam.
+        {% if not shared_view %}
+        const palcoUrl = {{ url_for('dashboard.categorias_palco')|tojson }};
+        async function atualizarPalco() {
+            try {
+                const response = await fetch(palcoUrl, { headers: { Accept: 'text/html' }, credentials: 'same-origin' });
+                if (!response.ok) return;
+                const html = await response.text();
+                const atual = root.querySelector('.galint-category-stage');
+                const molde = document.createElement('template');
+                molde.innerHTML = html.trim();
+                const novo = molde.content.querySelector('.galint-category-stage');
+                if (!atual || !novo) return;
+                atual.replaceWith(novo);
+                if (window.twemoji) window.twemoji.parse(novo, { folder: 'svg', ext: '.svg' });
+                setSlide(activeIndex);
+            } catch (error) { /* tenta de novo no próximo minuto */ }
+        }
+        window.setInterval(atualizarPalco, 60000);
+        {% endif %}
     }());
 </script>
 {% endif %}
@@ -3569,6 +3366,15 @@
 
                 setSelectedKeys(group.key, failedKeys);
 
+                // 01/12/2026 ("está demorando muito para dar baixa"): tudo certo, o modal fecha na hora e os cartões
+                // se atualizam por trás, sem segurar a tela esperando a lista inteira de custódia voltar.
+                if (!failures.length) {
+                    activeCustodyModalGroupKey = null;
+                    custodyModalInstance?.hide();
+                    load();
+                    return;
+                }
+
                 await load();
 
                 const updatedGroup = getCurrentGroupByKey(group.key);
@@ -3693,98 +3499,76 @@
             
             const fragment = document.createDocumentFragment();
             groups.forEach((group) => {
-                const wrapper = document.createElement('div');
-                wrapper.className = 'galint-custody-card';
+                // 01/12/2026 (pedido do usuário): todos os cartões com a mesma altura, não importa quantas ferramentas a
+                // pessoa tenha. Nome, local e descrição numa linha; fotos passando (setas e pontinhos até 8, acima disso o
+                // contador 3/12); três números numa linha. Os ganchos js-custody-* da galeria e do modal são os mesmos.
+                const wrapper = document.createElement('article');
+                wrapper.className = 'gc-card';
                 const visualState = getGroupVisualState(group);
-
-                if (visualState === 'late') {
-                    wrapper.classList.add('atrasada');
-                    wrapper.classList.add('pulse-alert-red');
-                } else if (visualState === 'attention') {
-                    wrapper.classList.add('alert-yellow');
-                    wrapper.classList.add('pulse-alert-yellow');
-                }
+                if (visualState === 'late') wrapper.classList.add('is-late');
+                else if (visualState === 'attention') wrapper.classList.add('is-attention');
 
                 const orderedItems = getOrderedItems(group);
                 const persistedFocusKey = focusedToolsByGroup.get(group.key);
                 const focusKey = orderedItems.some((item) => getItemKey(item) === persistedFocusKey)
                     ? persistedFocusKey
                     : (orderedItems[0] ? getItemKey(orderedItems[0]) : '');
-                const totalToolsLabel = formatToolCount(group.totalTools);
-                const locationsLabel = escapeHtml(formatLocations(group.locations));
+                const nome = group.usuario || 'Colaborador';
+                const iniciais = nome.split(/\s+/).filter(Boolean).map((parte) => parte[0]).filter((letra) => /[a-zà-ú]/i.test(letra));
+                const iniciaisTexto = ((iniciais[0] || '?') + (iniciais.length > 1 ? iniciais[iniciais.length - 1] : '')).toUpperCase();
+                const locais = Array.isArray(group.locations) ? group.locations : [];
+                const localTexto = locais.length ? `${locais[0]}${locais.length > 1 ? ` +${locais.length - 1}` : ''}` : 'Sem local informado';
+                const mostraPontos = orderedItems.length > 1 && orderedItems.length <= 8;
 
-                let statusBadge = `<span class="galint-custody-badge"><i class="bi bi-tools"></i>${totalToolsLabel}</span>`;
+                let statusBadge = `<span class="gc-status"><i class="bi bi-shield-check"></i>Em dia</span>`;
                 if (visualState === 'late') {
-                    statusBadge = `<span class="galint-custody-badge atrasada"><i class="bi bi-exclamation-circle"></i>${formatPendingCount(group.overdueCount)}</span>`;
+                    statusBadge = `<span class="gc-status is-late"><i class="bi bi-exclamation-circle"></i>${escapeHtml(formatPendingCount(group.overdueCount))}</span>`;
                 } else if (visualState === 'attention') {
-                    statusBadge = `<span class="galint-custody-badge atencao"><i class="bi bi-clock-history"></i>${formatDays(group.maxDays)}</span>`;
+                    statusBadge = `<span class="gc-status is-attention"><i class="bi bi-clock-history"></i>${escapeHtml(formatDays(group.maxDays))}</span>`;
                 }
 
                 wrapper.innerHTML = `
-                    <div class="galint-custody-header">
-                        <div class="galint-custody-header-main">
-                            <div class="galint-custody-overline"><i class="bi bi-shield-check"></i> Custódia diária</div>
-                            <h3 class="galint-custody-employee">${escapeHtml(group.usuario)}</h3>
-                            <div class="galint-custody-subtext">${totalToolsLabel} em posse para baixa direta</div>
+                    <header class="gc-head">
+                        <span class="gc-avatar" aria-hidden="true">${escapeHtml(iniciaisTexto)}</span>
+                        <div class="gc-who">
+                            <strong title="${escapeHtml(nome)}">${escapeHtml(nome)}</strong>
+                            <span>${escapeHtml(formatToolCount(group.totalTools))} em posse</span>
                         </div>
                         ${statusBadge}
+                    </header>
+                    <div class="gc-gallery">
+                        ${orderedItems.map((item, index) => `
+                            <button type="button" class="gc-slide js-custody-gallery-slide ${getItemKey(item) === focusKey ? 'is-visible' : ''}" data-tool-key="${escapeHtml(getItemKey(item))}" aria-label="Abrir baixa de ${escapeHtml(item.descricao || 'ferramenta')}">
+                                ${item.foto_url
+                                    ? `<img src="${escapeHtml(item.foto_url)}" alt="" loading="lazy">`
+                                    : `<span class="gc-slide-empty"><i class="bi bi-tools"></i></span>`}
+                                <span class="gc-slide-count">${index + 1}/${orderedItems.length}</span>
+                                <span class="gc-slide-info">
+                                    <strong>${escapeHtml(item.descricao || 'Ferramenta não identificada')}</strong>
+                                    <small>${escapeHtml(formatDays(item.dias_em_uso))} · Qtd ${escapeHtml(item.quantidade || 0)}</small>
+                                </span>
+                            </button>
+                        `).join('')}
+                        ${orderedItems.length > 1 ? `
+                            <button type="button" class="gc-nav gc-nav-prev js-custody-gallery-prev" aria-label="Ferramenta anterior"><i class="bi bi-chevron-left"></i></button>
+                            <button type="button" class="gc-nav gc-nav-next js-custody-gallery-next" aria-label="Próxima ferramenta"><i class="bi bi-chevron-right"></i></button>
+                        ` : ''}
                     </div>
-                    <div class="galint-custody-hero">
-                        <div class="galint-custody-gallery">
-                            <div class="galint-custody-gallery-frame">
-                                ${orderedItems.map((item, index) => `
-                                    <button type="button" class="galint-custody-gallery-slide js-custody-gallery-slide ${getItemKey(item) === focusKey ? 'is-visible' : ''}" data-tool-key="${escapeHtml(getItemKey(item))}" aria-label="Abrir baixa de ${escapeHtml(item.descricao || 'ferramenta')}">
-                                        ${item.foto_url
-                                            ? `<img src="${escapeHtml(item.foto_url)}" alt="${escapeHtml(item.descricao || 'Ferramenta')}" loading="lazy">`
-                                            : `<div class="galint-custody-gallery-placeholder"><i class="bi bi-image"></i><span>Sem foto desta ferramenta</span></div>`}
-                                        <div class="galint-custody-gallery-overlay">
-                                            <span class="galint-custody-gallery-chip">${index + 1}/${orderedItems.length}</span>
-                                            <strong>${escapeHtml(item.descricao || 'Ferramenta não identificada')}</strong>
-                                            <span>${escapeHtml(formatDays(item.dias_em_uso))} • Qtd ${escapeHtml(item.quantidade || 0)}</span>
-                                        </div>
-                                    </button>
-                                `).join('')}
-                            </div>
-                            ${orderedItems.length > 1 ? `
-                                <div class="galint-custody-gallery-controls">
-                                    <button type="button" class="galint-custody-gallery-nav js-custody-gallery-prev" aria-label="Foto anterior"><i class="bi bi-chevron-left"></i></button>
-                                    <div class="galint-custody-gallery-dots">
-                                        ${orderedItems.map((item) => `
-                                            <button type="button" class="galint-custody-gallery-dot js-custody-gallery-dot ${getItemKey(item) === focusKey ? 'is-active' : ''}" data-tool-key="${escapeHtml(getItemKey(item))}" aria-label="Ir para foto de ${escapeHtml(item.descricao || 'ferramenta')}"></button>
-                                        `).join('')}
-                                    </div>
-                                    <button type="button" class="galint-custody-gallery-nav js-custody-gallery-next" aria-label="Próxima foto"><i class="bi bi-chevron-right"></i></button>
-                                </div>
-                            ` : ''}
-                        </div>
-                        <div class="galint-custody-summary">
-                            <div class="galint-custody-quick-stats">
-                                <div class="galint-custody-quick-stat">
-                                    <span class="galint-custody-quick-label">Ferramentas</span>
-                                    <strong class="galint-custody-quick-value">${group.totalTools}</strong>
-                                    <span class="galint-custody-quick-note">itens em posse</span>
-                                </div>
-                                <div class="galint-custody-quick-stat">
-                                    <span class="galint-custody-quick-label">Maior prazo</span>
-                                    <strong class="galint-custody-quick-value">${formatDays(group.maxDays)}</strong>
-                                    <span class="galint-custody-quick-note">mais antiga em aberto</span>
-                                </div>
-                                <div class="galint-custody-quick-stat is-wide ${group.overdueCount ? 'is-alert' : ''}">
-                                    <span class="galint-custody-quick-label">Pendências</span>
-                                    <strong class="galint-custody-quick-value">${group.overdueCount ? `${group.overdueCount} acima do prazo` : 'Sem pendências'}</strong>
-                                    <span class="galint-custody-quick-note">somente diárias acima do prazo</span>
-                                </div>
-                            </div>
-                            <div class="galint-custody-location-pill">
-                                <i class="bi bi-geo-alt"></i>
-                                <div><strong class="d-block text-white mb-1">Locais ativos</strong>${locationsLabel}</div>
-                            </div>
-                        </div>
+                    <div class="gc-dots">
+                        ${mostraPontos ? orderedItems.map((item) => `
+                            <button type="button" class="gc-dot js-custody-gallery-dot ${getItemKey(item) === focusKey ? 'is-active' : ''}" data-tool-key="${escapeHtml(getItemKey(item))}" aria-label="Ver ${escapeHtml(item.descricao || 'ferramenta')}"></button>
+                        `).join('') : ''}
                     </div>
-                    <div class="galint-custody-actions">
-                        <a href="/controle-ferramentas/funcionario/${encodeURIComponent(group.matricula_full || group.matricula || '')}" class="galint-custody-btn galint-custody-btn-secondary">Ver ficha</a>
-                        <button type="button" data-group-key="${escapeHtml(group.key)}" class="galint-custody-btn galint-custody-btn-primary js-custody-open-modal">Baixar / devolver</button>
+                    <div class="gc-stats">
+                        <div><span>Ferramentas</span><strong>${group.totalTools}</strong></div>
+                        <div><span>Maior prazo</span><strong>${escapeHtml(formatDays(group.maxDays))}</strong></div>
+                        <div class="${group.overdueCount ? 'is-alert' : ''}"><span>Pendências</span><strong>${group.overdueCount || 0}</strong></div>
                     </div>
+                    <div class="gc-local" title="${escapeHtml(locais.join(', ') || 'Sem local informado')}"><i class="bi bi-geo-alt"></i><span>${escapeHtml(localTexto)}</span></div>
+                    <footer class="gc-actions">
+                        <a href="/controle-ferramentas/funcionario/${encodeURIComponent(group.matricula_full || group.matricula || '')}" class="gc-btn gc-btn-ghost">Ver ficha</a>
+                        <button type="button" data-group-key="${escapeHtml(group.key)}" class="gc-btn gc-btn-primary js-custody-open-modal">Baixar / devolver</button>
+                    </footer>
                 `;
 
                 wrapper.querySelectorAll('.js-custody-gallery-slide').forEach((slideButton) => {
@@ -3901,14 +3685,11 @@
 </script>
 <script>
     (function () {
-        const monthNames = [
-            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-        ];
-        const monthIcons = [
-            '❄️', '🎭', '☘️', '🌷', '🌸', '☀️',
-            '🏖️', '🏝️', '🍂', '🎃', '🦃', '🎄'
-        ];
+        // Cartão do relógio (01/12/2026): mês, dia, ícone e cor saem da mesma lista do servidor (views/dashboard.py).
+        const calendar = {{ dashboard_calendar_js|tojson }};
+        const monthNames = calendar.months;
+        const monthThemes = calendar.themes;
+        const weekdays = calendar.weekdays;
 
         function two(n) { return String(n).padStart(2, '0'); }
 
@@ -3916,6 +3697,12 @@
         const clockEl = document.getElementById('dashboard-clock');
         const monthNameEl = document.getElementById('dashboard-month-name');
         const monthIconEl = document.getElementById('dashboard-month-icon');
+        const monthAbbrEl = document.getElementById('dashboard-month-abbr');
+        const monthNoteEl = document.getElementById('dashboard-month-note');
+        const monthBoxEl = document.getElementById('dashboard-month-box');
+        const dayEl = document.getElementById('dashboard-day');
+        const yearEl = document.getElementById('dashboard-year');
+        const dateLongEl = document.getElementById('dashboard-date-long');
 
         let serverOffsetMs = 0;
         const serverNowIso = (clockEl && clockEl.dataset.serverNow) || (monthContainerEl && monthContainerEl.dataset.serverNow) || '';
@@ -3934,8 +3721,19 @@
             if (clockEl) clockEl.textContent = `${h}:${m}:${s}`;
 
             const monthIdx = now.getMonth();
-            if (monthNameEl) monthNameEl.textContent = monthNames[monthIdx] || '';
-            if (monthIconEl) monthIconEl.textContent = monthIcons[monthIdx] || '';
+            const theme = monthThemes[monthIdx] || {};
+            const monthName = monthNames[monthIdx] || '';
+            if (monthNameEl) monthNameEl.textContent = monthName;
+            if (monthIconEl) monthIconEl.textContent = theme.icon || '';
+            if (monthAbbrEl) monthAbbrEl.textContent = theme.abbr || '';
+            if (monthNoteEl) monthNoteEl.textContent = theme.note || '';
+            if (monthBoxEl && theme.color) monthBoxEl.style.setProperty('--gd-month-color', theme.color);
+            if (dayEl) dayEl.textContent = two(now.getDate());
+            if (yearEl) yearEl.textContent = String(now.getFullYear());
+            if (dateLongEl) {
+                const weekday = weekdays[(now.getDay() + 6) % 7] || '';  // getDay(): domingo = 0
+                dateLongEl.textContent = `${weekday}, ${now.getDate()} de ${monthName.toLowerCase()} de ${now.getFullYear()}`;
+            }
         }
 
         updateClockAndMonth();
@@ -3989,6 +3787,84 @@
                 }
             });
         }
+    }());
+</script>
+<script>
+    // Destaques (01/12/2026): o ranking passa um colaborador por vez (6 s), como no segundo monitor; as saídas de
+    // hoje e o ranking se atualizam sozinhos a cada minuto (só com login; a visão compartilhada fica como abriu).
+    (function () {
+        const stage = document.getElementById('gd-rank-stage');
+        const dotsEl = document.getElementById('gd-rank-dots');
+        let index = 0;
+        let timer = null;
+
+        function escapeHtml(value) {
+            const div = document.createElement('div');
+            div.textContent = value == null ? '' : String(value);
+            return div.innerHTML;
+        }
+
+        function show(next) {
+            const slides = stage ? Array.from(stage.querySelectorAll('[data-slide]')) : [];
+            const dots = dotsEl ? Array.from(dotsEl.children) : [];
+            if (!slides.length) return;
+            index = (next + slides.length) % slides.length;
+            slides.forEach((slide, i) => slide.classList.toggle('is-active', i === index));
+            dots.forEach((dot, i) => dot.classList.toggle('is-active', i === index));
+        }
+
+        function startRotation() {
+            clearInterval(timer);
+            const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (!reduce) timer = setInterval(() => show(index + 1), 6000);
+        }
+
+        function renderRanking(ranking) {
+            if (!stage || !dotsEl) return;
+            if (!ranking.length) {
+                stage.innerHTML = '<div class="gd-rank-empty">Sem retiradas de material neste mês.</div>';
+                dotsEl.innerHTML = '';
+                return;
+            }
+            stage.innerHTML = ranking.map((pessoa) => {
+                const avatar = pessoa.foto_url
+                    ? `<img src="${escapeHtml(pessoa.foto_url)}" alt="" loading="lazy">`
+                    : `<span>${escapeHtml(pessoa.iniciais)}</span>`;
+                const plural = Number(pessoa.retiradas) === 1 ? 'retirada' : 'retiradas';
+                return `<div class="gd-rank-slide" data-slide><div class="gd-rank-avatar">${avatar}<b class="gd-rank-pos gd-pos-${pessoa.posicao}">${pessoa.posicao}º</b></div>`
+                    + `<div class="gd-rank-text"><strong class="gd-rank-name">${escapeHtml(pessoa.nome)}</strong><span class="gd-rank-count">${pessoa.retiradas} ${plural} no mês</span></div></div>`;
+            }).join('');
+            dotsEl.innerHTML = ranking.map(() => '<span></span>').join('');
+            show(Math.min(index, ranking.length - 1));
+        }
+
+        function setText(id, value) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value;
+        }
+
+        async function refresh() {
+            try {
+                const response = await fetch({{ url_for('dashboard.destaques_json')|tojson }}, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                if (!response.ok) return;
+                const data = await response.json();
+                const sh = data.saidas_hoje || {};
+                setText('gd-saidas-total', sh.total ?? 0);
+                setText('gd-saidas-colab', sh.colaboradores ?? 0);
+                setText('gd-saidas-itens', sh.itens ?? 0);
+                setText('gd-saidas-ultima', sh.ultima || '—');
+                setText('gd-saidas-ontem', sh.ontem ?? 0);
+                const unit = document.querySelector('#gd-saidas .gd-value-unit');
+                if (unit) unit.textContent = Number(sh.total) === 1 ? 'saída' : 'saídas';
+                renderRanking(Array.isArray(data.ranking) ? data.ranking : []);
+            } catch (error) { /* tenta de novo no próximo minuto */ }
+        }
+
+        show(0);
+        startRotation();
+        {% if not shared_view %}
+        setInterval(refresh, 60000);
+        {% endif %}
     }());
 </script>
 <script>

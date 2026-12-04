@@ -1,49 +1,123 @@
 {% extends "base.html" %}
 {% block title %}Itens{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-modais-claros.css', v='20261202b') }}">
+<style>
+    /* 02/12/2026: Itens cadastrados no padrão da Documentos Fiscais (pedido do usuário: "sem verbosidade, formulários
+       compactos alinhados"). Os cartões escuros de categoria viraram uma tabela; os modais e o JS são os mesmos. */
+    .inv-gf { max-width: none; }
+    .inv-gf .gf-tabs-end .btn { position: relative; }
+    .inv-gf .gf-tabs-end .badge { font-size: 0.65rem; }
+    .inv-gf #inventory-search-results { width: 100%; }
+    .inv-gf tr[data-categoria-linha] { cursor: pointer; }
+    .inv-gf .inv-saldo { white-space: normal; }
+    /* Cards estilo KPI pizza (02/12/2026) */
+    .inv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+    .inv-card { background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 6px; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+    .inv-card:hover, .inv-card:focus { border-color: var(--gf-accent); outline: none; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); }
+    .inv-card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .inv-card-nome { font-weight: 700; color: var(--gf-text); }
+    .inv-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+    .inv-card-meio { display: flex; gap: 14px; align-items: center; }
+    .inv-ring { --p: 0; --c: var(--gf-accent); flex: 0 0 86px; width: 86px; height: 86px; border-radius: 50%;
+        background: conic-gradient(var(--c) calc(var(--p) * 1%), #e9edf2 0); display: grid; place-items: center; }
+    .inv-ring > div { width: 64px; height: 64px; border-radius: 50%; background: var(--gf-panel); display: grid; place-items: center; text-align: center; line-height: 1.05; }
+    .inv-ring strong { font-size: 1rem; color: var(--gf-text); display: block; }
+    .inv-ring span { font-size: 0.62rem; color: var(--gf-muted); }
+    .inv-legenda { flex: 1; display: grid; gap: 3px; font-size: 0.82rem; }
+    .inv-legenda > div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dashed var(--gf-panel-line); padding-bottom: 2px; }
+    .inv-legenda span { color: var(--gf-muted); }
+    .inv-fotos { display: flex; gap: 5px; align-items: center; min-height: 42px; }
+    .inv-fotos img { width: 42px; height: 42px; border-radius: 6px; object-fit: cover; border: 1px solid var(--gf-panel-line); background: #f1f3f5; }
+    .inv-mais { font-size: 0.75rem; color: var(--gf-muted); }
+    .inv-card .inv-saldo { font-size: 0.78rem; }
+    /* O tema escuro do sistema pinta span/strong de claro; aqui o texto é escuro sobre o branco. */
+    .inv-gf .inv-card :is(.inv-legenda span, .inv-ring span, .inv-mais, .inv-saldo) { color: #6b7280 !important; }
+    .inv-gf .inv-card :is(.inv-legenda strong:not(.text-warning), .inv-ring strong, .inv-card-nome) { color: #1f2937 !important; }
+    .inv-gf .form-check-label { color: #1f2937 !important; }
+    /* Verbosidade zero nos modais (regra do usuário, 02/12/2026): dicas e textos de ajuda saem. */
+    .modal :is(.photo-assistant-subtitle, .photo-assistant-inline-hint, .photo-assistant-kicker, .form-text, .scope-report-subtitle) { display: none !important; }
+</style>
+{% endblock %}
+{% block page_header %}{% endblock %}
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-    <h1 class="h3 mb-0">Itens cadastrados</h1>
-    <div class="d-flex gap-2 flex-wrap">
-        {% if endpoint_exists('inventory.purchase_projection_page') %}
-        <a class="btn btn-outline-success" href="{{ url_for('inventory.purchase_projection_page') }}">Projeção de Compras</a>
-        {% endif %}
-        {% if can_edit_items and endpoint_exists('inventory.barcode_studio_page') %}
-        <a class="btn btn-outline-light" href="{{ url_for('inventory.barcode_studio_page') }}">
-            <i class="bi bi-upc-scan me-1"></i> Editor de Etiquetas
-        </a>
-        {% endif %}
-        {% if can_create %}
-        <button class="btn btn-outline-warning position-relative" type="button" data-bs-toggle="modal" data-bs-target="#preRegisteredModal">
-            PRÉ CADASTRADOS
-            <span
-                class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger {% if not pre_registered_counts.documents %}d-none{% endif %}"
-                id="preRegisteredButtonBadge"
-                title="{{ pre_registered_counts.items }} item(ns) pendente(s) em {{ pre_registered_counts.documents }} documento(s)"
-            >{{ pre_registered_counts.documents }}</span>
-        </button>
-        {% endif %}
-        {% if can_manage %}
-        <a class="btn btn-outline-info" href="{{ url_for('inventory.category_admin') }}">Categorias</a>
-        {% endif %}
+{% set _cats = category_cards or [] %}
+<div class="gf inv-gf">
+    <nav class="gf-tabs" aria-label="Itens">
+        <a class="active" href="{{ url_for('inventory.list_items') }}"><i class="bi bi-box-seam me-1"></i>Itens cadastrados <span class="gf-chip">{{ _cats|map(attribute='total')|map('default', 0, true)|sum }}</span></a>
+        <div class="gf-tabs-end">
+            {% if endpoint_exists('inventory.purchase_projection_page') %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.purchase_projection_page') }}"><i class="bi bi-graph-up-arrow me-1"></i>Projeção</a>
+            {% endif %}
+            {# 26/11/2026: "Editor de Etiquetas" ficou só no menu lateral; no lugar, os itens zerados (fora da busca). #}
+            <button class="btn btn-outline-danger btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#zeroItemsModal">
+                Zerados
+                <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger d-none" id="zeroItemsBadge"></span>
+            </button>
+            {% if can_create %}
+            <button class="btn btn-outline-warning btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#preRegisteredModal">
+                Pré-cadastrados
+                <span
+                    class="position-absolute top-0 start-100 translate-middle badge rounded-pill text-bg-danger {% if not pre_registered_counts.documents %}d-none{% endif %}"
+                    id="preRegisteredButtonBadge"
+                    title="{{ pre_registered_counts.items }} item(ns) pendente(s) em {{ pre_registered_counts.documents }} documento(s)"
+                >{{ pre_registered_counts.documents }}</span>
+            </button>
+            {% endif %}
+            {% if can_manage %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.category_admin') }}"><i class="bi bi-tags me-1"></i>Categorias</a>
+            {% if _cats %}<button class="btn btn-outline-success btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#scopeReportModal"><i class="bi bi-file-earmark-excel me-1"></i>Escopo</button>{% endif %}
+            {% endif %}
+        </div>
+    </nav>
+
+    <div class="gf-panel gf-toolbar mb-2" data-inventory-search>
+        <div style="flex: 1 1 20rem">
+            <input class="form-control" type="search" id="inventory-search" placeholder="Descrição, marca ou código"
+                autocomplete="off" spellcheck="false" aria-label="Buscar item">
+        </div>
+        <span class="gf-muted align-self-center" id="inventory-search-badge">0 resultado</span>
+        <button class="btn btn-outline-secondary btn-sm" type="button" id="inventory-search-clear" aria-label="Limpar busca"><i class="bi bi-x-lg"></i></button>
+        <div id="inventory-search-results" class="list-group d-none" aria-live="polite"></div>
     </div>
 </div>
 
-<div class="section-panel mb-5" data-inventory-search>
-    <div class="d-flex justify-content-between flex-wrap gap-2 align-items-end mb-2">
-        <div>
-            <h3 class="h5 mb-1">Busca rápida</h3>
-            <p class="text-muted small mb-0">Digite o nome, a marca ou escaneie o código de barras e pressione Enter para abrir o
-                item.</p>
+{# Itens zerados (26/11/2026): fora da busca e das categorias; aqui com NFs, datas de entrada e "+ PROJEÇÃO".
+   Na mesma janela, os itens com saída contada duas vezes (services/saida_dobrada.py) e a correção. #}
+<style>
+    #zeroItemsModal .zero-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid rgba(148, 163, 184, 0.22); }
+    #zeroItemsModal .zero-thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; }
+    #zeroItemsModal .zero-thumb--empty { display: flex; align-items: center; justify-content: center; background: rgba(148, 163, 184, 0.15); }
+    #zeroItemsModal .zero-name { font-weight: 700; text-align: left; background: none; border: 0; padding: 0; color: inherit; }
+    #zeroItemsModal .zero-meta { font-size: 0.78rem; opacity: 0.75; }
+    #zeroItemsModal .zero-chip { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); margin: 2px 4px 0 0; white-space: nowrap; }
+    #zeroItemsModal .zero-chip--dobro { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+    #zeroItemsModal .zero-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    #zeroItemsModal .zero-saldo { font-weight: 800; min-width: 64px; text-align: right; }
+    #zeroItemsModal .zero-saldo--neg { color: #dc2626; }
+    @media (max-width: 576px) { #zeroItemsModal .zero-row { grid-template-columns: 44px minmax(0, 1fr); } #zeroItemsModal .zero-actions { grid-column: 1 / -1; justify-content: flex-start; } }
+</style>
+<div class="modal fade" id="zeroItemsModal" tabindex="-1" aria-labelledby="zeroItemsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="zeroItemsModalLabel">ITENS ZERADOS</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body pt-2">
+                <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Lista">
+                        <button type="button" class="btn btn-outline-danger active" data-zero-tab="zerados">ZERADOS <span data-zero-count="zerados"></span></button>
+                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="dobradas">SAÍDA EM DOBRO <span data-zero-count="dobradas"></span></button>
+                    </div>
+                    <input class="form-control form-control-sm flex-grow-1" type="search" id="zeroItemsSearch" placeholder="BUSCAR" autocomplete="off" style="max-width: 360px;">
+                </div>
+                <div id="zeroItemsStatus" class="small text-muted"></div>
+                <div id="zeroItemsList"></div>
+            </div>
         </div>
-        <button class="btn btn-outline-light btn-sm" type="button" id="inventory-search-clear"
-            aria-label="Limpar busca">Limpar</button>
     </div>
-    <div class="input-group input-group-lg">
-        <input class="form-control" type="search" id="inventory-search" placeholder="Buscar por descrição, marca ou código"
-            autocomplete="off" spellcheck="false">
-        <span class="input-group-text" id="inventory-search-badge">0 resultado</span>
-    </div>
-    <div id="inventory-search-results" class="list-group mt-3 d-none" aria-live="polite"></div>
 </div>
 
 {% if category_cards %}
@@ -733,6 +807,31 @@
         flex: 1 1 auto;
     }
 
+    /* 02/12/2026: ficha do item no mesmo modal (clique no item). */
+    #categoryModal .category-modal-list [data-item-card] { cursor: pointer; }
+    #categoryModal .item-ficha { color: #1f2937; }
+    #categoryModal .item-ficha :is(strong, h6, td, th, span) { color: inherit; }
+    #categoryModal .ficha-topo { display: flex; align-items: center; gap: .75rem; margin-bottom: .6rem; }
+    #categoryModal .ficha-foto { width: 64px; height: 64px; object-fit: contain; border: 1px solid #dfe4ea; border-radius: 6px; background: #fff; flex: none; }
+    #categoryModal .ficha-sem-foto { display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 1.4rem; }
+    #categoryModal .ficha-nome { font-weight: 700; font-size: 1.05rem; line-height: 1.2; }
+    #categoryModal .ficha-sub { color: #6b7280 !important; font-size: .82rem; }
+    #categoryModal .ficha-stats { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem; }
+    #categoryModal .ficha-stat { border: 1px solid #dfe4ea; border-radius: 6px; padding: .25rem .6rem; background: #f8fafc; min-width: 6.5rem; }
+    #categoryModal .ficha-stat span { display: block; font-size: .7rem; color: #6b7280 !important; text-transform: uppercase; }
+    #categoryModal .ficha-stat strong { font-size: .95rem; }
+    #categoryModal .ficha-metade { border: 1px solid #dfe4ea; border-radius: 8px; background: #fff; padding: .6rem .7rem; height: 100%; }
+    #categoryModal .ficha-titulo { font-size: .72rem; font-weight: 700; letter-spacing: .04em; color: #4b5563 !important; text-transform: uppercase; margin: .2rem 0 .4rem; }
+    #categoryModal .ficha-nf { border-top: 1px solid #eef1f4; padding: .35rem 0; font-size: .82rem; }
+    #categoryModal .ficha-nf:first-of-type { border-top: 0; }
+    #categoryModal .ficha-nf-linha { display: flex; flex-wrap: wrap; gap: .15rem .6rem; align-items: baseline; }
+    #categoryModal .ficha-chave { font-family: ui-monospace, Consolas, monospace; font-size: .74rem; color: #0e7490 !important; cursor: copy; word-break: break-all; }
+    #categoryModal .ficha-chave.is-copiada { color: #16a34a !important; }
+    #categoryModal .ficha-tabela { width: 100%; font-size: .8rem; margin-bottom: .5rem; }
+    #categoryModal .ficha-tabela th { font-size: .7rem; text-transform: uppercase; color: #6b7280 !important; font-weight: 600; border-bottom: 1px solid #dfe4ea; padding: .2rem .3rem; }
+    #categoryModal .ficha-tabela td { border-bottom: 1px solid #f1f3f6; padding: .25rem .3rem; vertical-align: top; }
+    #categoryModal .ficha-chip { display: inline-block; font-size: .68rem; border-radius: 4px; padding: 0 .35rem; background: #fef3c7; color: #92400e !important; }
+
     .pre-registered-card-head {
         display: flex;
         justify-content: space-between;
@@ -1216,82 +1315,70 @@
         }
     }
 </style>
-<div class="section-panel mb-5">
-    <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-2">
-        <div>
-            <h3 class="mb-1">Estoque por categoria</h3>
-            <p class="text-muted mb-0">Clique em cada card para editar os itens cadastrados nesta categoria.</p>
-        </div>
-        {% if can_manage %}
-        <button class="btn btn-success d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="modal" data-bs-target="#scopeReportModal">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5zM9.5 3A1.5 1.5 0 0 0 11 4.5h2V14a1 1 0 0 1-1 1h-1v-2.5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0-.5.5V15H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h5.5z"/>
-                <path d="M4.5 7.5A.5.5 0 0 1 5 7h1.018l.982 1.566L7.982 7H9a.5.5 0 0 1 .416.777L7.591 10.5l1.825 2.723A.5.5 0 0 1 9 14H7.982L7 12.434 6.018 14H5a.5.5 0 0 1-.416-.777L6.409 10.5 4.584 7.777A.5.5 0 0 1 4.5 7.5"/>
-            </svg>
-            <span>XLS Relatório de Escopo</span>
-        </button>
-        {% endif %}
+{% set _compra = category_cards|map(attribute='valor_estoque_compra_total')|map('default', 0, true)|sum %}
+{% set _repos = category_cards|map(attribute='valor_estoque_reposicao_total')|map('default', 0, true)|sum %}
+{% set _sem_preco = category_cards|map(attribute='itens_sem_preco_compra')|map('default', 0, true)|sum %}
+<div class="gf inv-gf">
+    <div class="gf-stats">
+        <div class="gf-stat"><span>Categorias</span><strong>{{ category_cards|length }}</strong></div>
+        <div class="gf-stat"><span>Itens</span><strong>{{ category_cards|map(attribute='total')|map('default', 0, true)|sum }}</strong></div>
+        <div class="gf-stat is-accent"><span>Valor em estoque (compra)</span><strong>{{ _compra|currency_br }}</strong></div>
+        <div class="gf-stat"><span>Reposição</span><strong>{{ _repos|currency_br }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if _sem_preco else '' }}"><span>Sem preço de compra</span><strong>{{ _sem_preco }}</strong></div>
     </div>
-    <div class="row g-3">
+    {# 02/12/2026: "coloca uma opção deslizante (toggle) entre Lista de categorias como está e cards como era só que
+       estilo kpi pizza" (pedido do usuário). A escolha fica no navegador (localStorage galint-itens-vista). #}
+    <div class="d-flex justify-content-end mb-2">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="invVistaCards" role="switch">
+            <label class="form-check-label" for="invVistaCards">Cards</label>
+        </div>
+    </div>
+    {% set _cores = ['#0ea5e9', '#22c55e', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6', '#ec4899', '#6366f1', '#84cc16', '#f97316', '#06b6d4', '#a855f7'] %}
+    <div class="inv-cards" id="invCards" hidden>
         {% for category in category_cards %}
-        <div class="col-xl-3 col-lg-4 col-md-6">
-            <div class="card h-100 category-card" role="button" tabindex="0" data-category="{{ category.categoria }}">
-                <div class="category-card-head">
-                    <div class="d-flex align-items-start justify-content-between gap-2">
-                        <h5 class="category-title text-truncate" title="{{ category.categoria }}">{{ category.categoria }}</h5>
-                        <div class="category-pill">{{ category.total }} item{% if category.total != 1 %}s{% endif %}
-                        </div>
-                    </div>
-                </div>
-                <div class="card-body category-card-body d-flex flex-column justify-content-between h-100">
-                    <div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Itens na categoria</div>
-                            <p class="category-count">{{ category.total }}</p>
-                        </div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Saldo físico</div>
-                            {% if category.balance_summary_preview %}
-                            <ul class="category-balance-list">
-                                {% for line in category.balance_summary_preview %}
-                                <li>{{ line.display }}</li>
-                                {% endfor %}
-                            </ul>
-                            {% if category.balance_summary_hidden %}
-                            <p class="category-subtitle category-balance-more">+ {{ category.balance_summary_hidden }} unidade(s) adicional(is)</p>
-                            {% endif %}
-                            {% else %}
-                            <p class="category-subtitle">Sem saldo positivo consolidado</p>
-                            {% endif %}
-                        </div>
-                        <div class="category-meta-block">
-                            <div class="category-meta-label">Valor em estoque</div>
-                            {% if category.valor_estoque_compra_total is not none %}
-                            <p class="category-value">{{ category.valor_estoque_compra_total|currency_br }}</p>
-                            {% if category.valor_estoque_reposicao_total is not none %}
-                            <p class="category-subtitle">Reposição: {{ category.valor_estoque_reposicao_total|currency_br }}</p>
-                            {% endif %}
-                            {% if category.itens_sem_preco_compra %}
-                            <p class="category-subtitle">{{ category.itens_sem_preco_compra }} item(ns) sem preço de compra</p>
-                            {% else %}
-                            <p class="category-subtitle">Baseado no custo de compra disponível</p>
-                            {% endif %}
-                            {% elif category.valor_estoque_reposicao_total is not none %}
-                            <p class="category-value">{{ category.valor_estoque_reposicao_total|currency_br }}</p>
-                            <p class="category-subtitle">Sem custo de compra; exibindo valor de reposição</p>
-                            {% if category.itens_sem_preco_reposicao %}
-                            <p class="category-subtitle">{{ category.itens_sem_preco_reposicao }} item(ns) sem preço de reposição</p>
-                            {% endif %}
-                            {% else %}
-                            <p class="category-subtitle">Sem preço de compra disponível</p>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="category-footer small">Clique para abrir a lista de itens e editar.</div>
+        {% set _pct = (((category.valor_estoque_compra_total or 0) / _compra * 100) if _compra else 0) %}
+        {% set _cor = _cores[loop.index0 % (_cores|length)] %}
+        {% set _fotos = (itens or [])|selectattr('categoria', 'equalto', category.categoria)|selectattr('foto_path')|list %}
+        <article class="inv-card" data-categoria-linha data-category="{{ category.categoria }}" role="button" tabindex="0">
+            <div class="inv-card-top">
+                <div class="inv-card-nome"><span class="inv-dot" style="background: {{ _cor }}"></span>{{ category.categoria }}</div>
+                <span class="gf-chip">{{ category.total }}</span>
+            </div>
+            <div class="inv-card-meio">
+                <div class="inv-ring" style="--p: {{ _pct|round(1) }}; --c: {{ _cor }}"><div><strong>{{ _pct|round|int }}%</strong><span>do valor</span></div></div>
+                <div class="inv-legenda">
+                    <div><span>Compra</span><strong>{{ category.valor_estoque_compra_total|currency_br if category.valor_estoque_compra_total is not none else '—' }}</strong></div>
+                    <div><span>Reposição</span><strong>{{ category.valor_estoque_reposicao_total|currency_br if category.valor_estoque_reposicao_total is not none else '—' }}</strong></div>
+                    <div><span>Sem preço</span><strong class="{{ 'text-warning' if category.itens_sem_preco_compra else '' }}">{{ category.itens_sem_preco_compra or 0 }}</strong></div>
                 </div>
             </div>
-        </div>
+            <div class="inv-fotos">
+                {% for item in _fotos[:6] %}<img src="{{ url_for('static', filename=(item.foto_path|string).lstrip('/').replace('static/', '', 1)) }}" alt="" loading="lazy" title="{{ item.descricao }}">{% else %}<span class="gf-muted">—</span>{% endfor %}
+                {% if _fotos|length > 6 %}<span class="inv-mais">+{{ _fotos|length - 6 }}</span>{% endif %}
+            </div>
+            <div class="inv-saldo gf-muted">{% if category.balance_summary_preview %}{{ category.balance_summary_preview|map(attribute='display')|join(' · ') }}{% endif %}</div>
+        </article>
         {% endfor %}
+    </div>
+    <div class="gf-panel p-0" id="invLista">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>Categoria</th><th class="text-end">Itens</th><th>Saldo físico</th><th class="text-end">Valor (compra)</th><th class="text-end">Reposição</th><th class="text-end">Sem preço</th></tr>
+            </thead>
+            <tbody>
+                {% for category in category_cards %}
+                <tr data-categoria-linha data-category="{{ category.categoria }}" role="button" tabindex="0">
+                    <td><strong>{{ category.categoria }}</strong></td>
+                    <td class="text-end">{{ category.total }}</td>
+                    <td class="gf-muted inv-saldo">{% if category.balance_summary_preview %}{{ category.balance_summary_preview|map(attribute='display')|join(' · ') }}{% if category.balance_summary_hidden %} · +{{ category.balance_summary_hidden }}{% endif %}{% else %}—{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ category.valor_estoque_compra_total|currency_br if category.valor_estoque_compra_total is not none else '—' }}</td>
+                    <td class="text-end text-nowrap gf-muted">{{ category.valor_estoque_reposicao_total|currency_br if category.valor_estoque_reposicao_total is not none else '—' }}</td>
+                    <td class="text-end">{% if category.itens_sem_preco_compra %}<span class="gf-chip warn">{{ category.itens_sem_preco_compra }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 </div>
 {% endif %}
@@ -1641,6 +1728,7 @@
                                             <span class="fw-semibold" id="item-valor-reposicao-total">—</span>
                                         </div>
                                     </div>
+                                    <div class="galint-compras-resumo d-none" id="item-compras-resumo"></div>
                                     <div class="text-muted mt-2" id="item-preco-meta" style="font-size: 0.8rem;"></div>
                                 </div>
 
@@ -2447,6 +2535,35 @@
         background: transparent;
         color: inherit;
         text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    /* Foto do item na busca rápida (24/11/2026, pedido do usuário). */
+    .inventory-search-result-photo {
+        flex: 0 0 56px;
+        width: 56px;
+        height: 56px;
+        border-radius: 10px;
+        background: #fff;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        color: var(--galint-neutro-400, #94a3b8);
+        font-size: 1.35rem;
+    }
+
+    .inventory-search-result-photo img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    .inventory-search-result-text {
+        min-width: 0;
     }
 
     .inventory-search-result-main:hover .fw-semibold,
@@ -2902,6 +3019,76 @@
 
     .galint-finance-row span:last-child {
         color: var(--galint-branco, #ffffff);
+    }
+
+    /* Última compra e a anterior (25/11/2026), das linhas de NF do item */
+    .galint-compras-resumo {
+        margin-top: 0.6rem;
+        padding-top: 0.5rem;
+        border-top: 1px solid rgba(148, 163, 184, 0.16);
+        font-size: 0.8rem;
+    }
+
+    .galint-compra {
+        padding: 0.25rem 0;
+    }
+
+    .galint-compra + .galint-compra {
+        border-top: 1px dashed rgba(148, 163, 184, 0.14);
+    }
+
+    .galint-compra-topo {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+
+    .galint-compra-rotulo {
+        color: #9fb6d1;
+        font-size: 0.7rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-right: 0.35rem;
+    }
+
+    .galint-compra-doc {
+        color: #ffffff;
+        font-weight: 800;
+    }
+
+    .galint-compra-preco {
+        color: #ffffff;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .galint-compra-detalhe {
+        color: #d1ddee;
+    }
+
+    .galint-compra-var {
+        display: inline-block;
+        margin-left: 0.3rem;
+        padding: 0 0.35rem;
+        border-radius: 999px;
+        font-size: 0.7rem;
+        font-weight: 800;
+    }
+
+    .galint-compra-var.is-up { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+    .galint-compra-var.is-down { background: rgba(34, 197, 94, 0.22); color: #bbf7d0; }
+    .galint-compra-var.is-same { background: rgba(148, 163, 184, 0.2); color: #e2e8f0; }
+
+    .galint-compras-todas {
+        background: none;
+        border: none;
+        padding: 0;
+        color: #93c5fd;
+        font-weight: 700;
+        font-size: 0.78rem;
+        text-decoration: underline;
     }
 
     #inventoryItemModal .text-muted,
@@ -7138,6 +7325,105 @@
             || (document && !manualDocs.has(document));
     };
 
+    // Cartão Financeiro (25/11/2026). O usuário achou o cloro granulado em "Compra: compra_nf (3740)" e
+    // "atualizado em 16/04/2026" depois de lançar a NF 3891: a NF vinha de campos do item que o Ler NF não
+    // atualizava, e a data era a da REPOSIÇÃO. Agora a última compra e a anterior saem das linhas de NF do
+    // item (o mesmo histórico da aba Histórico), com data de entrada, emissão, fornecedor, quantidade,
+    // preço e a variação; a linha "Compra: ..." do item só aparece se o item não tiver NF no histórico, e a
+    // de reposição só quando há preço ou fonte de reposição.
+    let financeItemShown = null;
+    let purchaseSummaryCode = null;
+
+    const renderFinanceMeta = (item) => {
+        const metaEl = document.getElementById('item-preco-meta');
+        if (!metaEl) return;
+        const compraFonte = (item?.preco_compra_fonte || '').trim();
+        const compraDoc = (item?.preco_compra_documento || '').trim();
+        const reposFonte = (item?.preco_reposicao_fonte || '').trim();
+        const reposUf = (item?.preco_reposicao_uf || '').trim();
+        const reposUpdated = (item?.preco_reposicao_atualizado_em || '').trim();
+        const reposPreco = Number(item?.preco_reposicao_unitario);
+
+        const parts = [];
+        if ((compraFonte || compraDoc) && purchaseSummaryCode !== String(item?.codigo || '')) {
+            parts.push(`Compra: ${escapeHtml(compraFonte || '—')}${compraDoc ? ` (${escapeHtml(compraDoc)})` : ''}`);
+        }
+        if (reposFonte || reposUf || (Number.isFinite(reposPreco) && reposPreco > 0)) {
+            const ufTxt = reposUf ? ` • UF ${escapeHtml(reposUf)}` : '';
+            const dtTxt = reposUpdated ? ` • atualizado em ${escapeHtml(new Date(reposUpdated).toLocaleDateString('pt-BR'))}` : '';
+            parts.push(`Reposição: ${escapeHtml(reposFonte || '—')}${ufTxt}${dtTxt}`);
+        }
+        metaEl.innerHTML = parts.join('<br>');
+    };
+
+    const purchaseSortDate = (registro) => String(registro?.data_recebimento || registro?.data_emissao || registro?.criado_em || '').slice(0, 10);
+
+    const renderPurchaseSummary = (codigo, history) => {
+        const box = document.getElementById('item-compras-resumo');
+        if (!box) return;
+        const compras = (Array.isArray(history) ? history : [])
+            .filter((registro) => String(registro?.tipo_documento || '').trim().toLowerCase() !== 'manual')
+            .sort((a, b) => purchaseSortDate(b).localeCompare(purchaseSortDate(a)) || (Number(b?.id) || 0) - (Number(a?.id) || 0));
+        if (!compras.length) {
+            purchaseSummaryCode = null;
+            box.classList.add('d-none');
+            box.innerHTML = '';
+            if (financeItemShown) renderFinanceMeta(financeItemShown);
+            return;
+        }
+        const docLabel = (registro) => {
+            const tipo = String(registro?.tipo_documento || '').trim().toLowerCase();
+            const prefixo = tipo === 'nf' ? 'NF' : (tipo === 'cupom' ? 'Cupom' : (tipo ? tipo.toUpperCase() : 'Doc.'));
+            return `${prefixo} ${registro?.numero_documento || '—'}`;
+        };
+        const priceText = (registro) => {
+            const valor = Number(registro?.valor_unitario);
+            if (!(valor > 0)) return '';
+            const unidade = String(registro?.unidade_preco_efetiva || registro?.unidade_quantidade_efetiva || '').trim().toLowerCase();
+            return `${formatBrl(valor)}${unidade ? ` / ${escapeHtml(unidade)}` : ''}`;
+        };
+        const variation = (atual, anterior) => {
+            const a = Number(atual?.valor_unitario);
+            const b = Number(anterior?.valor_unitario);
+            const unA = String(atual?.unidade_preco_efetiva || '').toLowerCase();
+            const unB = String(anterior?.unidade_preco_efetiva || '').toLowerCase();
+            if (!(a > 0) || !(b > 0) || unA !== unB) return '';
+            const pct = ((a - b) / b) * 100;
+            if (Math.abs(pct) < 0.05) return '<span class="galint-compra-var is-same">=</span>';
+            const txt = `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
+            return `<span class="galint-compra-var ${pct > 0 ? 'is-up' : 'is-down'}" title="Comparado à compra anterior">${txt}</span>`;
+        };
+        const block = (rotulo, registro, anterior) => {
+            const entrada = formatDocumentHistoryDate(registro?.data_recebimento, registro?.data_emissao || registro?.criado_em);
+            const emissao = registro?.data_emissao ? formatDocumentHistoryDate(registro.data_emissao, null) : '';
+            const detalhes = [
+                escapeHtml(registro?.fornecedor_nome || registro?.cnpj_emitente || ''),
+                escapeHtml(registro?.quantidade_documento_display || ''),
+                emissao && emissao !== entrada ? `emissão ${emissao}` : '',
+                // Nome do produto na NF, quando é outro (26/11/2026).
+                registro?.descricao_nf ? `na NF: ${escapeHtml(registro.descricao_nf)}` : '',
+            ].filter(Boolean).join(' · ');
+            return `
+                <div class="galint-compra">
+                    <div class="galint-compra-topo">
+                        <span><span class="galint-compra-rotulo">${rotulo}</span><span class="galint-compra-doc">${escapeHtml(docLabel(registro))}</span> · ${entrada}</span>
+                        <span class="galint-compra-preco">${priceText(registro)}${anterior ? variation(registro, anterior) : ''}</span>
+                    </div>
+                    ${detalhes ? `<div class="galint-compra-detalhe">${detalhes}</div>` : ''}
+                </div>`;
+        };
+        const [ultima, anterior] = compras;
+        box.innerHTML = block('Última compra', ultima, anterior)
+            + (anterior ? block('Anterior', anterior, compras[2]) : '')
+            + (compras.length > 2 ? `<button type="button" class="galint-compras-todas" data-ver-compras>Todas as compras (${compras.length})</button>` : '');
+        box.classList.remove('d-none');
+        box.querySelector('[data-ver-compras]')?.addEventListener('click', () => {
+            document.querySelector('#inventoryItemModal .galint-tab-btn[data-tab="history"]')?.click();
+        });
+        purchaseSummaryCode = String(codigo || '');
+        if (financeItemShown && String(financeItemShown.codigo || '') === purchaseSummaryCode) renderFinanceMeta(financeItemShown);
+    };
+
     const updateFinanceUI = (item) => {
         const compraEl = document.getElementById('item-preco-compra-unit');
         const reposEl = document.getElementById('item-preco-reposicao-unit');
@@ -7161,22 +7447,8 @@
         totalCompraEl.textContent = formatBrl(totalCompra);
         totalReposEl.textContent = formatBrl(totalRepos);
 
-        const compraFonte = (item?.preco_compra_fonte || '').trim();
-        const compraDoc = (item?.preco_compra_documento || '').trim();
-        const reposFonte = (item?.preco_reposicao_fonte || '').trim();
-        const reposUf = (item?.preco_reposicao_uf || '').trim();
-        const reposUpdated = (item?.preco_reposicao_atualizado_em || '').trim();
-
-        const parts = [];
-        if (compraFonte || compraDoc) {
-            parts.push(`Compra: ${escapeHtml(compraFonte || '—')}${compraDoc ? ` (${escapeHtml(compraDoc)})` : ''}`);
-        }
-        if (reposFonte || reposUf || reposUpdated) {
-            const ufTxt = reposUf ? ` • UF ${escapeHtml(reposUf)}` : '';
-            const dtTxt = reposUpdated ? ` • atualizado em ${escapeHtml(new Date(reposUpdated).toLocaleDateString('pt-BR'))}` : '';
-            parts.push(`Reposição: ${escapeHtml(reposFonte || '—')}${ufTxt}${dtTxt}`);
-        }
-        metaEl.innerHTML = parts.length ? parts.join('<br>') : '—';
+        financeItemShown = item;
+        renderFinanceMeta(item);
 
         if (btnBuscar) {
             btnBuscar.style.display = canManage ? '' : 'none';
@@ -7383,6 +7655,8 @@
                 </tr>
             `;
         }
+        purchaseSummaryCode = null;
+        document.getElementById('item-compras-resumo')?.classList.add('d-none');
 
         historyTbody.innerHTML = `
             <tr>
@@ -7400,6 +7674,7 @@
             }
             renderDocumentHistory(data.document_history || []);
             renderItemInvoices(data.document_history || []);
+            renderPurchaseSummary(codigo, data.document_history || []);
             renderItemHistory(data.history || []);
         } catch (err) {
             if (documentHistoryTbody) {
@@ -8384,10 +8659,23 @@
         }
         updateBadge(matches.length, true);
         const isNumericCode = /^\d{8,}$/.test(query);
+        // Zerado que bate com a busca: uma linha só, que abre os Itens zerados já filtrados.
+        const zeroHidden = countZeroMatches(query);
+        const appendZeroHint = () => {
+            if (!zeroHidden) return;
+            const hint = document.createElement('button');
+            hint.type = 'button';
+            hint.className = 'list-group-item list-group-item-action text-danger fw-bold small';
+            hint.textContent = zeroHidden === 1 ? '1 ZERADO' : `${zeroHidden} ZERADOS`;
+            hint.addEventListener('click', () => window.openZeroItemsModal?.(query));
+            resultsContainer.appendChild(hint);
+        };
 
         if (!matches.length) {
             resultsContainer.classList.remove('d-none');
-            if (canManage && isNumericCode) {
+            if (zeroHidden) {
+                appendZeroHint();
+            } else if (canManage && isNumericCode) {
                 resultsContainer.innerHTML = `
                     <div class="list-group-item">
                         <p class="mb-2">O item com código <strong>${escapeHtml(query)}</strong> não foi encontrado.</p>
@@ -8409,12 +8697,18 @@
                     : `${item.saldo || 0} ${item.unidade || 'unidades'}`);
             const finance = resolveInventorySearchFinance(item);
             const applyValueUrl = canEditItems && item.edit_url ? String(item.edit_url).trim() : '';
+            const photoUrl = buildStableStaticPhotoUrl(item.foto_path, item.ultima_edicao_em || '');
             const row = document.createElement('div');
             row.className = 'list-group-item inventory-search-result-row';
             row.innerHTML = `
                     <button type="button" class="inventory-search-result-main" data-open-item="1">
-                        <div class="fw-semibold">${escapeHtml(item.descricao)}</div>
-                        <div class="small text-muted">Código ${escapeHtml(item.codigo)} • Categoria ${escapeHtml(item.categoria || '—')}${item.marca ? ` • ${escapeHtml(item.marca)}` : ''}</div>
+                        <span class="inventory-search-result-photo">${photoUrl
+                            ? `<img src="${escapeHtml(photoUrl)}" alt="" loading="lazy">`
+                            : '<i class="bi bi-image" aria-hidden="true"></i>'}</span>
+                        <span class="inventory-search-result-text">
+                            <div class="fw-semibold">${escapeHtml(item.descricao)}</div>
+                            <div class="small text-muted">Código ${escapeHtml(item.codigo)} • Categoria ${escapeHtml(item.categoria || '—')}${item.marca ? ` • ${escapeHtml(item.marca)}` : ''}</div>
+                        </span>
                     </button>
                     <div class="inventory-search-result-aside">
                         <span class="badge bg-primary rounded-pill">Saldo ${escapeHtml(saldoDisplay)}</span>
@@ -8428,21 +8722,33 @@
                     </div>
                 `;
             row.querySelector('[data-open-item="1"]')?.addEventListener('click', () => openItemModal(item));
+            // Foto que não carrega (arquivo apagado) vira o ícone, em vez de imagem quebrada.
+            row.querySelector('.inventory-search-result-photo img')?.addEventListener('error', (event) => {
+                event.currentTarget.replaceWith(Object.assign(document.createElement('i'), { className: 'bi bi-image' }));
+            });
             resultsContainer.appendChild(row);
         });
+        appendZeroHint();
     };
 
+    // Zerados ficam fora da busca e das categorias (26/11/2026): moram no botão "Itens zerados".
+    const isZeroItem = (item) => !item?.pre_cadastro_pendente && !(Number(item?.saldo || 0) > 1e-9);
+    const matchesQuery = (item, normalized) => {
+        const description = normalize(item.descricao);
+        const codigo = normalize(item.codigo);
+        const marca = normalize(item.marca);
+        return description.includes(normalized) || codigo.includes(normalized) || marca.includes(normalized);
+    };
     const findMatches = (query) => {
         const normalized = normalize(query);
         if (!normalized) {
             return [];
         }
-        return items.filter((item) => {
-            const description = normalize(item.descricao);
-            const codigo = normalize(item.codigo);
-            const marca = normalize(item.marca);
-            return description.includes(normalized) || codigo.includes(normalized) || marca.includes(normalized);
-        });
+        return items.filter((item) => !isZeroItem(item) && matchesQuery(item, normalized));
+    };
+    const countZeroMatches = (query) => {
+        const normalized = normalize(query);
+        return normalized ? items.filter((item) => isZeroItem(item) && matchesQuery(item, normalized)).length : 0;
     };
 
     const openItemModal = async (item) => {
@@ -8954,13 +9260,13 @@
     };
 
     const renderCategoryModalContent = (category) => {
-        const categoryItems = items.filter((item) => resolveCategoryName(item) === category);
+        const categoryItems = items.filter((item) => resolveCategoryName(item) === category && !isZeroItem(item));
         const totalLabel = categoryItems.length === 1 ? '1 item' : `${categoryItems.length} itens`;
         const listHtml = categoryItems.length
             ? categoryItems.map(renderCategoryItemRow).join('')
             : '<div class="list-group-item text-muted">Nenhum item encontrado nesta categoria.</div>';
         return `
-            <p class="text-muted small mb-2">${escapeHtml(totalLabel)} nesta categoria.</p>
+            <p class="text-muted small mb-2">${escapeHtml(totalLabel)}</p>
             <div class="category-modal-list">${listHtml}</div>
         `;
     };
@@ -9005,13 +9311,204 @@
                 }
             });
         });
+
+        // 02/12/2026: clicar no item (fora dos botões) abre a ficha no mesmo modal.
+        root.querySelectorAll('[data-item-card]').forEach((card) => {
+            card.addEventListener('click', (event) => {
+                if (event.target.closest('a, button, form, input, select, textarea, label')) {
+                    return;
+                }
+                abrirFichaItem(card.getAttribute('data-item-codigo'));
+            });
+        });
     };
+
+    // Ficha do item no modal da categoria (02/12/2026). Pedido do usuário: "AO CLICAR NO ITEM ABRA NESSE MESMO MODAL AS
+    // INFORMAÇÕES DO ITEM, VALOR, NFS, CHAVE DE ACESSO, E NA OUTRA METADE DA TELA DO MODAL, EXIBIRÁ TODOS OS LUGARES ONDE
+    // FOI INSTALADO E POR QUEM FOI". Dados de /itens/api/<codigo>/ficha (services/item_ficha.py).
+    const fichaMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const fichaNumero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
+    const moedaFicha = (valor) => (valor === null || valor === undefined || valor === '') ? '—' : fichaMoeda.format(Number(valor) || 0);
+    const qtdFicha = (valor, unidade) => fichaNumero.format(Number(valor) || 0) + (unidade ? ' ' + unidade : '');
+    const botoesDaCategoria = [reportPdfBtn, categoryPriceBatchBtn, deleteCategoryBtn].filter(Boolean);
+    const FICHA_MAX_MOVIMENTOS = 300;
+    let posicaoDaLista = 0;
+
+    const modoFicha = (ativo) => {
+        botoesDaCategoria.forEach((botao) => botao.classList.toggle('d-none', ativo));
+    };
+
+    const copiarChave = (elemento) => {
+        const texto = elemento.getAttribute('data-copiar') || '';
+        const marcar = () => {
+            elemento.classList.add('is-copiada');
+            setTimeout(() => elemento.classList.remove('is-copiada'), 1200);
+        };
+        if (window.isSecureContext && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(texto).then(marcar).catch(() => null);
+            return;
+        }
+        const campo = document.createElement('textarea');
+        campo.value = texto;
+        campo.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+        document.body.appendChild(campo);
+        campo.select();
+        try { document.execCommand('copy'); marcar(); } catch (erro) { /* sem cópia */ }
+        campo.remove();
+    };
+
+    const voltarParaCategoria = () => {
+        if (!currentCategory) {
+            return;
+        }
+        modoFicha(false);
+        modalTitle.textContent = currentCategory;
+        modalBody.innerHTML = renderCategoryModalContent(currentCategory);
+        bindCategoryModalActions(modalBody);
+        formatLastEdit(modalBody);
+        modalBody.scrollTop = posicaoDaLista;
+    };
+
+    const renderFichaItem = (base, dados) => {
+        const it = dados.item || {};
+        const nfsResumo = dados.resumo_nfs || {};
+        const locaisResumo = dados.resumo_locais || {};
+        const foto = buildStableStaticPhotoUrl(base?.foto_path, base?.ultima_edicao_em || it.codigo);
+        const fotoHtml = foto
+            ? `<img src="${escapeHtml(foto)}" alt="" class="ficha-foto">`
+            : '<div class="ficha-foto ficha-sem-foto"><i class="bi bi-image"></i></div>';
+        const stat = (rotulo, valor, titulo) => `<div class="ficha-stat"${titulo ? ` title="${escapeHtml(titulo)}"` : ''}><span>${escapeHtml(rotulo)}</span><strong>${escapeHtml(valor)}</strong></div>`;
+
+        let estatisticas = stat('Saldo', it.saldo_txt || qtdFicha(it.saldo, it.unidade));
+        if (dados.valores) {
+            estatisticas += stat(it.preco_estimado ? 'Preço un. *' : 'Preço un.', moedaFicha(it.preco), it.preco_estimado ? 'Preço de reposição (sem NF)' : '');
+            estatisticas += stat('Em estoque', moedaFicha(it.valor_estoque));
+            estatisticas += stat('Comprado', moedaFicha(nfsResumo.total_comprado));
+        }
+        estatisticas += stat('NFs', String(nfsResumo.nfs ?? 0));
+
+        const nfsHtml = (dados.nfs || []).map((nf) => {
+            const valores = dados.valores
+                ? `<span class="ms-auto text-nowrap">${escapeHtml(qtdFicha(nf.quantidade, nf.unidade))} × ${escapeHtml(moedaFicha(nf.valor_unitario))} = <strong>${escapeHtml(moedaFicha(nf.valor_total))}</strong></span>`
+                : `<span class="ms-auto text-nowrap">${escapeHtml(qtdFicha(nf.quantidade, nf.unidade))}</span>`;
+            return `
+                <div class="ficha-nf">
+                    <div class="ficha-nf-linha">
+                        <strong>${escapeHtml(nf.tipo)} ${escapeHtml(nf.numero)}</strong>
+                        <span>${escapeHtml(nf.emissao || '—')}</span>
+                        <span>${escapeHtml(nf.fornecedor || '—')}</span>
+                        ${nf.comprovado ? '' : '<span class="ficha-chip">sem comprovação</span>'}
+                        ${valores}
+                    </div>
+                    ${nf.chave ? `<div class="ficha-chave" data-copiar="${escapeHtml(nf.chave)}" role="button" tabindex="0" title="Copiar">${escapeHtml(nf.chave)}</div>` : ''}
+                </div>`;
+        }).join('') || '<div class="text-muted small">Nenhuma NF lançada.</div>';
+
+        const locaisHtml = (dados.locais || []).length ? `
+            <table class="ficha-tabela">
+                <thead><tr><th>Local</th><th class="text-end">Qtd</th><th>Por</th><th>Última</th></tr></thead>
+                <tbody>${dados.locais.map((l) => `
+                    <tr>
+                        <td><strong>${escapeHtml(l.local)}</strong></td>
+                        <td class="text-end text-nowrap">${escapeHtml(l.quantidade_txt || qtdFicha(l.quantidade))}</td>
+                        <td>${escapeHtml((l.colaboradores || []).join(', '))}</td>
+                        <td class="text-nowrap">${escapeHtml((l.ultima || '').slice(0, 10))}</td>
+                    </tr>`).join('')}</tbody>
+            </table>` : '<div class="text-muted small">Nenhuma saída registrada.</div>';
+
+        const movimentos = dados.instalacoes || [];
+        const movimentosHtml = movimentos.length ? `
+            <div class="ficha-titulo">Movimentos</div>
+            <table class="ficha-tabela">
+                <thead><tr><th>Data</th><th>Local</th><th>Colaborador</th><th class="text-end">Qtd</th></tr></thead>
+                <tbody>${movimentos.slice(0, FICHA_MAX_MOVIMENTOS).map((m) => `
+                    <tr>
+                        <td class="text-nowrap">${escapeHtml(m.data || '—')}</td>
+                        <td>${escapeHtml(m.local)}</td>
+                        <td>${escapeHtml(m.colaborador)}</td>
+                        <td class="text-end text-nowrap">${escapeHtml(m.quantidade_txt || qtdFicha(m.quantidade))}</td>
+                    </tr>`).join('')}</tbody>
+            </table>
+            ${movimentos.length > FICHA_MAX_MOVIMENTOS ? `<div class="text-muted small">${FICHA_MAX_MOVIMENTOS} de ${movimentos.length}</div>` : ''}` : '';
+
+        let resumoLocais = stat('Saiu', locaisResumo.saiu_txt || qtdFicha(locaisResumo.saiu));
+        if (Number(locaisResumo.devolvido) > 0) {
+            resumoLocais += stat('Devolvido', locaisResumo.devolvido_txt || qtdFicha(locaisResumo.devolvido));
+        }
+        resumoLocais += stat('Locais', String(locaisResumo.locais ?? 0));
+        resumoLocais += stat('Colaboradores', String(locaisResumo.colaboradores ?? 0));
+
+        return `
+            <div class="item-ficha">
+                <div class="ficha-topo">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-ficha-voltar title="Voltar"><i class="bi bi-arrow-left"></i></button>
+                    ${fotoHtml}
+                    <div>
+                        <div class="ficha-nome">${escapeHtml(it.descricao || it.codigo || '')}</div>
+                        <div class="ficha-sub">${escapeHtml([it.codigo, it.marca, it.categoria].filter(Boolean).join(' · '))}</div>
+                    </div>
+                </div>
+                <div class="row g-2">
+                    <div class="col-lg-6">
+                        <div class="ficha-metade">
+                            <div class="ficha-stats">${estatisticas}</div>
+                            <div class="ficha-titulo">Notas fiscais</div>
+                            ${nfsHtml}
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="ficha-metade">
+                            <div class="ficha-stats">${resumoLocais}</div>
+                            <div class="ficha-titulo">Onde foi instalado</div>
+                            ${locaisHtml}
+                            ${movimentosHtml}
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+    };
+
+    async function abrirFichaItem(codigo) {
+        codigo = String(codigo || '').trim();
+        if (!codigo || !modalBody) {
+            return;
+        }
+        posicaoDaLista = modalBody.scrollTop;
+        modoFicha(true);
+        modalBody.innerHTML = '<div class="item-ficha text-center py-5"><div class="spinner-border spinner-border-sm text-secondary" role="status"></div></div>';
+        modalBody.scrollTop = 0;
+        let dados = null;
+        try {
+            const resposta = await fetch(`/itens/api/${encodeURIComponent(codigo)}/ficha`, {
+                credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+            });
+            dados = await resposta.json();
+            if (!resposta.ok || !dados?.success) {
+                throw new Error(dados?.message || 'Falha ao abrir a ficha.');
+            }
+        } catch (erro) {
+            modalBody.innerHTML = `<div class="item-ficha py-3"><button type="button" class="btn btn-outline-secondary btn-sm me-2" data-ficha-voltar><i class="bi bi-arrow-left"></i></button>${escapeHtml(erro?.message || 'Falha ao abrir a ficha.')}</div>`;
+            modalBody.querySelector('[data-ficha-voltar]')?.addEventListener('click', voltarParaCategoria);
+            return;
+        }
+        modalBody.innerHTML = renderFichaItem(itemsByCode.get(codigo), dados);
+        modalBody.querySelector('[data-ficha-voltar]')?.addEventListener('click', voltarParaCategoria);
+        modalBody.querySelectorAll('[data-copiar]').forEach((chave) => {
+            chave.addEventListener('click', () => copiarChave(chave));
+            chave.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') copiarChave(chave);
+            });
+        });
+    }
+
+    modalElement.addEventListener('hidden.bs.modal', () => modoFicha(false));
 
     function openCategoryModal(card) {
         const category = card.getAttribute('data-category');
         if (!category || !modalTitle || !modalBody) {
             return;
         }
+        modoFicha(false);
         currentCategory = category;
         modalTitle.textContent = category;
         modalBody.innerHTML = renderCategoryModalContent(category);
@@ -9080,7 +9577,27 @@
         });
     }
 
-    document.querySelectorAll('.category-card').forEach((card) => {
+    // 02/12/2026: chave Lista / Cards (KPI pizza); a escolha fica no navegador.
+    (function () {
+        const chave = document.getElementById('invVistaCards');
+        const cards = document.getElementById('invCards');
+        const lista = document.getElementById('invLista');
+        if (!chave || !cards || !lista) return;
+        let vista = 'lista';
+        try { vista = localStorage.getItem('galint-itens-vista') || 'lista'; } catch (erro) { /* navegador sem armazenamento */ }
+        const aplicar = (valor) => {
+            const emCards = valor === 'cards';
+            chave.checked = emCards;
+            cards.hidden = !emCards;
+            lista.hidden = emCards;
+            try { localStorage.setItem('galint-itens-vista', valor); } catch (erro) { /* sem armazenamento */ }
+        };
+        chave.addEventListener('change', () => aplicar(chave.checked ? 'cards' : 'lista'));
+        aplicar(vista);
+    })();
+
+    // 02/12/2026: as categorias viraram linhas de tabela ([data-categoria-linha]); o cartão antigo continua aceito.
+    document.querySelectorAll('.category-card, [data-categoria-linha]').forEach((card) => {
         card.addEventListener('click', () => openCategoryModal(card));
         card.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' || event.key === ' ') {
@@ -9092,7 +9609,7 @@
     formatLastEdit(document);
     if (selectedCategory) {
         const normalizedTarget = normalize(selectedCategory);
-        const match = Array.from(document.querySelectorAll('.category-card')).find((card) => {
+        const match = Array.from(document.querySelectorAll('.category-card, [data-categoria-linha]')).find((card) => {
             const cat = card.getAttribute('data-category');
             return normalize(cat) === normalizedTarget;
         });
@@ -9100,6 +9617,183 @@
             openCategoryModal(match);
         }
     }
+
+    // ---------- Itens zerados (26/11/2026) ----------
+    // Lista vinda de /itens/api/zerados: NF e data das últimas entradas, "+ PROJEÇÃO" e, para o administrador,
+    // "CORRIGIR" a saída contada duas vezes. Antes de o servidor ser religado, a lista sai da própria página.
+    (() => {
+        const modalEl = document.getElementById('zeroItemsModal');
+        const listEl = document.getElementById('zeroItemsList');
+        const statusEl = document.getElementById('zeroItemsStatus');
+        const searchEl = document.getElementById('zeroItemsSearch');
+        const badgeEl = document.getElementById('zeroItemsBadge');
+        if (!modalEl || !listEl) return;
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        const tabs = Array.from(modalEl.querySelectorAll('[data-zero-tab]'));
+        const state = { tab: 'zerados', data: null, loading: null };
+
+        const localZeros = () => items.filter(isZeroItem).map((item) => ({
+            codigo: item.codigo, descricao: item.descricao, categoria: item.categoria, saldo: Number(item.saldo || 0),
+            saldo_display: item.saldo_display, foto_path: item.foto_path, ultima_edicao_em: item.ultima_edicao_em,
+            entradas: [], na_projecao: false, dobro: null,
+        }));
+        const updateBadge = (total) => {
+            if (!badgeEl) return;
+            badgeEl.textContent = total > 999 ? '999+' : String(total);
+            badgeEl.classList.toggle('d-none', !total);
+        };
+        updateBadge(items.filter(isZeroItem).length);
+
+        const fmtDate = (iso) => {
+            const parts = String(iso || '').slice(0, 10).split('-');
+            return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0].slice(2)}` : '';
+        };
+        const fmtNum = (value) => Number(value || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+        const load = async () => {
+            if (state.data) return state.data;
+            if (state.loading) return state.loading;
+            statusEl.textContent = 'CARREGANDO...';
+            state.loading = (async () => {
+                try {
+                    const response = await fetch('/itens/api/zerados', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                    const payload = await readJsonResponse(response);
+                    if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao carregar.');
+                    state.data = payload;
+                } catch (error) {
+                    state.data = { zerados: localZeros(), dobradas: [], pode_corrigir: false, pode_projetar: canEditItems, offline: true };
+                }
+                statusEl.textContent = '';
+                state.loading = null;
+                return state.data;
+            })();
+            return state.loading;
+        };
+
+        const rowHtml = (entry) => {
+            const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
+            const saldo = Number(entry.saldo || 0);
+            const chips = (entry.entradas || []).map((e) =>
+                `<span class="zero-chip">${escapeHtml(e.nf)}${e.data ? ` · ${escapeHtml(fmtDate(e.data))}` : ''}${e.quantidade ? ` · ${escapeHtml(fmtNum(e.quantidade))}${e.unidade ? ` ${escapeHtml(e.unidade)}` : ''}` : ''}</span>`).join('');
+            const semEntrada = state.tab === 'zerados' && !(entry.entradas || []).length && !state.data?.offline ? '<span class="zero-chip">SEM ENTRADA</span>' : '';
+            const dobro = entry.dobro
+                ? `<span class="zero-chip zero-chip--dobro">SAÍDA EM DOBRO · ${escapeHtml(fmtNum(saldo))} → ${escapeHtml(fmtNum(entry.dobro.saldo_corrigido))} ${escapeHtml(String(entry.dobro.unidade || '').toUpperCase())}</span>`
+                : '';
+            const corrigir = entry.dobro && state.data?.pode_corrigir
+                ? `<button type="button" class="btn btn-sm btn-danger" data-zero-fix="${escapeHtml(entry.codigo)}">CORRIGIR</button>` : '';
+            const projetar = state.data?.pode_projetar
+                ? (entry.na_projecao
+                    ? '<button type="button" class="btn btn-sm btn-success" disabled>NA PROJEÇÃO ✓</button>'
+                    : `<button type="button" class="btn btn-sm btn-outline-success" data-zero-cart="${escapeHtml(entry.codigo)}">+ PROJEÇÃO</button>`)
+                : '';
+            return `
+                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
+                    ${photo ? `<img class="zero-thumb" src="${escapeHtml(photo)}" alt="" loading="lazy">` : '<div class="zero-thumb zero-thumb--empty"><i class="bi bi-box"></i></div>'}
+                    <div class="min-w-0">
+                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
+                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
+                        <div>${chips}${semEntrada}${dobro}</div>
+                    </div>
+                    <div class="zero-actions">
+                        <span class="zero-saldo${saldo < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(saldo < -1e-9 || state.tab === 'dobradas' ? fmtNum(saldo) : (entry.saldo_display || '0'))}</span>
+                        ${corrigir}${projetar}
+                    </div>
+                </div>`;
+        };
+
+        const render = () => {
+            const data = state.data || { zerados: [], dobradas: [] };
+            tabs.forEach((tab) => {
+                const key = tab.dataset.zeroTab;
+                const total = (data[key] || []).length;
+                tab.classList.toggle('active', key === state.tab);
+                const count = tab.querySelector('[data-zero-count]');
+                if (count) count.textContent = total;
+                if (key === 'dobradas') tab.classList.toggle('d-none', !total);
+            });
+            updateBadge((data.zerados || []).length);
+            const term = normalize(searchEl?.value || '');
+            const rows = (data[state.tab] || []).filter((entry) => !term || matchesQuery(entry, term));
+            listEl.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<div class="text-muted small py-3">NENHUM ITEM.</div>';
+            listEl.querySelectorAll('img.zero-thumb').forEach((img) => img.addEventListener('error', () => {
+                img.replaceWith(Object.assign(document.createElement('div'), { className: 'zero-thumb zero-thumb--empty', innerHTML: '<i class="bi bi-box"></i>' }));
+            }));
+        };
+
+        const findEntry = (codigo) => [...(state.data?.zerados || []), ...(state.data?.dobradas || [])].filter((e) => String(e.codigo) === String(codigo));
+
+        listEl.addEventListener('click', async (event) => {
+            const open = event.target.closest('[data-zero-open]');
+            if (open) {
+                const item = itemsByCode.get(String(open.dataset.zeroOpen));
+                if (item) {
+                    modal.hide();
+                    openItemModal(item);
+                }
+                return;
+            }
+            const cart = event.target.closest('[data-zero-cart]');
+            if (cart) {
+                cart.disabled = true;
+                try {
+                    const response = await fetch(comparativeCartAddUrl, {
+                        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                        body: JSON.stringify({ codigo: cart.dataset.zeroCart }),
+                    });
+                    const payload = await readJsonResponse(response);
+                    if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao enviar para a projeção.');
+                    findEntry(cart.dataset.zeroCart).forEach((entry) => { entry.na_projecao = true; });
+                    render();
+                } catch (error) {
+                    cart.disabled = false;
+                    statusEl.textContent = String(error?.message || error).toUpperCase();
+                }
+                return;
+            }
+            const fix = event.target.closest('[data-zero-fix]');
+            if (fix) {
+                const entry = findEntry(fix.dataset.zeroFix)[0];
+                if (!entry?.dobro) return;
+                const quando = (entry.dobro.saidas || []).map((s) => `${fmtDate(s.data)}: ${fmtNum(s.quantidade)}${s.local ? ` (${s.local})` : ''}`).join('\n');
+                if (!confirm(`${entry.descricao}\n\nSaídas contadas duas vezes:\n${quando}\n\nSaldo ${fmtNum(entry.saldo)} → ${fmtNum(entry.dobro.saldo_corrigido)}. Corrigir?`)) return;
+                fix.disabled = true;
+                try {
+                    const response = await fetch(`/itens/api/${encodeURIComponent(fix.dataset.zeroFix)}/corrigir-saida-dobrada`, {
+                        method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+                    });
+                    const payload = await readJsonResponse(response);
+                    if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
+                    const local = itemsByCode.get(String(fix.dataset.zeroFix));
+                    if (local) local.saldo = Number(payload.saldo_depois || 0);
+                    state.data = null;
+                    await load();
+                    render();
+                    statusEl.textContent = `${String(entry.descricao || '').toUpperCase()}: SALDO ${fmtNum(payload.saldo_antes)} → ${fmtNum(payload.saldo_depois)}`;
+                } catch (error) {
+                    fix.disabled = false;
+                    statusEl.textContent = String(error?.message || error).toUpperCase();
+                }
+            }
+        });
+
+        tabs.forEach((tab) => tab.addEventListener('click', () => {
+            state.tab = tab.dataset.zeroTab;
+            render();
+        }));
+        searchEl?.addEventListener('input', render);
+        modalEl.addEventListener('show.bs.modal', async () => {
+            listEl.innerHTML = '';
+            await load();
+            render();
+        });
+
+        window.openZeroItemsModal = (query = '') => {
+            if (searchEl) searchEl.value = query;
+            state.tab = 'zerados';
+            modal.show();
+        };
+    })();
     }) ();
 </script>
 {% if request.args.get('open_pre_registered') %}

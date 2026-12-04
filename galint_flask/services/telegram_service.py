@@ -28,6 +28,7 @@ from flask import current_app
 
 
 
+from .operation_visual_payload import human_observation
 from ..extensions import db
 
 from sqlalchemy import exc as sa_exc, func, or_
@@ -75,6 +76,7 @@ from typing import Optional
 from ..utils.action_logger import log_action
 
 from ..utils.time_service import TimeService
+from .telegram_standby import aviso_no_lugar_do_telegram, resposta_em_espera, telegram_em_espera
 
 
 
@@ -474,6 +476,9 @@ class TelegramService:
 
         Usado para recuperar rapidamente após retorno de internet.
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         now = TimeService.now_db()
 
@@ -562,6 +567,9 @@ class TelegramService:
         Regra principal: nunca depender do envio imediato para não perder mensagens.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, message_text, categoria=message_type, chave=idempotency_key, commit=commit)
 
 
 
@@ -808,6 +816,9 @@ class TelegramService:
     def process_outbox(*, limit: int = 50, drain: bool = False) -> dict[str, Any]:
 
         """Processa a fila de mensagens Telegram (pending/failed) com retry/backoff."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
 
 
@@ -1303,6 +1314,9 @@ class TelegramService:
         - Se polling estiver configurado e o thread morrer, tenta reiniciar.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
 
 
@@ -1527,6 +1541,9 @@ class TelegramService:
         Persistimos contagem de tentativas em arquivo (sem migração de banco).
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         if not TelegramService.is_enabled():
 
@@ -1825,6 +1842,9 @@ class TelegramService:
     def test_connection() -> dict[str, Any]:
 
         """Testa conexão com o bot do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1875,6 +1895,9 @@ class TelegramService:
     def set_webhook(webhook_url: str) -> dict[str, Any]:
 
         """Configura webhook do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1917,6 +1940,9 @@ class TelegramService:
     def delete_webhook() -> dict[str, Any]:
 
         """Remove webhook do Telegram."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -1971,6 +1997,9 @@ class TelegramService:
         para getUpdates.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         config = TelegramService.get_config()
 
@@ -2037,6 +2066,9 @@ class TelegramService:
         Suporta `reply_markup` para ReplyKeyboardMarkup/InlineKeyboardMarkup.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, text)
 
         config = TelegramService.get_config()
 
@@ -2130,6 +2162,9 @@ class TelegramService:
     def send_document(chat_id: str, file_path: str, caption: str | None = None) -> dict[str, Any]:
 
         """Envia um arquivo (document) para um chat via Telegram Bot API."""
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, caption or ('Arquivo: ' + os.path.basename(str(file_path))))
 
         config = TelegramService.get_config()
 
@@ -2180,6 +2215,9 @@ class TelegramService:
         reply_markup: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
 
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return aviso_no_lugar_do_telegram(chat_id, caption or '')
         config = TelegramService.get_config()
 
         if not config or not config.bot_token:
@@ -4007,9 +4045,10 @@ class TelegramService:
 
 
 
-            if evento.descricao:
+            obs_humana = human_observation(evento.descricao)
+            if obs_humana:
 
-                msg += f"   💬 Obs: {evento.descricao[:50]}\n"
+                msg += f"   💬 Obs: {obs_humana[:50]}\n"
 
 
 
@@ -4184,6 +4223,10 @@ class TelegramService:
         - `offset_file`: caminho para persistir last_update_id.
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            logger.info('Telegram em espera: o robô (polling) não liga.')
+            return None
 
         if TelegramService._polling_thread and TelegramService._polling_thread.is_alive():
 
@@ -7211,6 +7254,9 @@ class TelegramService:
             - "daily": envia no máximo 1x por dia
 
         """
+        # Telegram em espera (01/12/2026): ver services/telegram_standby.py.
+        if telegram_em_espera():
+            return resposta_em_espera()
 
         if not TelegramService.is_enabled():
 
@@ -8207,412 +8253,17 @@ class TelegramService:
     @staticmethod
 
     def generate_saidas_dia_pdf(target_path: str, scope: str = "all") -> str:
+        """PDF das saídas de hoje, pelo relatório comum (report_export_service).
 
-        """Gera PDF com as saídas do dia (retiradas de hoje)."""
-
-        try:
-
-            from reportlab.lib import colors
-
-            from reportlab.lib.pagesizes import A4, landscape
-
-            from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-
-            from reportlab.lib.units import cm
-
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle, PageBreak
-
-        except Exception as e:
-
-            logger.error(f"reportlab não instalado/indisponível: {e}")
-
-            raise
-
-
-
-        def _format_data_hora(dt) -> str:
-
-            if not dt:
-
-                return "-"
-
-            local_dt = TimeService.to_local(dt)
-
-            return f"{local_dt.day}/{local_dt.month}/{local_dt.strftime('%y')} - {local_dt.hour}h{local_dt.strftime('%M')}m"
-
-
-
-        now_local = TimeService.now_local()
-
-        start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-
-        end_local = start_local + timedelta(days=1)
-
-        start_utc = start_local.astimezone(timezone.utc).replace(tzinfo=None)
-
-        end_utc = end_local.astimezone(timezone.utc).replace(tzinfo=None)
-
-
-
-        q = db.session.query(Saida).filter(Saida.data_saida >= start_utc, Saida.data_saida < end_utc)
-
-        if scope == "tools":
-
-            q = q.join(Item, Saida.codigo_item == Item.codigo_item).filter(Item.categoria.ilike("%ferramenta%"))
-
-        elif scope == "materials":
-
-            q = q.join(Item, Saida.codigo_item == Item.codigo_item).filter(~Item.categoria.ilike("%ferramenta%"))
-
-        saidas = q.order_by(Saida.data_saida.asc()).all()
-
-
-
-        from sqlalchemy import func
-
-        tipos_retorno = ["devolucao_ferramenta", "devolucao_material"]
-
-        if scope == "tools":
-
-            tipos_retorno = ["devolucao_ferramenta"]
-
-        elif scope == "materials":
-
-            tipos_retorno = ["devolucao_material"]
-
-
-
-        devolucoes = (
-
-            db.session.query(InventarioEvento.codigo_item, func.coalesce(func.sum(InventarioEvento.quantidade), 0))
-
-            .filter(InventarioEvento.data_evento >= start_utc, InventarioEvento.data_evento < end_utc)
-
-            .filter(InventarioEvento.tipo.in_(tipos_retorno))
-
-            .group_by(InventarioEvento.codigo_item)
-
-            .all()
-
-        )
-
-        devolucoes_map = {codigo: float(qtd or 0) for codigo, qtd in devolucoes if codigo}
-
-
-
-        # Ordenar por ordem cronológica (data crescente)
-
-        saidas = sorted(
-
-            saidas,
-
-            key=lambda s: s.data_saida or datetime.min,
-
-        )
-
-
+        Até 23/11/2026 este PDF era montado aqui, com texto solto nas células (invadia a coluna
+        vizinha) e buscando das 3h de hoje às 3h de amanhã (convertia para UTC uma data que o
+        banco grava na hora de São Paulo).
+        """
+        from .report_export_service import daily_report
 
         Path(target_path).parent.mkdir(parents=True, exist_ok=True)
-
-
-
-        doc = SimpleDocTemplate(
-
-            target_path,
-
-            pagesize=landscape(A4),
-
-            leftMargin=0.8 * cm,
-
-            rightMargin=0.8 * cm,
-
-            topMargin=0.8 * cm,
-
-            bottomMargin=0.8 * cm,
-
-            title="Saídas do dia",
-
-            author="GALINT",
-
-        )
-
-        styles = getSampleStyleSheet()
-
-        title_style = ParagraphStyle(
-
-            "TitleGalint",
-
-            parent=styles["Heading1"],
-
-            fontSize=16,
-
-            textColor=colors.HexColor("#111827"),
-
-            alignment=1,
-
-            spaceAfter=6,
-
-        )
-
-        subtitle_style = ParagraphStyle(
-
-            "SubtitleGalint",
-
-            parent=styles["Normal"],
-
-            fontSize=9,
-
-            textColor=colors.HexColor("#374151"),
-
-            alignment=1,
-
-            leading=12,
-
-            spaceAfter=10,
-
-        )
-
-
-
-        title = Paragraph("RELATÓRIO DIÁRIO DE RETIRADAS DE MATERIAIS", title_style)
-
-        from ..utils.report_branding import get_company_header_html
-
-        subtitle = Paragraph(get_company_header_html(), subtitle_style)
-
-        footer_dt = TimeService.now_local()
-
-        footer_text = f"{footer_dt.day}/{footer_dt.month}/{footer_dt.strftime('%y')} - {footer_dt.hour}h{footer_dt.strftime('%M')}m"
-
-
-
-        def _draw_footer(canvas, _doc):
-
-            canvas.saveState()
-
-            canvas.setFont("Helvetica", 8)
-
-            canvas.setFillColor(colors.HexColor("#374151"))
-
-            canvas.drawCentredString(A4[1] / 2, 0.6 * cm, footer_text)
-
-            canvas.restoreState()
-
-
-
-        if not saidas:
-
-            doc.build(
-
-                [title, subtitle, Spacer(1, 0.4 * cm), Paragraph("Nenhuma saída registrada hoje.", styles["Italic"])],
-
-                onFirstPage=_draw_footer,
-
-                onLaterPages=_draw_footer,
-
-            )
-
-            return target_path
-
-
-
-        elements: list[Any] = [title, subtitle, Spacer(1, 0.4 * cm)]
-
-        body_style = styles["Normal"]
-
-        body_style.fontSize = 8
-
-
-
-        header_row = ["Código", "Descrição", "Qtd", "Usuário", "Data", "Obs"]
-
-        rows_per_page = 25
-
-
-
-        def _build_table(page_rows: list[list[Any]]) -> Table:
-
-            table = Table(page_rows, colWidths=[1.6 * cm, 9.0 * cm, 1.4 * cm, 3.4 * cm, 3.6 * cm, 4.0 * cm])
-
-            table.setStyle(
-
-                TableStyle(
-
-                    [
-
-                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
-
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-
-                        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-
-                        ("FONTSIZE", (0, 0), (-1, 0), 9),
-
-                        ("FONTSIZE", (0, 1), (-1, -1), 8),
-
-                        ("ALIGN", (2, 1), (2, -1), "RIGHT"),
-
-                        ("ALIGN", (4, 1), (4, -1), "LEFT"),
-
-                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-
-                        ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
-
-                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f3f4f6")]),
-
-                        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-
-                        ("TOPPADDING", (0, 0), (-1, -1), 2),
-
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-
-                    ]
-
-                )
-
-            )
-
-            return table
-
-
-
-        current_rows: list[list[Any]] = [header_row]
-
-        current_count = 0
-
-
-
-        for s in saidas:
-
-            if current_count >= rows_per_page:
-
-                elements.append(_build_table(current_rows))
-
-                elements.append(PageBreak())
-
-                current_rows = [header_row]
-
-                current_count = 0
-
-
-
-            codigo = s.codigo_item or "-"
-
-            codigo = str(codigo)[-5:]
-
-            descricao = (s.item.descricao if s.item else "Item removido") or "-"
-
-
-
-            # Formatar observação: sempre incluir local se existir
-
-            obs_parts = []
-
-
-
-            # Se for fracionado, extrair apenas valor retirado e local
-
-            if getattr(s, "usou_fracao", False):
-
-                retirada_litros = getattr(s, "quantidade_retirada_em_litros", None)
-
-                retirada_quilos = getattr(s, "quantidade_retirada_em_quilos", None)
-
-                local = (s.local_servico or "").strip()
-
-
-
-                fracao_info = []
-
-                if retirada_litros:
-
-                    fracao_info.append(f"{float(retirada_litros):.2f}L")
-
-                if retirada_quilos:
-
-                    fracao_info.append(f"{float(retirada_quilos):.2f}kg")
-
-
-
-                if fracao_info:
-
-                    obs_parts.append(" / ".join(fracao_info).lower())
-
-                if local:
-
-                    obs_parts.append(f"local: {local.lower()}")
-
-            else:
-
-                # Não fracionado: mostrar local + observação original
-
-                local = (s.local_servico or "").strip()
-
-                obs_original = (s.observacao or "").strip()
-
-
-
-                if local:
-
-                    obs_parts.append(f"Local: {local}")
-
-                if obs_original and obs_original.upper() != local.upper():
-
-                    obs_parts.append(obs_original)
-
-
-
-            # Adicionar informação de devolução se houver
-
-            devolvido_qtd = devolucoes_map.get(s.codigo_item)
-
-            if devolvido_qtd and devolvido_qtd > 0:
-
-                obs_parts.append(f"DEVOLUÇÃO: {devolvido_qtd:g}")
-
-
-
-            observacao = " | ".join(obs_parts) if obs_parts else "-"
-
-
-
-            data_fmt = _format_data_hora(s.data_saida)
-
-            usuario = (s.usuario.nome if s.usuario else "-") or "-"
-
-            current_rows.append([
-
-                codigo,
-
-                Paragraph(str(descricao), body_style),
-
-                str(s.quantidade),
-
-                Paragraph(str(usuario), body_style),
-
-                data_fmt,
-
-                Paragraph(str(observacao), body_style),
-
-            ])
-
-            current_count += 1
-
-
-
-        if len(current_rows) > 1:
-
-            elements.append(_build_table(current_rows))
-
-
-
-        doc.build(elements, onFirstPage=_draw_footer, onLaterPages=_draw_footer)
-
+        Path(target_path).write_bytes(daily_report(scope=scope).render("pdf"))
         return target_path
-
-
 
     @staticmethod
 

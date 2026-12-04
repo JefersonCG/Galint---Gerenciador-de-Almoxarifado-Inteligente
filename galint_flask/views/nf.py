@@ -1,12 +1,15 @@
 """Rotas para lançamento e acompanhamento de notas fiscais."""
 from __future__ import annotations
 
+import json
+import math
 from collections import defaultdict
 from datetime import date, datetime
+from io import BytesIO
 from typing import Any
 from unicodedata import combining as unicodedata_combining, normalize as unicode_normalize
 
-from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import Date, and_, cast, func, or_
 from sqlalchemy.orm import joinedload
@@ -20,6 +23,8 @@ from ..models import (
     FinanceLedgerEntry,
     FinanceSupplier,
     Item,
+    NFeDistributionConfig,
+    NFeDistributionDocument,
     TelegramOutbox,
 )
 from ..services.category_catalog import DEFAULT_INVENTORY_CATEGORY_NAME, category_catalog_service
@@ -38,6 +43,7 @@ from ..services.price_normalization import (
     should_autofix_packaged_document_unit,
 )
 from ..services.price_suggestion_service import price_suggestion_service
+from ..services.unidade_da_linha import trocar_unidade
 from ..utils.time_service import TimeService
 
 blueprint = Blueprint("nf", __name__, url_prefix="/nf")
@@ -1627,7 +1633,60 @@ def buscar_documento_modal():
     else:
         documento = inventory_service.get_nota_fiscal(query)
     if not documento:
-        return jsonify({"success": False, "message": "Nota fiscal não encontrada."}), 404
+        if bool(getattr(current_user, "is_admin", False)):
+            recipient_config = NFeDistributionConfig.query.filter_by(id=1).first()
+            inbox_query = NFeDistributionDocument.query
+            if recipient_config:
+                inbox_query = inbox_query.filter_by(cnpj_destinatario=recipient_config.cnpj_destinatario)
+            if len(access_key) == 44:
+                inbox_document = inbox_query.filter_by(chave_acesso=access_key).first()
+            else:
+                inbox_document = inbox_query.filter_by(numero_documento=query).first()
+            if inbox_document:
+                try:
+                    inbox_items = json.loads(inbox_document.itens_json or "[]")
+                except (TypeError, ValueError):
+                    current_app.logger.exception(
+                        "Não foi possível ler os itens da NF-e recebida pela SEFAZ"
+                    )
+                    inbox_items = []
+                if not isinstance(inbox_items, list):
+                    inbox_items = []
+                return jsonify({
+                    "success": True,
+                    "document": {
+                        "numero_documento": inbox_document.numero_documento,
+                        "tipo_documento": "NF-e recebida",
+                        "fornecedor_nome": inbox_document.emitente,
+                        "cnpj_emitente": inbox_document.cnpj_emitente,
+                        "data_emissao": inbox_document.data_emissao.isoformat() if inbox_document.data_emissao else None,
+                        "chave_acesso": inbox_document.chave_acesso,
+                        "status_integracao": "Aguardando conferência",
+                        "mensagem_integracao": "Documento recebido pela SEFAZ; ainda não foi lançado no estoque.",
+                        "total_itens": len(inbox_items),
+                        "total_quantidade": sum(
+                            float(item.get("quantidade") or 0)
+                            for item in inbox_items
+                            if isinstance(item, dict)
+                        ),
+                        "total_valor": inbox_document.valor_total,
+                        "itens": [
+                            {
+                                **item,
+                                "valor_total": item.get("valor_total"),
+                            }
+                            for item in inbox_items
+                            if isinstance(item, dict)
+                        ],
+                        "can_register": bool(getattr(current_user, "is_admin", False)),
+                        "inbox_url": url_for("nf.nf_sefaz_document", document_id=inbox_document.id),
+                    },
+                })
+        return jsonify({
+            "success": False,
+            "message": "Nota fiscal não encontrada.",
+            "can_register": bool(getattr(current_user, "is_admin", False)),
+        }), 404
 
     def _isoformat(value: Any) -> str | None:
         if hasattr(value, "isoformat"):
@@ -1688,7 +1747,404 @@ def buscar_documento_modal():
         ),
         "itens": itens,
     }
+    if (
+        bool(getattr(current_user, "is_admin", False))
+        and payload.get("status_integracao") == "cadastro_rapido_pendente"
+        and not itens
+    ):
+        payload["can_continue_registration"] = True
+        payload["itens_sugeridos"] = _quick_registration_source_items(payload.get("chave_acesso"))
+        payload["registration_url"] = url_for(
+            "nf.nf_index",
+            nota=payload["numero_documento"],
+            aba="processaveis",
+        )
     return jsonify({"success": True, "document": payload})
+
+
+def _quick_registration_item_match(source_item: dict[str, Any]) -> Item | None:
+    source_code = str(source_item.get("codigo") or "").strip()
+    if source_code:
+        matched = db.session.get(Item, source_code)
+        if matched is not None:
+            return matched
+
+    description = str(source_item.get("descricao") or "").strip()
+    if not description:
+        return None
+    matches = (
+        Item.query.filter(func.lower(Item.descricao) == description.lower())
+        .limit(2)
+        .all()
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def _quick_registration_source_items(access_key: str | None) -> list[dict[str, Any]]:
+    if not access_key:
+        return []
+    inbox_document = NFeDistributionDocument.query.filter_by(chave_acesso=access_key).first()
+    if inbox_document is None or inbox_document.resumo:
+        return []
+    try:
+        source_items = json.loads(inbox_document.itens_json or "[]")
+    except (TypeError, ValueError):
+        current_app.logger.exception("Não foi possível ler os itens do XML da NF-e recebida")
+        return []
+
+    result: list[dict[str, Any]] = []
+    for source_item in source_items:
+        if not isinstance(source_item, dict):
+            continue
+        matched_item = _quick_registration_item_match(source_item)
+        result.append({
+            "codigo": source_item.get("codigo"),
+            "descricao": source_item.get("descricao"),
+            "unidade": source_item.get("unidade"),
+            "quantidade": source_item.get("quantidade"),
+            "valor_unitario": source_item.get("valor_unitario"),
+            "valor_total": source_item.get("valor_total"),
+            "item_existente": {
+                "codigo": matched_item.codigo_item,
+                "descricao": matched_item.descricao,
+                "unidade": matched_item.unidade,
+                "categoria": matched_item.categoria,
+                "marca": matched_item.marca,
+                "foto_path": matched_item.foto_path,
+                "foto_url": url_for("static", filename=matched_item.foto_path) if matched_item.foto_path else None,
+            } if matched_item else None,
+        })
+    return result
+
+
+@blueprint.get("/api/itens/autocomplete")
+@login_required
+def autocomplete_itens_cadastro_rapido():
+    _require_admin()
+    query = (request.args.get("q") or "").strip()
+    if len(query) < 1:
+        return jsonify({"success": True, "items": []})
+    try:
+        results = inventory_service.search_items_for_autocomplete(query, limit=12)
+    except Exception:
+        current_app.logger.exception("Falha ao buscar itens para o cadastro rápido de NF")
+        return jsonify({"success": False, "message": "Não foi possível buscar os itens do estoque."}), 500
+    return jsonify({
+        "success": True,
+        "items": [
+            {
+                "codigo": item.get("codigo"),
+                "descricao": item.get("descricao"),
+                "unidade": item.get("unidade"),
+                "categoria": item.get("categoria"),
+                "marca": item.get("marca"),
+                "foto_path": item.get("foto_path"),
+                "foto_url": url_for("static", filename=item["foto_path"]) if item.get("foto_path") else None,
+            }
+            for item in results
+        ],
+    })
+
+
+@blueprint.get("/api/documentos/cadastro-rapido/opcoes")
+@login_required
+def opcoes_cadastro_rapido():
+    _require_admin()
+    try:
+        categories = category_catalog_service.list_form_choices()
+    except Exception:
+        current_app.logger.exception("Falha ao carregar as categorias do cadastro rápido de NF")
+        return jsonify({"success": False, "message": "Não foi possível carregar as categorias disponíveis."}), 500
+    return jsonify({
+        "success": True,
+        "categorias": categories,
+        "unidades": _build_document_unit_options(),
+        "categoria_padrao": DEFAULT_INVENTORY_CATEGORY_NAME,
+    })
+
+
+@blueprint.post("/api/documentos/cadastro-rapido")
+@login_required
+def cadastrar_documento_rapido():
+    _require_admin()
+    payload = request.get_json(silent=True) or request.form
+    numero = str(payload.get("numero_documento") or "").strip()
+    chave_acesso = str(payload.get("chave_acesso") or "").strip()
+    fornecedor_nome = str(payload.get("fornecedor_nome") or "").strip() or None
+    cnpj_raw = str(payload.get("cnpj_emitente") or "").strip()
+    emission_raw = str(payload.get("data_emissao") or "").strip()
+    receipt_raw = str(payload.get("data_recebimento") or "").strip()
+    data_emissao = _parse_iso_date(emission_raw)
+    data_recebimento = _parse_iso_date(receipt_raw)
+    if emission_raw and data_emissao is None:
+        return jsonify({"success": False, "message": "A data de emissão é inválida."}), 400
+    if receipt_raw and data_recebimento is None:
+        return jsonify({"success": False, "message": "A data de recebimento é inválida."}), 400
+
+    decoded_key = None
+    if chave_acesso:
+        decoded_key, error = _decode_nfe_access_key(chave_acesso)
+        if error or decoded_key is None:
+            return jsonify({"success": False, "message": error or "Chave de acesso inválida."}), 400
+        chave_acesso = decoded_key["chave_acesso"]
+        if numero and numero.lstrip("0") != decoded_key["numero_documento"].lstrip("0"):
+            return jsonify({"success": False, "message": "O número informado não corresponde à chave de acesso."}), 400
+        if cnpj_raw and "".join(character for character in cnpj_raw if character.isdigit()) != decoded_key["cnpj_emitente_digitos"]:
+            return jsonify({"success": False, "message": "O CNPJ informado não corresponde à chave de acesso."}), 400
+        numero = decoded_key["numero_documento"]
+        cnpj_raw = cnpj_raw or decoded_key["cnpj_emitente"]
+
+    if not numero:
+        return jsonify({"success": False, "message": "Informe o número da NF ou uma chave de acesso válida."}), 400
+    if len(numero) > 120:
+        return jsonify({"success": False, "message": "O número da NF deve ter até 120 caracteres."}), 400
+    cnpj = "".join(character for character in cnpj_raw if character.isdigit()) or None
+    if cnpj and len(cnpj) != 14:
+        return jsonify({"success": False, "message": "O CNPJ do emitente deve ter 14 dígitos."}), 400
+    if fornecedor_nome and len(fornecedor_nome) > 200:
+        return jsonify({"success": False, "message": "O nome do emitente deve ter até 200 caracteres."}), 400
+
+    inbox_document = (
+        NFeDistributionDocument.query.filter_by(chave_acesso=chave_acesso).first()
+        if chave_acesso
+        else None
+    )
+    if inbox_document is not None:
+        numero = numero or inbox_document.numero_documento or ""
+        cnpj = cnpj or inbox_document.cnpj_emitente
+        fornecedor_nome = fornecedor_nome or inbox_document.emitente
+        data_emissao = data_emissao or inbox_document.data_emissao
+    if not numero:
+        return jsonify({"success": False, "message": "Informe o número da NF ou uma chave de acesso válida."}), 400
+
+    existing_query = DocumentoEntradaEstoque.query.filter(
+        DocumentoEntradaEstoque.tipo_documento == "nf",
+        DocumentoEntradaEstoque.numero_documento == numero,
+    )
+    if cnpj:
+        existing_query = existing_query.filter(DocumentoEntradaEstoque.cnpj_emitente == cnpj)
+    existing_document = existing_query.order_by(DocumentoEntradaEstoque.id_documento.desc()).first()
+    if existing_document:
+        return jsonify({
+            "success": False,
+            "message": "Já existe um cadastro para esta NF.",
+            "existing_url": url_for(
+                "nf.nf_index",
+                nota=existing_document.numero_documento,
+                aba="processaveis",
+            ),
+        }), 409
+
+    supplier = _find_supplier_by_cnpj(cnpj)
+    document = DocumentoEntradaEstoque(
+        fornecedor_id=supplier.id if supplier else None,
+        tipo_documento="nf",
+        numero_documento=numero,
+        data_emissao=data_emissao,
+        data_recebimento=data_recebimento,
+        movimenta_estoque=_resolve_documento_movimenta_estoque(
+            data_emissao=data_emissao,
+            data_recebimento=data_recebimento,
+        ) if data_recebimento else False,
+        chave_acesso=chave_acesso or None,
+        cnpj_emitente=cnpj,
+        fornecedor_nome=(supplier.nome_exibicao() if supplier else fornecedor_nome),
+        observacao="Cadastro inicial criado pela busca global; inclua e confira os itens antes de movimentar o estoque.",
+        status_integracao="cadastro_rapido_pendente",
+        mensagem_integracao="Cabeçalho cadastrado. Os itens ainda precisam ser incluídos e conferidos.",
+        criado_por=str(getattr(current_user, "nome", None) or getattr(current_user, "id", ""))[:100] or None,
+    )
+    try:
+        db.session.add(document)
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Falha ao criar cabeçalho de NF pelo cadastro rápido")
+        return jsonify({"success": False, "message": "Não foi possível cadastrar a NF. Tente novamente."}), 500
+
+    return jsonify({
+        "success": True,
+        "message": "NF cadastrada como rascunho. Confira os itens antes de concluir.",
+        "url": url_for("nf.nf_index", nota=document.numero_documento, aba="processaveis"),
+        "document": {
+            "id_documento": document.id_documento,
+            "numero_documento": document.numero_documento,
+            "chave_acesso": document.chave_acesso,
+        },
+        "itens_sugeridos": _quick_registration_source_items(document.chave_acesso),
+    }), 201
+
+
+@blueprint.post("/api/documentos/<int:documento_id>/cadastro-rapido/itens")
+@login_required
+def cadastrar_itens_documento_rapido(documento_id: int):
+    _require_admin()
+    document = db.session.get(DocumentoEntradaEstoque, documento_id)
+    if document is None:
+        return jsonify({"success": False, "message": "Documento fiscal não encontrado."}), 404
+    if document.status_integracao != "cadastro_rapido_pendente":
+        return jsonify({"success": False, "message": "Este documento não está mais em cadastro rápido."}), 409
+    if document.itens:
+        return jsonify({"success": False, "message": "Os itens deste rascunho já foram cadastrados."}), 409
+
+    payload = request.get_json(silent=True)
+    if payload is None and request.form:
+        try:
+            payload = json.loads(request.form.get("payload") or "{}")
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "Os dados dos itens são inválidos."}), 400
+    payload = payload or {}
+    items = payload.get("itens")
+    if not isinstance(items, list) or not items:
+        return jsonify({"success": False, "message": "Adicione ao menos um item à NF."}), 400
+    if len(items) > 200:
+        return jsonify({"success": False, "message": "A NF pode ter no máximo 200 itens neste cadastro."}), 400
+
+    prepared_items: list[dict[str, Any]] = []
+    used_new_codes: set[str] = set()
+    for index, raw_item in enumerate(items, start=1):
+        if not isinstance(raw_item, dict):
+            return jsonify({"success": False, "message": f"Dados inválidos no item {index}."}), 400
+        mode = str(raw_item.get("modo") or "").strip().lower()
+        quantity = _parse_optional_float(str(raw_item.get("quantidade") or ""), fallback=None)
+        unit_price = _parse_optional_float(str(raw_item.get("valor_unitario") or ""), fallback=None)
+        total_price = _parse_optional_float(str(raw_item.get("valor_total") or ""), fallback=None)
+        if quantity is None or not math.isfinite(quantity) or quantity <= 0:
+            return jsonify({"success": False, "message": f"Informe uma quantidade válida no item {index}."}), 400
+        if (
+            (unit_price is not None and (not math.isfinite(unit_price) or unit_price < 0))
+            or (total_price is not None and (not math.isfinite(total_price) or total_price < 0))
+        ):
+            return jsonify({"success": False, "message": f"Os valores do item {index} não podem ser negativos."}), 400
+
+        if mode == "existente":
+            code = str(raw_item.get("codigo_item") or "").strip()
+            item_model = db.session.get(Item, code) if code else None
+            if item_model is None:
+                return jsonify({"success": False, "message": f"Selecione um item existente válido na linha {index}."}), 400
+            new_item_data = None
+        elif mode == "novo":
+            description = str(raw_item.get("descricao_nova") or "").strip()
+            category = str(raw_item.get("categoria") or DEFAULT_INVENTORY_CATEGORY_NAME).strip() or DEFAULT_INVENTORY_CATEGORY_NAME
+            unit = normalize_base_item_unit(str(raw_item.get("unidade_nova") or "").strip(), fallback="Unidade")
+            brand = str(raw_item.get("marca_nova") or "").strip() or None
+            code = str(raw_item.get("codigo_novo") or "").strip() or inventory_service.generate_unique_internal_barcode_code(prefix="2")
+            if not description:
+                return jsonify({"success": False, "message": f"Informe a descrição do novo item na linha {index}."}), 400
+            if len(description) > 255 or len(code) > 120 or len(category) > 120 or len(unit) > 30 or (brand and len(brand) > 200):
+                return jsonify({"success": False, "message": f"Os dados do novo item na linha {index} excedem o limite permitido."}), 400
+            if code in used_new_codes or db.session.get(Item, code) is not None:
+                return jsonify({"success": False, "message": f"O código do novo item na linha {index} já está cadastrado. Gere outro código."}), 409
+            used_new_codes.add(code)
+            new_item_data = {
+                "codigo": code,
+                "descricao": description,
+                "categoria": category,
+                "unidade": unit,
+                "marca": brand,
+            }
+        else:
+            return jsonify({"success": False, "message": f"Escolha se o item {index} já existe ou é novo."}), 400
+
+        if unit_price is None and total_price is not None:
+            unit_price = round(total_price / quantity, 6)
+        elif total_price is None and unit_price is not None:
+            total_price = round(unit_price * quantity, 2)
+
+        prepared_items.append({
+            "codigo": code,
+            "novo": new_item_data,
+            "foto_url": str(raw_item.get("foto_url") or "").strip() or None,
+            "foto_file": request.files.get(f"foto_{index - 1}"),
+            "quantidade": quantity,
+            "unidade_quantidade": str(raw_item.get("unidade_quantidade") or "").strip()[:30] or None,
+            "valor_unitario": unit_price,
+            "valor_total": total_price,
+        })
+
+    now = TimeService.now_db()
+    uploaded_photo_paths: list[str] = []
+    replaced_photo_paths: list[str] = []
+    try:
+        for prepared in prepared_items:
+            new_item_data = prepared["novo"]
+            photo_file = prepared["foto_file"]
+            photo_url = prepared["foto_url"]
+            foto_path = None
+            if photo_file and photo_file.filename:
+                foto_path = ItemFotoService.upload_foto(photo_file, prepared["codigo"])
+            elif photo_url:
+                foto_path = ItemFotoService.download_foto_from_url(photo_url, prepared["codigo"])
+            if foto_path:
+                uploaded_photo_paths.append(foto_path)
+            if new_item_data:
+                item_model = Item(
+                    codigo_item=new_item_data["codigo"],
+                    descricao=new_item_data["descricao"],
+                    unidade=new_item_data["unidade"],
+                    localizacao=None,
+                    setor=new_item_data["categoria"],
+                    categoria=new_item_data["categoria"],
+                    nota_fiscal=document.numero_documento,
+                    marca=new_item_data["marca"],
+                    estoque_minimo=0,
+                    estoque_embalagens=0,
+                    estoque_unidades_soltas=0,
+                    foto_path=foto_path,
+                    pre_cadastro_pendente=True,
+                    pre_cadastro_origem="nf",
+                    pre_cadastro_criado_em=now,
+                )
+                db.session.add(item_model)
+                db.session.flush()
+            else:
+                item_model = db.session.get(Item, prepared["codigo"])
+                if foto_path:
+                    old_photo_path = str(item_model.foto_path or "").strip()
+                    if old_photo_path and old_photo_path != foto_path:
+                        replaced_photo_paths.append(old_photo_path)
+                    item_model.foto_path = foto_path
+
+            document_item = DocumentoEntradaEstoqueItem(
+                documento_id=document.id_documento,
+                codigo_item=prepared["codigo"],
+                quantidade=prepared["quantidade"],
+                unidade_quantidade=prepared["unidade_quantidade"],
+                valor_unitario=prepared["valor_unitario"],
+                valor_total=prepared["valor_total"],
+                status_processamento="pendente",
+            )
+            db.session.add(document_item)
+            db.session.flush()
+            if new_item_data:
+                item_model.pre_cadastro_documento_item_id = document_item.id_documento_item
+
+        document.movimenta_estoque = False
+        document.status_integracao = "cadastro_rapido_pendente"
+        document.mensagem_integracao = (
+            "Itens cadastrados e aguardando conferência. Nenhuma movimentação foi feita no estoque."
+        )
+        db.session.commit()
+        for old_photo_path in replaced_photo_paths:
+            ItemFotoService.deletar_foto(old_photo_path)
+    except ValueError as exc:
+        db.session.rollback()
+        for photo_path in uploaded_photo_paths:
+            ItemFotoService.deletar_foto(photo_path)
+        return jsonify({"success": False, "message": f"Não foi possível salvar a foto do item: {exc}"}), 400
+    except Exception:
+        db.session.rollback()
+        for photo_path in uploaded_photo_paths:
+            ItemFotoService.deletar_foto(photo_path)
+        current_app.logger.exception("Falha ao cadastrar itens no rascunho de NF")
+        return jsonify({"success": False, "message": "Não foi possível salvar os itens da NF."}), 500
+
+    return jsonify({
+        "success": True,
+        "message": "Itens salvos para conferência. O estoque não foi alterado.",
+        "url": url_for("nf.nf_index", nota=document.numero_documento, aba="processaveis"),
+        "total_itens": len(prepared_items),
+    }), 201
 
 
 @blueprint.get("/api/documentos/<numero>/detalhes")
@@ -1815,6 +2271,8 @@ def nf_index():
         nota_detalhes=nota_detalhes,
         can_manage=can_manage,
         stock_available_notice=session.pop("nf_stock_available_notice", None),
+        # "+ ADICIONAR" (26/11/2026): o cabeçalho da NF volta preenchido para o próximo item.
+        registro_continuar=session.pop("nf_registro_continuar", None),
         preferred_suppliers=finance_service.list_suppliers(limit=100),
         period_dashboard=period_dashboard,
         document_category_options=_build_document_category_options(),
@@ -1824,6 +2282,85 @@ def nf_index():
             nota_detalhes=nota_detalhes,
             nota_busca=nota_busca,
         ),
+    )
+
+
+@blueprint.route("/sefaz", methods=["GET", "POST"])
+@login_required
+def nf_sefaz():
+    _require_admin()
+    from ..services.nfe_distribution_service import list_documents, public_config, save_configuration
+
+    if request.method == "POST":
+        action = str(request.form.get("action") or "save").strip().lower()
+        if action == "poll":
+            from ..services.nfe_distribution_service import poll_once
+
+            result = poll_once()
+            flash(
+                result.get("message") or "Consulta à SEFAZ concluída.",
+                "success" if result.get("ok") else "warning",
+            )
+            return redirect(url_for("nf.nf_sefaz"))
+        try:
+            certificate = request.files.get("certificate")
+            certificate_data = None
+            if certificate and certificate.filename:
+                if not certificate.filename.lower().endswith((".pfx", ".p12")):
+                    raise ValueError("Envie o certificado A1 no formato .PFX ou .P12.")
+                certificate_data = certificate.stream.read(10 * 1024 * 1024 + 1)
+            save_configuration(
+                cnpj_destinatario=request.form.get("cnpj_destinatario", ""),
+                uf_autor=request.form.get("uf_autor", ""),
+                ambiente=request.form.get("ambiente", ""),
+                enabled=request.form.get("enabled") == "on",
+                certificate_data=certificate_data,
+                certificate_password=request.form.get("certificate_password", ""),
+            )
+            flash("Configuração da consulta de NF-e salva.", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Falha ao salvar a integração de NF-e da SEFAZ")
+            flash("Não foi possível salvar a configuração fiscal. Consulte o log do GALINT.", "danger")
+        return redirect(url_for("nf.nf_sefaz"))
+
+    config = public_config()
+    documents = list_documents(limit=100)
+    return render_template("nf/sefaz.html", config=config, documents=documents, uf_codes=NFE_UF_CODES)
+
+
+@blueprint.get("/sefaz/documentos/<int:document_id>")
+@login_required
+def nf_sefaz_document(document_id: int):
+    import json
+
+    _require_admin()
+    from ..services.nfe_distribution_service import get_document
+
+    document = get_document(document_id)
+    if document is None:
+        abort(404)
+    items = json.loads(document.itens_json or "[]")
+    return render_template("nf/sefaz_document.html", document=document, items=items)
+
+
+@blueprint.get("/sefaz/documentos/<int:document_id>/xml")
+@login_required
+def nf_sefaz_document_xml(document_id: int):
+    _require_admin()
+    from ..services.nfe_distribution_service import get_document
+
+    document = get_document(document_id)
+    if document is None:
+        abort(404)
+    return send_file(
+        BytesIO(document.xml_original.encode("utf-8")),
+        mimetype="application/xml",
+        as_attachment=True,
+        download_name=f"NFe-{document.chave_acesso}.xml",
     )
 
 
@@ -2091,6 +2628,24 @@ def registrar_nf():
         numero_redirect = documento.numero_documento if documento else None
     except UnboundLocalError:
         numero_redirect = nota or None
+    # "+ ADICIONAR" (pedido do usuário em 26/11/2026: "cadastrar mais de 1 item"): o item foi registrado e o
+    # Registro volta com a mesma NF (modo, número, datas, CNPJ e chave) para o próximo item, com a lista do que
+    # já entrou nela. Se deu erro, nada muda: volta como antes, com o aviso.
+    registrado = False
+    try:
+        registrado = document_item is not None
+    except UnboundLocalError:
+        registrado = False
+    if request.form.get("continuar") and registrado and numero_redirect:
+        session["nf_registro_continuar"] = {
+            "doc_mode": ui_mode or "nf",
+            "numero": numero_redirect,
+            "data_emissao": (request.form.get("data_emissao") or "").strip(),
+            "data_recebimento": (request.form.get("data_recebimento") or "").strip(),
+            "supplier_cnpj": supplier_cnpj or "",
+            "chave_acesso": chave_acesso or "",
+        }
+        return redirect(url_for("nf.nf_index", nota=numero_redirect, aba="registro") + "#nf-registration-form")
     return redirect(_redirect_to_nf_context(numero_documento=numero_redirect, fallback_tab="registro"))
 
 
@@ -2352,6 +2907,10 @@ def editar_documento(documento_id: int):
                 item_row.valor_unitario = valor_unitario
                 item_row.valor_total = valor_total
                 item_row.observacao = observacao_item
+                # Unidade escolhida à mão no "Corrigir" (26/11/2026, NF 28498: 1 FARDO = 24 UN).
+                unidade_trocada = trocar_unidade(item_row, request.form.get(f"item_unidade_{item_row.id_documento_item}"))
+                if unidade_trocada:
+                    affected_pending_item_ids.add(item_row.id_documento_item)
 
                 if previous_status != "processado" and (
                     abs(float(quantidade) - previous_quantidade) > 1e-6
@@ -2689,7 +3248,8 @@ def excluir_item_documento_por_erro_digitacao(documento_id: int, documento_item_
         return redirect(_redirect_to_nf_context(numero_documento=numero_documento, fallback_tab="historico"))
 
     flash(
-        f"Item {codigo_item} removido do documento fiscal {numero_documento} por erro de digitação, com estorno do estoque.",
+        f"Item {codigo_item} removido do documento fiscal {numero_documento} por erro de digitação"
+        + (", com estorno do estoque." if reversal_result.get("reversed") else "; o estoque não mudou (o item já estava no estoque antes da NF)."),
         "success",
     )
     return redirect(_redirect_to_nf_context(numero_documento=numero_documento, fallback_tab="processaveis"))

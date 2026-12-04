@@ -9,7 +9,10 @@ from .services.enterprise_navigation import build_enterprise_sections
 
 
 def _endpoint_exists(endpoint: str) -> bool:
-    return endpoint in current_app.view_functions
+    # 01/12/2026: rota de módulo em espera (Morador, Mensageria, Administração) conta como inexistente.
+    from .modulos_em_espera import endpoint_em_espera
+
+    return endpoint in current_app.view_functions and not endpoint_em_espera(endpoint)
 
 
 def _optional_url(endpoint: str, *, enabled: bool = True) -> str | None:
@@ -58,6 +61,15 @@ def _group_item(label: str, icon: str, collapse_id: str, active: bool, children:
         "active": active,
         "children": children,
     }
+
+
+def _dados_link_item(path: str, backup_url: str | None, restore_backup_url: str | None, conversionengine_url: str | None) -> dict[str, Any] | None:
+    """Backup e ConversionEngine viraram uma página com duas abas (01/12/2026): uma entrada no menu."""
+    href = backup_url or conversionengine_url
+    if not href:
+        return None
+    active = _path_matches_any(path, [backup_url, restore_backup_url, conversionengine_url])
+    return _link_item("Backup e ConversionEngine", href, "bi-database", active)
 
 
 def _has_management_access() -> bool:
@@ -131,76 +143,34 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
             entries.append(_link_item("Sobre", sobre_url, "bi-info-circle", path == sobre_url))
         return entries
 
-    mobile_panel_enabled = is_admin and bool(current_app.config.get("FEATURE_MOBILE_PANEL_ENABLED", False))
 
     config_root_url = _optional_url("pages.config")
-    system_images_url = _optional_url("config.imagens")
-    empresa_url = _optional_url("config.empresa")
-    relatorios_config_url = _optional_url("config.relatorios")
-    updates_url = _optional_url("updates.index")
-    rede_url = _optional_url("pages.config_rede")
-    telegram_url = _optional_url("telegram_config.index")
-    notificacoes_url = _optional_url("config.notificacoes")
-    editor_notificacoes_url = _optional_url("config.editor_notificacoes")
+    aparencia_url = _optional_url("config.aparencia") if is_admin else None
     backup_url = _optional_url("pages.config_backup")
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
     users_list_url = _optional_url("users.list_users")
-    mobile_panel_url = _optional_url("mobile_panel.dashboard", enabled=mobile_panel_enabled)
-    admin_stock_adjust_url = _optional_url("config.estoque_ajuste_admin", enabled=is_admin)
-    fornecedores_url = _optional_url("config.fornecedores")
 
     settings_targets = [
         config_root_url,
-        system_images_url,
-        empresa_url,
-        relatorios_config_url,
-        updates_url,
-        rede_url,
-        telegram_url,
-        notificacoes_url,
-        editor_notificacoes_url,
+        aparencia_url,
         backup_url,
         restore_backup_url,
         conversionengine_url,
         users_list_url if is_admin else None,
-        mobile_panel_url,
-        admin_stock_adjust_url,
-        fornecedores_url,
     ]
     settings_active = _path_matches_any(path, settings_targets)
 
     settings_children: list[dict[str, Any]] = []
     if config_root_url:
         settings_children.append(_link_item("Painel do Sistema", config_root_url, "bi-gear-fill", path == config_root_url))
-    if system_images_url:
-        settings_children.append(_link_item("Imagens do Sistema", system_images_url, "bi-images", _path_matches(path, system_images_url)))
-    if empresa_url:
-        settings_children.append(_link_item("Empresa", empresa_url, "bi-building", _path_matches(path, empresa_url)))
-    if relatorios_config_url:
-        settings_children.append(_link_item("Relatórios", relatorios_config_url, "bi-file-earmark-text", _path_matches(path, relatorios_config_url)))
-    if updates_url:
-        settings_children.append(_link_item("Atualizações", updates_url, "bi-arrow-clockwise", _path_matches(path, updates_url)))
-    if rede_url:
-        settings_children.append(_link_item("Rede", rede_url, "bi-wifi", _path_matches(path, rede_url)))
-    if notificacoes_url:
-        settings_children.append(_link_item("Notificações", notificacoes_url, "bi-broadcast-pin", _path_matches(path, notificacoes_url)))
-    if editor_notificacoes_url:
-        settings_children.append(_link_item("Editor de Notificações", editor_notificacoes_url, "bi-pencil-square", _path_matches(path, editor_notificacoes_url)))
-    if telegram_url:
-        settings_children.append(_link_item("Telegram", telegram_url, "bi-telegram", _path_matches(path, telegram_url)))
-    if backup_url:
-        settings_children.append(_link_item("Backup", backup_url, "bi-database", _path_matches(path, backup_url) or _path_matches(path, restore_backup_url)))
-    if conversionengine_url:
-        settings_children.append(_link_item("ConversionEngine", conversionengine_url, "bi-cpu", _path_matches(path, conversionengine_url)))
+    if aparencia_url:
+        settings_children.append(_link_item("Aparência", aparencia_url, "bi-palette-fill", _path_matches(path, aparencia_url)))
+    dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
+    if dados_item:
+        settings_children.append(dados_item)
     if is_admin and users_list_url:
         settings_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
-    if mobile_panel_url:
-        settings_children.append(_link_item("Painel Mobile", mobile_panel_url, "bi-phone-fill", _path_matches(path, mobile_panel_url)))
-    if admin_stock_adjust_url:
-        settings_children.append(_link_item("Ajuste de Estoque", admin_stock_adjust_url, "bi-shield-lock", _path_matches(path, admin_stock_adjust_url)))
-    if fornecedores_url:
-        settings_children.append(_link_item("Fornecedores", fornecedores_url, "bi-building-add", _path_matches(path, fornecedores_url)))
 
     if settings_children:
         entries.append(_group_item("Configurações", "bi-gear-fill", "managementSettingsMenu", settings_active, settings_children))
@@ -282,38 +252,35 @@ def build_sidebar_navigation() -> dict[str, Any]:
     withdrawal_intentions_url = f"{inventory_list_url}?open_intentions=1" if inventory_list_url else None
     barcode_studio_url = _optional_url("inventory.barcode_studio_page")
     consumo_painel_url = _optional_url("inventory.consumption_dashboard")
-    central_operacoes_url = _optional_url("operations.central_operations")
 
     valor_estoque_url = _optional_url("inventory.valor_estoque")
-    fornecedores_url = _optional_url("config.fornecedores")
-    admin_stock_adjust_url = _optional_url("config.estoque_ajuste_admin")
-    lojas_lab_url = _optional_url("inventory.lojas_lab")
+    # 02/12/2026: Laboratório de Lojas + Cadastrar fornecedor = página Fornecedores (uma entrada no menu).
+    fornecedores_pagina_url = _optional_url("inventory.fornecedores_page")
+    fornecedores_url = fornecedores_pagina_url or _optional_url("config.fornecedores")
+    lojas_lab_url = None if fornecedores_pagina_url else _optional_url("inventory.lojas_lab")
     nf_url = _optional_url("nf.nf_index", enabled=current_app.config.get("FEATURE_NOTAS_ENABLED", True))
+    # Ler NF (PDF/foto por OCR, 24/11/2026): só administrador, como o lançamento de NF do site.
+    nf_leitura_url = _optional_url("nf_leitura.index", enabled=bool(nf_url) and is_admin)
     projection_url = _optional_url("inventory.purchase_projection_page")
+    # Grupos de itens (produto genérico, 24/11/2026): só administrador.
+    item_grupos_url = _optional_url("item_grupos.index", enabled=is_admin)
 
-    central_kits_url = _optional_url("central_kits.index")
-    tool_custody_url = _optional_url("tool_custody.index")
-    reparo_url = _optional_url("reparo.listar_reparos")
+    # Kits, custódia e reparo numa página só, com abas (01/12/2026). Os detalhes (kit, colaborador, reparo)
+    # continuam nos endereços próprios e deixam o item "Ferramentas" aceso.
+    ferramentas_url = _optional_url("ferramentas.index")
+    ferramentas_paths = [ferramentas_url, "/controle-ferramentas", "/reparos"] if ferramentas_url else []
 
     analytics_url = _optional_url("analytics.index")
     users_list_url = _optional_url("users.list_users")
-    mobile_panel_url = "/mobile-panel" if is_admin and current_app.config.get("FEATURE_MOBILE_PANEL_ENABLED", False) else None
 
     config_root_url = _optional_url("pages.config")
-    system_images_url = _optional_url("config.imagens")
-    empresa_url = _optional_url("config.empresa")
-    relatorios_config_url = _optional_url("config.relatorios")
-    updates_url = _optional_url("updates.index")
-    rede_url = _optional_url("pages.config_rede")
-    telegram_url = _optional_url("telegram_config.index")
-    notificacoes_url = _optional_url("config.notificacoes")
-    editor_notificacoes_url = _optional_url("config.editor_notificacoes")
+    aparencia_url = _optional_url("config.aparencia") if is_admin else None
     backup_url = _optional_url("pages.config_backup")
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
     sobre_url = _optional_url("pages.sobre")
 
-    inventory_list_active = _path_matches(path, inventory_list_url) and not _path_matches(path, barcode_studio_url)
+    inventory_list_active = _path_matches(path, inventory_list_url) and not _path_matches(path, barcode_studio_url) and not _path_matches(path, item_grupos_url)
     can_manage_intentions = is_admin or _is_supervisor(current_user)
     withdrawal_intentions_badge = _get_pending_withdrawal_intentions_count(enabled=can_manage_intentions)
 
@@ -323,30 +290,22 @@ def build_sidebar_navigation() -> dict[str, Any]:
     )
     estoque_active = _path_matches_any(
         path,
-        [inventory_list_url, withdrawal_intentions_url, barcode_studio_url, central_operacoes_url, projection_url],
+        [inventory_list_url, withdrawal_intentions_url, barcode_studio_url, projection_url],
     ) or path.startswith("/estoque")
     suprimentos_active = _path_matches_any(
         path,
-        [fornecedores_url, admin_stock_adjust_url, lojas_lab_url, nf_url],
+        [fornecedores_url, lojas_lab_url, nf_url],
     )
-    ferramentas_active = _path_matches_any(path, [central_kits_url, tool_custody_url, reparo_url])
+    ferramentas_active = _path_matches_any(path, ferramentas_paths)
     configuracoes_active = _path_matches_any(
         path,
         [
             config_root_url,
-            system_images_url,
-            empresa_url,
-            relatorios_config_url,
-            updates_url,
-            rede_url,
-            telegram_url,
-            notificacoes_url,
-            editor_notificacoes_url,
+            aparencia_url,
             backup_url,
             restore_backup_url,
             conversionengine_url,
             users_list_url,
-            mobile_panel_url,
         ],
     )
 
@@ -373,40 +332,31 @@ def build_sidebar_navigation() -> dict[str, Any]:
         )
     if barcode_studio_url:
         estoque_children.append(_link_item("Editor de Etiquetas", barcode_studio_url, "bi-upc-scan", _path_matches(path, barcode_studio_url)))
-    if central_operacoes_url:
-        estoque_children.append(_link_item("Central de Operações", central_operacoes_url, "bi-activity", _path_matches(path, central_operacoes_url)))
     if projection_url:
         estoque_children.append(_link_item("Projeção", projection_url, "bi-graph-up-arrow", _path_matches(path, projection_url)))
+    if item_grupos_url:
+        estoque_children.append(_link_item("Grupos de itens", item_grupos_url, "bi-collection", _path_matches(path, item_grupos_url)))
     if estoque_children:
         entries.append(_group_item("Estoque", "bi-boxes", "estoqueMenu", estoque_active, estoque_children))
 
     suprimentos_children: list[dict[str, Any]] = []
     if fornecedores_url:
-        suprimentos_children.append(_link_item("Cadastrar fornecedor", fornecedores_url, "bi-building-add", _path_matches(path, fornecedores_url)))
-    if is_admin and admin_stock_adjust_url:
-        suprimentos_children.append(_link_item("Ajuste Administrativo", admin_stock_adjust_url, "bi-shield-lock", _path_matches(path, admin_stock_adjust_url)))
+        suprimentos_children.append(_link_item("Fornecedores" if not lojas_lab_url else "Cadastrar fornecedor", fornecedores_url, "bi-shop" if not lojas_lab_url else "bi-building-add", _path_matches(path, fornecedores_url)))
     if lojas_lab_url:
         suprimentos_children.append(_link_item("Laboratório de Lojas", lojas_lab_url, "bi-shop", _path_matches(path, lojas_lab_url)))
+    # Ler NF e Documentos Fiscais viraram uma página com duas abas (25/11/2026): uma entrada no menu.
     if nf_url:
-        suprimentos_children.append(_link_item("Documentos Fiscais", nf_url, "bi-receipt", _path_matches(path, nf_url)))
+        suprimentos_children.append(_link_item("Documentos Fiscais", nf_url, "bi-receipt", _path_matches(path, nf_url) or _path_matches(path, nf_leitura_url)))
     if suprimentos_children:
         entries.append(_group_item("Gestão de Suprimentos", "bi-briefcase-fill", "suprimentosMenu", suprimentos_active, suprimentos_children))
 
-    ferramentas_children: list[dict[str, Any]] = []
-    if central_kits_url:
-        ferramentas_children.append(_link_item("Central de Kits", central_kits_url, "bi-briefcase-fill", _path_matches(path, central_kits_url)))
-    if tool_custody_url:
-        ferramentas_children.append(_link_item("Auditar Ferramentas", tool_custody_url, "bi-search", _path_matches(path, tool_custody_url), workspace_skip=True))
-    if reparo_url:
-        ferramentas_children.append(_link_item("Em reparo...", reparo_url, "bi-wrench-adjustable", _path_matches(path, reparo_url)))
-    if ferramentas_children:
-        entries.append(_group_item("Ferramentas", "bi-tools", "ferramentasMenu", ferramentas_active, ferramentas_children))
+    if ferramentas_url:
+        entries.append(_link_item("Ferramentas", ferramentas_url, "bi-tools", ferramentas_active))
 
     power_bi_children: list[dict[str, Any]] = []
     if analytics_url and is_admin:
         power_bi_children.append(_link_item("Central Analítica", analytics_url, "bi-bar-chart-line", _path_matches(path, analytics_url)))
-    if consumo_painel_url:
-        power_bi_children.append(_link_item("Consumo", consumo_painel_url, "bi-geo-alt", _path_matches(path, consumo_painel_url)))
+    # Consumo virou a aba Consumo do Financeiro (23/11/2026); o endereço antigo leva para lá.
     if valor_estoque_url:
         power_bi_children.append(_link_item("Financeiro", valor_estoque_url, "bi-cash-stack", _path_matches(path, valor_estoque_url)))
     if power_bi_children:
@@ -418,41 +368,17 @@ def build_sidebar_navigation() -> dict[str, Any]:
         configuracoes_children: list[dict[str, Any]] = []
         if config_root_url:
             configuracoes_children.append(_link_item("Painel do Sistema", config_root_url, "bi-gear-fill", path == config_root_url))
-        if system_images_url:
-            configuracoes_children.append(_link_item("Imagens do Sistema", system_images_url, "bi-images", _path_matches(path, system_images_url)))
-        if empresa_url:
-            configuracoes_children.append(_link_item("Empresa", empresa_url, "bi-building", _path_matches(path, empresa_url)))
-        if relatorios_config_url:
-            configuracoes_children.append(_link_item("Relatórios", relatorios_config_url, "bi-file-earmark-text", _path_matches(path, relatorios_config_url)))
-        if updates_url:
-            configuracoes_children.append(_link_item("Atualizações", updates_url, "bi-arrow-clockwise", _path_matches(path, updates_url)))
-        if rede_url:
-            configuracoes_children.append(_link_item("Rede", rede_url, "bi-wifi", _path_matches(path, rede_url)))
-        if telegram_url:
-            configuracoes_children.append(_link_item("Telegram", telegram_url, "bi-telegram", _path_matches(path, telegram_url)))
-        if notificacoes_url:
-            configuracoes_children.append(_link_item("Notificações", notificacoes_url, "bi-broadcast-pin", _path_matches(path, notificacoes_url)))
-        if editor_notificacoes_url:
-            configuracoes_children.append(_link_item("Editor de Notificações", editor_notificacoes_url, "bi-pencil-square", _path_matches(path, editor_notificacoes_url)))
-        if backup_url:
-            configuracoes_children.append(_link_item("Backup", backup_url, "bi-database", _path_matches(path, backup_url) or _path_matches(path, restore_backup_url)))
-        if conversionengine_url:
-            configuracoes_children.append(_link_item("ConversionEngine", conversionengine_url, "bi-cpu", _path_matches(path, conversionengine_url)))
+        if aparencia_url:
+            configuracoes_children.append(_link_item("Aparência", aparencia_url, "bi-palette-fill", _path_matches(path, aparencia_url)))
+        dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
+        if dados_item:
+            configuracoes_children.append(dados_item)
         if is_admin and users_list_url:
             configuracoes_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
-        if is_admin and mobile_panel_url:
-            configuracoes_children.append(_link_item("Painel Mobile", mobile_panel_url, "bi-phone-fill", path.startswith(mobile_panel_url)))
         if configuracoes_children:
             entries.append(_group_item("Configurações", "bi-gear-fill", "configuracoesMenu", configuracoes_active, configuracoes_children))
 
-    if is_authenticated:
-        entries.append({
-            "type": "toggle",
-            "label": "Assistente",
-            "icon": "bi-robot",
-            "input_id": "assistant-toggle",
-        })
-
+    # O "Assistente" (interruptor que mostrava um aviso depois de erros repetidos) saiu do sistema em 01/12/2026.
     entries.append({"type": "divider"})
     if sobre_url:
         entries.append(_link_item("Sobre", sobre_url, "", path == sobre_url))

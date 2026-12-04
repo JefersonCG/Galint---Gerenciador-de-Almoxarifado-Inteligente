@@ -1,0 +1,212 @@
+/*
+ * Lançamentos: Materiais, Ferramentas, Fracionados e Devoluções (01/12/2026), com os prints do usuário:
+ * - "onde tem esses cards (crachá, matrícula, local de serviço, painel operacional, itens da saída), quero o fundo no
+ *   tom do sidebar; sempre que a cor mudar, os cards mudam junto": os cartões usam a cor do menu lateral da Aparência
+ *   (--skin-menu-2) e o texto de leitura dele (--skin-on-menu). Sem Aparência personalizada, valem as cores padrão
+ *   do menu (#111827). Os campos e linhas dentro dos cartões saem dessas duas cores (color-mix), para valer em menu
+ *   escuro ou claro.
+ * - "as laterais deixam ver o fundo; remove isso tudo, deixa o mais clean possível": dentro da página de Lançamentos
+ *   (html.lanc-embutido, marcado por js/lancamentos-embutido.js no <head>) não há menu, topo, cabeçalho, molduras nem
+ *   fundo: os cartões ficam direto na página.
+ * As regras dos cartões têm ":root body" na frente para valer sobre as dos templates (algumas são .return-page-shell .x).
+ */
+:root {
+    --lanc-card: var(--skin-menu-2, #111827);
+    --lanc-on-card: var(--skin-on-menu, #f8fafc);
+    --lanc-card-soft: color-mix(in srgb, var(--lanc-on-card) 7%, var(--lanc-card));
+    --lanc-card-strong: color-mix(in srgb, var(--lanc-on-card) 12%, var(--lanc-card));
+    --lanc-card-line: color-mix(in srgb, var(--lanc-on-card) 16%, var(--lanc-card));
+    --lanc-card-muted: color-mix(in srgb, var(--lanc-on-card) 70%, var(--lanc-card));
+    --lanc-accent: var(--skin-accent, #2563eb);
+}
+
+/* ---------- cartões na cor do menu ---------- */
+:root body :is(.input-card, .operation-preview, .items-table, .empty-state, .alert-info-custom, .info-strip),
+:root body .return-page-shell .page-header {
+    background: var(--lanc-card);
+    color: var(--lanc-on-card);
+    border-color: var(--lanc-card-line);
+}
+
+/* Devolução: "Última retirada pendente" fica dentro do cartão; os quadrinhos num tom um pouco diferente. */
+:root body .return-last-withdrawer-card {
+    background: transparent;
+    border-color: var(--lanc-card-line);
+    color: var(--lanc-on-card);
+}
+
+:root body .return-last-withdrawer-title {
+    color: var(--lanc-on-card);
+}
+
+:root body .return-last-withdrawer-stat {
+    background: var(--lanc-card-soft);
+    border-color: var(--lanc-card-line);
+}
+
+:root body .return-last-withdrawer-stat span {
+    color: var(--lanc-card-muted);
+}
+
+:root body .return-last-withdrawer-status {
+    background: color-mix(in srgb, var(--lanc-accent) 22%, var(--lanc-card));
+    color: var(--lanc-on-card);
+}
+
+:root body .input-card :is(.form-label, label) {
+    color: var(--lanc-on-card);
+}
+
+:root body .input-card :is(.form-control, .form-select, textarea) {
+    background: var(--lanc-card-soft);
+    border-color: var(--lanc-card-line);
+    color: var(--lanc-on-card);
+}
+
+:root body .input-card :is(.form-control, textarea)::placeholder {
+    color: var(--lanc-card-muted);
+}
+
+:root body .input-card :is(.form-control, .form-select, textarea):focus {
+    background: var(--lanc-card-soft);
+    border-color: var(--lanc-accent);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--lanc-accent) 22%, transparent);
+    color: var(--lanc-on-card);
+}
+
+:root body .input-card :is(.form-text, .text-muted, small) {
+    color: var(--lanc-card-muted) !important;
+}
+
+:root body .input-card hr {
+    border-color: var(--lanc-card-line);
+    opacity: 1;
+}
+
+:root body :is(.btn-new-group, .quantity-step-btn) {
+    background: var(--lanc-card-strong);
+    border-color: var(--lanc-card-line);
+    color: var(--lanc-on-card);
+}
+
+:root body :is(.btn-new-group, .quantity-step-btn):hover {
+    background: var(--lanc-card-line);
+    color: var(--lanc-on-card);
+}
+
+/* dica */
+:root body :is(.alert-info-custom, .info-strip) strong {
+    color: var(--lanc-on-card);
+}
+
+:root body :is(.alert-info-custom, .info-strip) i {
+    color: var(--lanc-accent);
+}
+
+/* painel operacional */
+:root body .operation-preview-body,
+:root body .operation-preview-placeholder,
+:root body .operation-preview-title {
+    color: var(--lanc-on-card);
+}
+
+:root body :is(.operation-preview-subtitle, .operation-preview-note) {
+    color: var(--lanc-card-muted);
+}
+
+:root body .operation-preview-placeholder i {
+    color: var(--lanc-accent);
+}
+
+:root body .operation-preview-media {
+    background: var(--lanc-card-soft);
+    border-color: var(--lanc-card-line);
+}
+
+:root body .operation-preview-eyebrow {
+    background: color-mix(in srgb, var(--lanc-accent) 22%, var(--lanc-card));
+    border-color: color-mix(in srgb, var(--lanc-accent) 45%, var(--lanc-card));
+    color: var(--lanc-on-card);
+}
+
+/* itens da saída: o cabeçalho e os grupos (colaborador) também no tom do menu; as linhas dos itens seguem claras */
+:root body .items-table-header {
+    background: var(--lanc-card-strong);
+    color: var(--lanc-on-card);
+    border-bottom: 1px solid var(--lanc-card-line);
+}
+
+:root body .items-table thead th {
+    background: var(--lanc-card-soft);
+    color: var(--lanc-card-muted);
+    border-color: var(--lanc-card-line);
+}
+
+:root body .items-table .group-row td {
+    background: color-mix(in srgb, var(--lanc-accent) 18%, var(--lanc-card));
+    color: var(--lanc-on-card);
+}
+
+/* lista vazia */
+:root body .empty-state :is(p, i) {
+    color: var(--lanc-on-card);
+}
+
+:root body .empty-state small {
+    color: var(--lanc-card-muted) !important;
+}
+
+/* ---------- dentro da página de Lançamentos: sem menu, topo, molduras nem fundo ---------- */
+html.lanc-embutido,
+html.lanc-embutido body,
+html.lanc-embutido .app-body,
+html.lanc-embutido .content-panel {
+    background: transparent !important;
+}
+
+html.lanc-embutido,
+html.lanc-embutido body {
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+}
+
+html.lanc-embutido body.layout-shell {
+    display: block !important;
+    overflow: visible !important;
+}
+
+html.lanc-embutido :is(.topbar, #sidebar-column),
+html.lanc-embutido .content-panel > .page-header {
+    display: none !important;
+}
+
+html.lanc-embutido .app-body,
+html.lanc-embutido .content-panel {
+    display: block !important;
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+}
+
+html.lanc-embutido .content-panel > :is(.saida-container, .container-fluid) {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+html.lanc-embutido :is(.saida-shell, .tool-shell, .return-page-shell) {
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+
+/* A sombra grande dos cartões (48 px de desfoque) era cortada na borda do quadro e desenhava uma faixa reta nas
+   laterais e entre os cartões: dentro da Lançamentos, cartões sem sombra. */
+html.lanc-embutido :is(.input-card, .operation-preview, .items-table, .empty-state, .alert-info-custom, .info-strip, .page-header) {
+    box-shadow: none !important;
+}

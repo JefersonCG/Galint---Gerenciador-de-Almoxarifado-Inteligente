@@ -1,0 +1,88 @@
+/*
+ * Modais claros (02/12/2026) para as páginas no padrão da Documentos Fiscais.
+ *
+ * Pedido do usuário: "alterar essas páginas e as suas subpáginas no mesmo padrão da documentos fiscais. sem
+ * verbosidade, formulários compactos alinhados". As páginas ficaram claras, mas os modais delas continuavam
+ * escuros: cada um traz o próprio CSS escuro e o galint-skin-modais.css (tema) escurece todos com
+ * "html .modal-content.X {... !important}". Esta folha só é carregada nas páginas convertidas e vence pela
+ * especificidade ("html body .modal ..."), sem mexer nos modais das outras páginas.
+ *
+ * Dentro do modal: fundo branco, texto escuro, cabeçalho e rodapé cinza-claro; fundos e degradês escuros dos
+ * blocos internos somem. Botões, selos (badge), chips, barras de progresso, imagens e textos com classe de
+ * cor (text-danger, text-success...) ficam como estão.
+ */
+html body .modal .modal-content:is(.bg-dark, .galint-bs-modal, .galint-dark-surface, .galint-item-modal, .photo-assistant-modal,
+    .scope-report-modal, .price-suggest-modal, .users-modal-surface, .stock-count-modal-content),
+html body #zeroItemsModal .modal-content {
+    --gmc-texto: #1f2937;
+    --gmc-suave: #4b5563;
+    --gmc-linha: #e3e7ec;
+    background: #ffffff !important;
+    color: var(--gmc-texto) !important;
+    border: 1px solid #dfe4ea !important;
+    border-radius: 6px !important;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18) !important;
+}
+
+html body .modal .modal-content:is(.bg-dark, .galint-bs-modal, .galint-dark-surface, .galint-item-modal, .photo-assistant-modal,
+    .scope-report-modal, .price-suggest-modal, .users-modal-surface, .stock-count-modal-content) :is(.modal-header, .modal-footer),
+html body #zeroItemsModal .modal-content :is(.modal-header, .modal-footer) {
+    background: #f7f8fa !important;
+    color: var(--gmc-texto) !important;
+    border-color: var(--gmc-linha) !important;
+}
+
+/* Atenção: cada seletor composto numa linha só; quebra de linha entre dois :not() vira combinador de descendente
+   (foi o que deixou o corpo do modal escuro na primeira versão). */
+html body .modal .modal-content:is(.bg-dark, .galint-bs-modal, .galint-dark-surface, .galint-item-modal, .photo-assistant-modal, .scope-report-modal, .price-suggest-modal, .users-modal-surface, .stock-count-modal-content) *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not(.form-check-input):not(img):not(svg):not(svg *):not(.progress):not(.progress-bar):not(.spinner-border):not([class*="dot"]):not(.nav-link.active),
+html body #zeroItemsModal .modal-content *:not(.btn):not(.btn *):not(.badge):not([class*="chip"]):not(.form-check-input):not(img):not(svg):not(svg *):not(.progress):not(.progress-bar):not(.spinner-border) {
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    border-color: var(--gmc-linha) !important;
+}
+
+/* Texto: escuro por padrão; os de classe de cor do Bootstrap continuam com a cor deles. */
+html body .modal .modal-content:is(.bg-dark, .galint-bs-modal, .galint-dark-surface, .galint-item-modal, .photo-assistant-modal, .scope-report-modal, .price-suggest-modal, .users-modal-surface, .stock-count-modal-content) :is(h1, h2, h3, h4, h5, h6, p, span, small, strong, b, label, li, td, th, div, a:not(.btn), .modal-title, .form-label, .form-text):not([class*="text-"]):not(.btn *):not(.badge):not([class*="chip"]),
+html body #zeroItemsModal .modal-content :is(h1, h2, h3, h4, h5, h6, p, span, small, strong, label, div, td, th):not([class*="text-"]):not(.btn *):not(.badge) {
+    color: var(--gmc-texto) !important;
+}
+
+/* 02/12/2026, print do usuário ("FUNDO BRANCO LETRAS PRETAS, CERTO?"): no modal do item, "Financeiro", "Compra (un.)",
+   "Reposição (un.)"... (classe text-muted) saíam quase brancos porque a página tem "#inventoryItemModal .text-muted
+   {color:#d1ddee !important}", que vence por ter id. O :is(.modal, #gmc-forca) dá a esta regra o peso de um id (o
+   #gmc-forca não existe; quem casa é o .modal), e o texto apagado passa a cinza-escuro. */
+html body :is(.modal, #gmc-forca) .modal-content :is(.text-white, .text-light, .form-label, .col-form-label) { color: var(--gmc-texto, #1f2937) !important; }
+html body :is(.modal, #gmc-forca) .modal-content :is(.text-white-50, .text-muted, .text-secondary, .text-body-secondary, .form-text) { color: var(--gmc-suave, #4b5563) !important; }
+html body .modal .modal-content .btn-close-white { filter: none !important; }
+
+/* Botões claros (feitos para fundo escuro) viram contorno cinza com texto escuro; os de cor ficam. */
+html body .modal .modal-content button:not(.btn):not(.btn-close),
+html body .modal .modal-content button:not(.btn):not(.btn-close) *,
+html body .modal .modal-content .btn:is([class*="light"], [class*="btn-secondary"], [class*="outline-secondary"], [class*="dark"], [class*="outline-info"], [class*="outline-primary"]) {
+    color: #1f2937 !important;
+    border-color: #ced4da !important;
+    background-color: #ffffff !important;
+}
+html body .modal .modal-content .btn:is([class*="light"], [class*="secondary"], [class*="dark"], [class*="outline-info"]):hover { background-color: #f1f3f5 !important; }
+html body .modal .modal-content .btn:not([class*="btn-"]), html body .modal .modal-content button.btn:not([class*="btn-"]) {
+    color: #1f2937 !important;
+    border-color: #ced4da !important;
+}
+html body .modal .modal-content img { background-color: #f1f3f5 !important; border-color: var(--gmc-linha, #e3e7ec) !important; box-shadow: none !important; }
+
+/* Campos e listas */
+html body .modal .modal-content :is(.form-control, .form-select, .input-group-text) {
+    background-color: #ffffff !important;
+    color: var(--gmc-texto, #1f2937) !important;
+    border: 1px solid #ced4da !important;
+}
+html body .modal .modal-content .list-group-item {
+    background-color: #ffffff !important;
+    color: var(--gmc-texto, #1f2937) !important;
+    border: 1px solid var(--gmc-linha, #e3e7ec) !important;
+}
+html body .modal .modal-content .list-group-item:hover { background-color: #f5f8fb !important; transform: none !important; }
+html body .modal .modal-content table { --bs-table-bg: transparent; --bs-table-color: #1f2937; color: #1f2937; }
+html body .modal .modal-content :is(.nav-tabs, .nav-pills) .nav-link:not(.active) { color: var(--gmc-suave, #6b7280) !important; }

@@ -1581,6 +1581,9 @@ class FinanceService:
 
     @staticmethod
     def _serialize_stock_document(document: DocumentoEntradaEstoque) -> dict[str, Any]:
+        from .nome_na_nf import nome_diferente, nome_na_nf_da_linha
+        from .unidade_da_linha import opcoes_de_unidade
+
         items: list[dict[str, Any]] = []
         total_quantidade = 0.0
         total_valor = 0.0
@@ -1588,6 +1591,8 @@ class FinanceService:
             line_total = float(row.valor_total or 0)
             total_quantidade += float(row.quantidade or 0)
             total_valor += line_total
+            descricao_galint = row.item.descricao if row.item else ""
+            descricao_nf = nome_na_nf_da_linha(row, document)
             items.append(
                 {
                     "id": row.id_documento_item,
@@ -1595,7 +1600,10 @@ class FinanceService:
                     "stock_movement_id": row.stock_movement_id,
                     "operation_log_id": row.operation_log_id,
                     "codigo": row.codigo_item,
-                    "descricao": row.item.descricao if row.item else "",
+                    "descricao": descricao_galint,
+                    # Como o produto está na NF, quando a NF chama de outro jeito (26/11/2026).
+                    "descricao_nf": descricao_nf if nome_diferente(descricao_nf, descricao_galint) else None,
+                    "codigo_nf": getattr(row, "codigo_nf", None),
                     "quantidade": row.quantidade,
                     "valor_unitario": row.valor_unitario,
                     "valor_total": row.valor_total,
@@ -1605,6 +1613,8 @@ class FinanceService:
                     "status_processamento": row.status_processamento,
                     "processado_em": row.processado_em.isoformat() if row.processado_em else None,
                     "erro_processamento": row.erro_processamento,
+                    # Unidades do item para o "Corrigir" escolher à mão (26/11/2026).
+                    "unidades_opcoes": opcoes_de_unidade(row.item),
                     **_build_document_item_display_metadata(row),
                 }
             )
@@ -2354,6 +2364,26 @@ class FinanceService:
         )
         if stock_movement is None:
             raise ValueError("Não foi possível localizar o movimento de estoque para estorno.")
+
+        # Linha de NF lançada pelo Ler NF como "já estava no estoque" (26/11/2026): aponta para a entrada
+        # antiga (sem NF, NOTA INTERNA ou ajuste), que não é dela. Excluir a linha não pode tirar do estoque
+        # o que entrou antes da NF.
+        own_movement = (
+            stock_movement.reference_type == "entrada_documento_item"
+            and str(stock_movement.reference_id or "") == str(item_row.id_documento_item)
+        )
+        if not own_movement:
+            return {
+                "success": True,
+                "reversed": False,
+                "documento_item_id": item_row.id_documento_item,
+                "stock_movement_id": None,
+                "operation_log_id": None,
+                "balance_before": None,
+                "balance_after": None,
+                "quantity_base": 0.0,
+                "unit_base": None,
+            }
 
         quantity_base = abs(float(stock_movement.quantity_base or 0.0))
         if quantity_base <= 0:
@@ -3697,6 +3727,14 @@ class FinanceService:
             "top_fornecedor_total": 0.0,
         })
 
+        # Retirada típica de cada item (mediana das saídas do exercício), para a Conferência de valores.
+        quantidades_por_item: dict[str, list[float]] = defaultdict(list)
+        for saida in saidas:
+            try:
+                quantidades_por_item[str(saida.codigo_item or "").strip()].append(abs(float(saida.quantidade or 0.0)))
+            except (TypeError, ValueError):
+                continue
+
         total_consumido = 0.0
         for item in items:
             code = str(item.get("codigo") or "")
@@ -3705,8 +3743,23 @@ class FinanceService:
             consumed_qty = float(consumed_by_item.get(code, 0.0) or 0.0)
             avg_unit = FinanceService._resolve_consumption_unit_price(item, purchase)
             consumed_value = round(consumed_qty * float(avg_unit or 0.0), 2)
+            # 02/12/2026: ferramenta não é consumo (README: "ativo em custódia com retorno ao estoque"). A saída da
+            # ferramenta voltava como devolução e não era descontada: 2026 somava R$ 412 mil de "consumo" em
+            # Ferramentas (ex.: parafusadeira Wesco, 120 retiradas = R$ 72.132). O Consumo (consumo_analitico) já
+            # tirava as ferramentas; agora o total, as categorias e o item também.
+            item["retiradas_ferramenta_exercicio"] = 0.0
+            if FinanceService._is_tool_consumption_category(category):
+                item["retiradas_ferramenta_exercicio"] = consumed_qty
+                consumed_qty = 0.0
+                consumed_value = 0.0
             total_consumido += consumed_value
 
+            quantidades = sorted(quantidades_por_item.get(code) or [])
+            item["retirada_tipica"] = quantidades[len(quantidades) // 2] if quantidades else 0.0
+            item["saidas_exercicio"] = len(quantidades)
+            item["compra_quantidade_exercicio"] = round(float(purchase.get("quantidade") or 0.0), 3)
+            item["preco_nf_medio"] = float(purchase.get("avg_unit")) if purchase.get("avg_unit") else None
+            item["preco_consumo_unitario"] = float(avg_unit or 0.0) or None
             item["investido_exercicio"] = round(float(purchase.get("investido") or 0.0), 2)
             item["consumo_quantidade_exercicio"] = consumed_qty
             item["consumo_valor_exercicio"] = consumed_value
@@ -3781,6 +3834,9 @@ class FinanceService:
             "fracionado_linhas_ignoradas": int(fracionado_linhas_ignoradas),
             "consumo_analitico": consumo_analitico,
         }
+        from .conferencia_valores import itens_com_discrepancia
+
+        report["conferencia"] = itens_com_discrepancia(items)
         if use_cache:
             return FinanceService._set_cached(cache_key, dict(report), ttl_seconds=10.0)
         return report
@@ -3891,236 +3947,20 @@ class FinanceService:
         category_name: str | None = None,
         employee_id: str | None = None,
     ) -> BytesIO:
+        """PDF do consumo pelo relatório comum (report_export_service), o mesmo do app.
+
+        Até 23/11/2026 local e material de destaque iam como texto solto nas células e invadiam a
+        coluna vizinha.
+        """
+        from .report_export_service import consumption_report
+
         panel = cls.get_consumption_panel_report(
             exercise_label,
             local_name=local_name,
             category_name=category_name,
             employee_id=employee_id,
         )
-
-        try:
-            from reportlab.lib import colors
-            from reportlab.lib.pagesizes import A4, landscape
-            from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-            from reportlab.lib.units import cm
-            from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-        except Exception as exc:
-            raise RuntimeError("ReportLab não disponível para gerar PDF") from exc
-
-        from ..utils.report_branding import get_company_header_html
-
-        def _brl(value: float | int | None) -> str:
-            return f"R$ {float(value or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-        buffer = BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=0.7 * cm,
-            rightMargin=0.7 * cm,
-            topMargin=0.8 * cm,
-            bottomMargin=0.8 * cm,
-            title="Relatório Analítico de Consumo",
-            author="GALINT",
-        )
-        styles = getSampleStyleSheet()
-        body_style = ParagraphStyle(
-            "ConsumptionBody",
-            parent=styles["BodyText"],
-            fontSize=7.4,
-            leading=8.4,
-            spaceAfter=0,
-        )
-        note_style = ParagraphStyle(
-            "ConsumptionNote",
-            parent=styles["BodyText"],
-            fontSize=8.3,
-            leading=10,
-            textColor=colors.HexColor("#334155"),
-        )
-
-        story: list[Any] = []
-        exercise = panel["exercise"]
-        overview = panel.get("overview") or {}
-        story.append(Paragraph("RELATÓRIO ANALÍTICO DE CONSUMO", styles["Title"]))
-        story.append(Paragraph(get_company_header_html(), styles["Normal"]))
-        story.append(
-            Paragraph(
-                f"{panel['scope_title']} • Exercício {exercise['label']} • Período {exercise['start_date'].strftime('%d/%m/%Y')} a {exercise['end_date'].strftime('%d/%m/%Y')}",
-                styles["Heading3"],
-            )
-        )
-        story.append(Paragraph(panel["scope_subtitle"], note_style))
-        story.append(Spacer(1, 0.3 * cm))
-
-        kpi_rows = [[
-            "Valor total", _brl(overview.get("total_valor")),
-            "Saídas", str(int(overview.get("saidas") or 0)),
-            "Locais", str(int(overview.get("locais") or 0)),
-            "Colaboradores", str(int(overview.get("colaboradores") or 0)),
-        ], [
-            "Itens", str(int(overview.get("itens") or 0)),
-            "Categorias", str(int(overview.get("categorias") or 0)),
-            "Litros", f"{float(overview.get('total_litros') or 0.0):g}",
-            "Kg", f"{float(overview.get('total_quilos') or 0.0):g}",
-        ]]
-        kpi_table = Table(kpi_rows, colWidths=[2.3 * cm, 3.1 * cm, 2.1 * cm, 1.8 * cm, 2.1 * cm, 1.8 * cm, 2.6 * cm, 1.8 * cm])
-        kpi_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
-            ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
-            ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
-            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-            ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#0f172a")),
-            ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#1e293b")),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ]))
-        story.append(kpi_table)
-        story.append(Spacer(1, 0.35 * cm))
-
-        if panel.get("locations"):
-            story.append(Paragraph("Resumo por local", styles["Heading2"]))
-            local_rows: list[list[Any]] = [["Local", "Valor", "Saídas", "Itens", "Colaboradores", "Material destaque"]]
-            for row in panel["locations"]:
-                local_rows.append([
-                    row.get("local") or "SEM LOCAL",
-                    _brl(row.get("total_valor")),
-                    str(int(row.get("saidas") or 0)),
-                    str(int(row.get("itens") or 0)),
-                    str(int(row.get("colaboradores") or 0)),
-                    row.get("material_destaque") or "—",
-                ])
-            local_table = Table(local_rows, repeatRows=1, colWidths=[5.2 * cm, 2.4 * cm, 1.7 * cm, 1.5 * cm, 2.2 * cm, 6.0 * cm])
-            local_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]))
-            story.append(local_table)
-            story.append(Spacer(1, 0.25 * cm))
-
-        if panel.get("categories"):
-            story.append(Paragraph("Resumo por categoria", styles["Heading2"]))
-            category_rows: list[list[Any]] = [["Categoria", "Valor", "Saídas", "Locais", "Colaboradores", "Local destaque"]]
-            for row in panel["categories"]:
-                category_rows.append([
-                    row.get("categoria") or "Sem categoria",
-                    _brl(row.get("total_valor")),
-                    str(int(row.get("saidas") or 0)),
-                    str(int(row.get("locais") or 0)),
-                    str(int(row.get("colaboradores") or 0)),
-                    row.get("local_destaque") or "—",
-                ])
-            category_table = Table(category_rows, repeatRows=1, colWidths=[5.0 * cm, 2.4 * cm, 1.7 * cm, 1.6 * cm, 2.2 * cm, 6.1 * cm])
-            category_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]))
-            story.append(category_table)
-            story.append(Spacer(1, 0.25 * cm))
-
-        if panel.get("employees"):
-            story.append(Paragraph("Resumo por colaborador", styles["Heading2"]))
-            employee_rows: list[list[Any]] = [["Colaborador", "Cargo", "Valor", "Saídas", "Locais", "Parecer"]]
-            for row in panel["employees"]:
-                opinion = (row.get("parecer_administrativo") or {}).get("label") or "Sem base"
-                employee_rows.append([
-                    row.get("nome") or "Não informado",
-                    row.get("cargo") or "Sem cargo",
-                    _brl(row.get("total_valor")),
-                    str(int(row.get("saidas") or 0)),
-                    str(int(row.get("locais") or 0)),
-                    opinion,
-                ])
-            employee_table = Table(employee_rows, repeatRows=1, colWidths=[4.6 * cm, 3.3 * cm, 2.3 * cm, 1.7 * cm, 1.6 * cm, 5.1 * cm])
-            employee_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]))
-            story.append(employee_table)
-            story.append(Spacer(1, 0.3 * cm))
-
-        story.append(Paragraph("Lançamentos detalhados", styles["Heading2"]))
-        detail_rows: list[list[Any]] = [[
-            "Data/Hora",
-            "Colaborador",
-            "Cargo",
-            "Material",
-            "Categoria",
-            "Local",
-            "Qtde",
-            "Valor",
-            "Contexto",
-        ]]
-        for row in panel.get("entries") or []:
-            detail_rows.append([
-                row.get("data_saida_label") or "-",
-                Paragraph(str(row.get("colaborador_nome") or "Não informado"), body_style),
-                Paragraph(str(row.get("cargo") or "Sem cargo"), body_style),
-                Paragraph(str(row.get("descricao_item") or "Item sem descrição"), body_style),
-                Paragraph(str(row.get("categoria") or "Sem categoria"), body_style),
-                Paragraph(str(row.get("local") or "SEM LOCAL"), body_style),
-                row.get("quantidade_display") or "0",
-                _brl(row.get("valor_total")),
-                Paragraph(str(row.get("contexto_uso") or row.get("local") or "SEM CONTEXTO"), body_style),
-            ])
-        details_table = Table(
-            detail_rows,
-            repeatRows=1,
-            colWidths=[2.4 * cm, 3.0 * cm, 2.5 * cm, 5.0 * cm, 2.6 * cm, 2.9 * cm, 2.1 * cm, 2.4 * cm, 5.2 * cm],
-        )
-        details_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cbd5e1")),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.3),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 3),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-        ]))
-        story.append(details_table)
-        story.append(Spacer(1, 0.3 * cm))
-
-        current_employee = panel.get("current_employee")
-        if current_employee:
-            opinion = current_employee.get("parecer_administrativo") or {}
-            story.append(Paragraph("Parecer administrativo", styles["Heading2"]))
-            story.append(
-                Paragraph(
-                    f"<b>{current_employee.get('nome') or 'Colaborador'}</b> • Score {int(opinion.get('score') or 0)} • {opinion.get('label') or 'Sem base'}<br/>{opinion.get('text') or ''}",
-                    note_style,
-                )
-            )
-        elif panel.get("employees"):
-            story.append(Paragraph("Parecer administrativo consolidado", styles["Heading2"]))
-            story.append(
-                Paragraph(
-                    "O parecer administrativo deste relatório mede disciplina operacional e rastreabilidade de consumo, especialmente preenchimento de local de uso, cargo e distribuição dos registros. Não representa avaliação de produtividade isolada.",
-                    note_style,
-                )
-            )
-
-        doc.build(story)
-        buffer.seek(0)
-        return buffer
+        return BytesIO(consumption_report(panel=panel).render("pdf"))
 
     @staticmethod
     def build_stock_value_pdf(exercise_label: str | None = None) -> BytesIO:

@@ -21,6 +21,11 @@ class SchemaCompatRule:
 
 RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
     SchemaCompatRule(
+        table_name="itens",
+        required_columns=("ean",),
+        ddl_statements=("ALTER TABLE itens ADD COLUMN IF NOT EXISTS ean varchar(14)",),
+    ),
+    SchemaCompatRule(
         table_name="entrada_documentos",
         required_columns=("movimenta_estoque", "imagem_secundaria_path"),
         ddl_statements=(
@@ -58,6 +63,15 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
                    erro_processamento = NULL
              WHERE entrada_id IS NOT NULL
             """,
+        ),
+    ),
+    # Nome e código do produto como vieram na NF (26/11/2026), ao lado do nome do item no GALINT.
+    SchemaCompatRule(
+        table_name="entrada_documento_itens",
+        required_columns=("descricao_nf", "codigo_nf"),
+        ddl_statements=(
+            "ALTER TABLE entrada_documento_itens ADD COLUMN IF NOT EXISTS descricao_nf varchar(255)",
+            "ALTER TABLE entrada_documento_itens ADD COLUMN IF NOT EXISTS codigo_nf varchar(60)",
         ),
     ),
     SchemaCompatRule(
@@ -105,6 +119,58 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
         ddl_statements=(
             "ALTER TABLE condominium_owners ADD COLUMN IF NOT EXISTS registry_data_json JSONB",
             "ALTER TABLE condominium_owners ADD COLUMN IF NOT EXISTS attachment_checklist_json JSONB",
+        ),
+    ),
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("pode_ajustar_estoque",),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS pode_ajustar_estoque integer NOT NULL DEFAULT 0",
+        ),
+    ),
+    # App só de retirada (26/11/2026). Pedido do usuário: o celular da supervisão e da zeladoria é usado só por
+    # RAPHAEL, ISAÍAS (supervisores), FELIPE e ANDERSON (zeladores). A marca já nasce ligada para eles, uma vez,
+    # quando a coluna é criada; depois se muda em Usuários.
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("app_so_retirada",),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS app_so_retirada integer NOT NULL DEFAULT 0",
+        ),
+        post_statements=(
+            "UPDATE usuarios SET app_so_retirada = 1 WHERE upper(trim(nome)) IN ('RAPHAEL', 'ISAÍAS', 'ISAIAS', 'FELIPE', 'ANDERSON')",
+        ),
+    ),
+    # Plantão (27/11/2026). Pedido do usuário: supervisão e zeladoria são "plantonista 12 por 36, pegam de 07h às
+    # 19h"; no fim do plantão o app desloga. Nasce 07:00–19:00 para quem tem "App só de retirada", uma vez, quando a
+    # coluna é criada; depois se muda em Usuários (vazio = sem plantão).
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("plantao_inicio", "plantao_fim"),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS plantao_inicio varchar(5)",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS plantao_fim varchar(5)",
+        ),
+        post_statements=(
+            "UPDATE usuarios SET plantao_inicio = '07:00', plantao_fim = '19:00' WHERE app_so_retirada = 1",
+        ),
+    ),
+    # Exclusão do cadastro (02/12/2026): a pessoa some das listas e do login, e a linha fica para o histórico.
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("excluido_em", "excluido_por"),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_em timestamp NULL",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS excluido_por varchar(20) NULL",
+        ),
+    ),
+    SchemaCompatRule(
+        table_name="empresa_config",
+        required_columns=("tema_menu", "tema_destaque", "tema_fundo"),
+        ddl_statements=(
+            "ALTER TABLE empresa_config ADD COLUMN IF NOT EXISTS tema_menu varchar(7)",
+            "ALTER TABLE empresa_config ADD COLUMN IF NOT EXISTS tema_destaque varchar(7)",
+            "ALTER TABLE empresa_config ADD COLUMN IF NOT EXISTS tema_fundo varchar(7)",
         ),
     ),
     SchemaCompatRule(

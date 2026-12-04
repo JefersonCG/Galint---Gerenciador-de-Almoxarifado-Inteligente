@@ -1,0 +1,244 @@
+{# Miolo da "Distribuição por categoria" (cartões, rosca e gráficos), separado em 01/12/2026 para a página trocar
+   só este pedaço a cada minuto (rota dashboard.categorias_palco), acompanhando o estoque em tempo real.
+   Contexto: category_summary e category_visual_catalog (views/dashboard.py, _categorias_contexto). #}
+{% set total_category_items = category_summary | sum(attribute='total_itens') %}
+{% set default_category_catalog = [
+    {'key': 'material-eletrico', 'label': 'Material Elétrico', 'route': 'Material Elétrico', 'icon': '⚡', 'color': '#22d3ee', 'soft': 'rgba(34, 211, 238, 0.22)'},
+    {'key': 'material-hidraulico', 'label': 'Material Hidráulico', 'route': 'Material Hidráulico', 'icon': '💧', 'color': '#38bdf8', 'soft': 'rgba(56, 189, 248, 0.22)'},
+    {'key': 'materiais-limpeza', 'label': 'Materiais de Limpeza', 'route': 'Materiais de Limpeza', 'icon': '🧽', 'color': '#34d399', 'soft': 'rgba(52, 211, 153, 0.22)'},
+    {'key': 'mat-pintura-drywall', 'label': 'Mat. Pintura e Drywall', 'route': 'Mat. Pintura e Drywall', 'icon': '🖌️', 'color': '#f59e0b', 'soft': 'rgba(245, 158, 11, 0.24)'},
+    {'key': 'ferramentas', 'label': 'Ferramentas', 'route': 'Ferramentas', 'icon': '🛠️', 'color': '#60a5fa', 'soft': 'rgba(96, 165, 250, 0.22)'},
+    {'key': 'equipamento', 'label': 'Equipamentos', 'route': 'Equipamento', 'icon': '⚙️', 'color': '#c084fc', 'soft': 'rgba(192, 132, 252, 0.22)'},
+    {'key': 'equipamento-ti', 'label': 'Equipamentos T.I', 'route': 'Equipamentos T.I', 'icon': '💻', 'color': '#818cf8', 'soft': 'rgba(129, 140, 248, 0.22)'},
+    {'key': 'material-construcao', 'label': 'Material Construção', 'route': 'Material Construção', 'icon': '🧱', 'color': '#fb7185', 'soft': 'rgba(251, 113, 133, 0.22)'},
+    {'key': 'material-ep', 'label': 'Material de EP', 'route': 'Material de EP', 'icon': '⛑️', 'color': '#fde047', 'soft': 'rgba(253, 224, 71, 0.2)'},
+    {'key': 'material-piscina', 'label': 'Material Piscina', 'route': 'Material Piscina', 'icon': '🛟', 'color': '#2dd4bf', 'soft': 'rgba(45, 212, 191, 0.22)'},
+    {'key': 'material-uso-geral', 'label': 'Material/Uso geral', 'route': 'Material/Uso geral', 'icon': '💼', 'color': '#a3e635', 'soft': 'rgba(163, 230, 53, 0.2)'}
+] %}
+{% set category_catalog = category_visual_catalog|default(default_category_catalog) %}
+{% set category_groups = [
+    {'id': 'infra', 'categories': ['material-eletrico', 'material-hidraulico', 'materiais-limpeza', 'mat-pintura-drywall']},
+    {'id': 'operacao', 'categories': ['ferramentas', 'equipamento', 'material-construcao', 'material-ep']},
+    {'id': 'apoio', 'categories': ['equipamento-ti', 'material-piscina', 'material-uso-geral']}
+] %}
+{% set unit_palette = {
+    'unidade': {'label': 'Unidade', 'color': '#38bdf8'},
+    'litro': {'label': 'Litro', 'color': '#22c55e'},
+    'kg': {'label': 'Kg', 'color': '#f59e0b'},
+    'metro': {'label': 'Metro', 'color': '#f97316'}
+} %}
+
+    <div class="galint-category-stage">
+        {% for group in category_groups %}
+        {% set group_max = namespace(value=0) %}
+        {% for category_key in group.categories %}
+            {% set category_matches = (category_summary | selectattr('category_key', 'equalto', category_key) | list) %}
+            {% set category = category_matches[0] if category_matches else none %}
+            {% set category_total = category.total_itens if category else 0 %}
+            {% if category_total > group_max.value %}
+                {% set group_max.value = category_total %}
+            {% endif %}
+        {% endfor %}
+        <section class="galint-category-slide{% if loop.first %} is-active{% endif %}" data-slide data-index="{{ loop.index0 }}" aria-hidden="{{ 'false' if loop.first else 'true' }}">
+            <div class="galint-category-grid" data-count="{{ group.categories|length }}">
+                {% for category_key in group.categories %}
+                {% set category_matches = (category_summary | selectattr('category_key', 'equalto', category_key) | list) %}
+                {% set category = category_matches[0] if category_matches else none %}
+                {% set meta_matches = (category_catalog | selectattr('key', 'equalto', category_key) | list) %}
+                {% set fallback_meta_matches = (default_category_catalog | selectattr('key', 'equalto', category_key) | list) %}
+                {% set meta = meta_matches[0] if meta_matches else (fallback_meta_matches[0] if fallback_meta_matches else {
+                    'key': category_key,
+                    'label': category.categoria if category else category_key|replace('-', ' ')|title,
+                    'route': category.route_categoria if category else 'Sem categoria',
+                    'icon': '📦',
+                    'color': '#22d3ee',
+                    'soft': 'rgba(34, 211, 238, 0.22)'
+                }) %}
+                {% set display_name = category.categoria if category else meta.label %}
+                {% set route_categoria = category.route_categoria if category else meta.route %}
+                {% set total_itens = category.total_itens if category else 0 %}
+                {% set saldo_total = category.saldo_total if category else 0 %}
+                {% set unit_breakdown = category.unit_breakdown if category else [] %}
+                {% set photo_urls = category.photo_urls if category and category.photo_urls else [] %}
+                {% set share_catalog = (total_itens / total_category_items * 100) if total_category_items > 0 else 0 %}
+                {% set graph_height = (total_itens / group_max.value * 100) if group_max.value > 0 else 8 %}
+                {% set unit_segments = namespace(value='') %}
+                {% set segment_start = namespace(value=0.0) %}
+                {% for segment in unit_breakdown %}
+                    {% set unit_meta = unit_palette[segment.key] %}
+                    {% set segment_end = segment_start.value + segment.share_pct %}
+                    {% set unit_segments.value = unit_segments.value ~ unit_meta.color ~ ' ' ~ ('%.2f'|format(segment_start.value)) ~ '% ' ~ ('%.2f'|format(segment_end)) ~ '%, ' %}
+                    {% set segment_start.value = segment_end %}
+                {% endfor %}
+                {% if unit_segments.value %}
+                    {% set unit_segments.value = unit_segments.value ~ 'rgba(51, 65, 85, 0.65) ' ~ ('%.2f'|format(segment_start.value)) ~ '% 100%' %}
+                {% else %}
+                    {% set unit_segments.value = 'rgba(51, 65, 85, 0.75) 0% 100%' %}
+                {% endif %}
+                <a class="galint-showcase-card"
+                    href="{{ url_for('inventory.list_items', categoria=route_categoria) }}"
+                    aria-label="Abrir categoria {{ display_name }} com {{ total_itens }} itens e saldo total de {{ saldo_total|number_br }} unidades"
+                    style="--accent: {{ meta.color }}; --accent-soft: {{ meta.soft }}; --catalog-share: {{ share_catalog }}; --unit-ring: conic-gradient(from -90deg, {{ unit_segments.value }});">
+                    {% if photo_urls %}
+                    <div class="galint-showcase-media" data-photo-count="{{ photo_urls|length }}">
+                        {% for photo_url in photo_urls[:2] %}
+                        <span class="galint-showcase-photo-frame{% if loop.first %} is-active{% endif %}" style="--photo-delay: {{ loop.index0 * 2 }}s;">
+                            <img class="galint-showcase-photo galint-showcase-photo--blur" src="{{ photo_url }}" alt="" loading="lazy" decoding="async" aria-hidden="true">
+                            <img class="galint-showcase-photo galint-showcase-photo--main" src="{{ photo_url }}" alt="" loading="lazy" decoding="async" aria-hidden="true">
+                        </span>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                    <div class="galint-showcase-head">
+                        <div class="galint-showcase-head-main">
+                            <div class="galint-showcase-icon">{{ meta.icon }}</div>
+                            <div class="galint-showcase-title-wrap">
+                                <div class="galint-showcase-label">Categoria</div>
+                                <h4 class="galint-showcase-title">{{ display_name }}</h4>
+                            </div>
+                        </div>
+                        <div class="galint-showcase-chip">{{ share_catalog|round(1)|number_br }}% do catálogo</div>
+                    </div>
+
+                    <div class="galint-showcase-summary">
+                        <div class="galint-showcase-number">
+                            <strong>{{ total_itens|number_br }}</strong>
+                            <span>itens</span>
+                        </div>
+                        <p class="galint-showcase-note">
+                            {% if total_itens > 0 %}
+                            {{ total_itens|number_br }} item{% if total_itens != 1 %}s{% endif %} ativos nesta categoria com saldo consolidado de {{ saldo_total|number_br }}.
+                            {% else %}
+                            Categoria preparada para receber itens sem perder o agrupamento visual do dashboard.
+                            {% endif %}
+                        </p>
+                    </div>
+
+                    <div class="galint-mode-cards">
+                        <div class="galint-cards-grid">
+                            <div class="galint-cards-inline">
+                                <div class="galint-stat-box">
+                                    <div class="galint-stat-label">Saldo total</div>
+                                    <div class="galint-stat-value">{{ saldo_total|number_br }}</div>
+                                </div>
+                                <div class="galint-stat-box">
+                                    <div class="galint-stat-label">Unidade dominante</div>
+                                    <div class="galint-stat-value">{{ category.dominant_unit if category and category.dominant_unit else 'Sem leitura' }}</div>
+                                </div>
+                            </div>
+                            {% if unit_breakdown %}
+                            <div class="galint-stat-box">
+                                <div class="galint-stat-label">Mistura por unidade</div>
+                                <div class="galint-mix-bar" aria-hidden="true">
+                                    {% for segment in unit_breakdown %}
+                                    {% set unit_meta = unit_palette[segment.key] %}
+                                    <span style="width: {{ segment.share_pct }}%; background: {{ unit_meta.color }};"></span>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            <div class="galint-unit-list">
+                                {% for segment in unit_breakdown %}
+                                {% set unit_meta = unit_palette[segment.key] %}
+                                <div class="galint-unit-row">
+                                    <div class="galint-unit-row-label">
+                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
+                                        <span>{{ unit_meta.label }}</span>
+                                    </div>
+                                    <strong>{{ segment.count|number_br }} item{% if segment.count != 1 %}s{% endif %}</strong>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="galint-empty-hint">Sem dados de unidade ainda. O grupo permanece visível para manter o rodízio estrutural.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="galint-mode-pizza">
+                        <div class="galint-pizza-layout">
+                            <div class="galint-pizza-ring">
+                                <div class="galint-pizza-core">
+                                    <div>
+                                        <strong>{{ total_itens|number_br }}</strong>
+                                        <span>itens</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <p class="galint-pizza-caption">
+                                O anel é repartido por unidade, litro, kg e metro. O centro mantém a leitura principal do volume cadastrado.
+                            </p>
+                            {% if unit_breakdown %}
+                            <div class="galint-unit-list w-100">
+                                {% for segment in unit_breakdown %}
+                                {% set unit_meta = unit_palette[segment.key] %}
+                                <div class="galint-unit-row">
+                                    <div class="galint-unit-row-label">
+                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
+                                        <span>{{ unit_meta.label }}</span>
+                                    </div>
+                                    <strong>{{ segment.share_pct|round(1)|number_br }}%</strong>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="galint-mode-graphs">
+                        <div class="galint-graph-grid">
+                            <div class="galint-graph-panel">
+                                <div class="galint-graph-title">
+                                    <span>Participação no grupo</span>
+                                    <strong>{{ total_itens|number_br }} itens</strong>
+                                </div>
+                                <div class="galint-graph-bar-shell">
+                                    <div class="galint-graph-column">
+                                        <div class="galint-graph-column-fill" style="height: {{ graph_height|round(1) }}%;"></div>
+                                    </div>
+                                    <div class="galint-graph-meta">
+                                        <div class="galint-graph-line">
+                                            <span>Catálogo geral</span>
+                                            <strong>{{ share_catalog|round(1)|number_br }}%</strong>
+                                        </div>
+                                        <div class="galint-graph-line">
+                                            <span>Saldo total</span>
+                                            <strong>{{ saldo_total|number_br }}</strong>
+                                        </div>
+                                        <div class="galint-mix-bar" aria-hidden="true">
+                                            {% for segment in unit_breakdown %}
+                                            {% set unit_meta = unit_palette[segment.key] %}
+                                            <span style="width: {{ segment.share_pct }}%; background: {{ unit_meta.color }};"></span>
+                                            {% endfor %}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% if unit_breakdown %}
+                            <div class="galint-unit-list">
+                                {% for segment in unit_breakdown %}
+                                {% set unit_meta = unit_palette[segment.key] %}
+                                <div class="galint-unit-row">
+                                    <div class="galint-unit-row-label">
+                                        <span class="galint-unit-dot" style="background: {{ unit_meta.color }};"></span>
+                                        <span>{{ unit_meta.label }}</span>
+                                    </div>
+                                    <strong>{{ segment.count|number_br }} item{% if segment.count != 1 %}s{% endif %} • {{ segment.saldo_total|number_br }}</strong>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <div class="galint-empty-hint">Sem composição por unidade para montar o gráfico desta categoria.</div>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="galint-showcase-footer">
+                        <span>{% if category and category.unit_mix_label %}<strong>{{ category.unit_mix_label }}</strong>{% else %}Pronto para novos lançamentos{% endif %}</span>
+                        <span class="galint-showcase-link">Abrir categoria</span>
+                    </div>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endfor %}
+    </div>

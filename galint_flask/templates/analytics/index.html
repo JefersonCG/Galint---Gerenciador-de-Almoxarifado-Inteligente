@@ -3,646 +3,166 @@
 {% block title %}Central Analítica{% endblock %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
 <style>
-    .analytics-shell {
-        background: radial-gradient(circle at top left, rgba(14, 165, 233, 0.14), transparent 24%), radial-gradient(circle at top right, rgba(34, 197, 94, 0.12), transparent 24%), linear-gradient(180deg, #08111f 0%, #0d1624 100%);
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        border-radius: 30px;
-        padding: 1.4rem;
-        color: #dbe7f3;
-        box-shadow: 0 24px 52px rgba(2, 6, 23, 0.34);
-    }
-
-    .analytics-hero {
-        position: relative;
-        overflow: hidden;
-        border-radius: 26px;
-        padding: 1.5rem;
-        margin-bottom: 1.25rem;
-        background: linear-gradient(135deg, rgba(15, 23, 42, 0.98) 0%, rgba(15, 23, 42, 0.96) 40%, rgba(3, 105, 161, 0.94) 100%);
-        border: 1px solid rgba(125, 211, 252, 0.15);
-    }
-
-    .analytics-hero::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: radial-gradient(circle at 14% 18%, rgba(56, 189, 248, 0.18), transparent 32%), radial-gradient(circle at 82% 22%, rgba(16, 185, 129, 0.16), transparent 24%);
-        pointer-events: none;
-    }
-
-    .analytics-hero > * {
-        position: relative;
-        z-index: 1;
-    }
-
-    .analytics-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.45rem;
-        border-radius: 999px;
-        padding: 0.36rem 0.8rem;
-        font-size: 0.74rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 800;
-        background: rgba(255, 255, 255, 0.12);
-        color: #e0f2fe;
-        margin-bottom: 0.8rem;
-    }
-
-    .analytics-hero h1 {
-        margin: 0;
-        font-size: clamp(2rem, 3vw, 2.7rem);
-        font-weight: 900;
-        letter-spacing: -0.04em;
-        color: var(--galint-azul-025, #f8fbff);
-    }
-
-    .analytics-hero p {
-        margin: 0.6rem 0 0;
-        max-width: 62rem;
-        line-height: 1.6;
-        color: rgba(226, 232, 240, 0.84);
-    }
-
-    .analytics-context {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        margin-top: 1rem;
-    }
-
-    .analytics-chip {
-        border-radius: 16px;
-        padding: 0.65rem 0.8rem;
-        background: rgba(15, 23, 42, 0.34);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        min-width: 180px;
-    }
-
-    .analytics-chip-label {
-        display: block;
-        font-size: 0.73rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--galint-azul-200, #93c5fd);
-    }
-
-    .analytics-chip-value {
-        margin-top: 0.22rem;
-        font-weight: 700;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .analytics-filters,
-    .analytics-surface {
-        background: linear-gradient(180deg, rgba(11, 20, 33, 0.96), rgba(15, 25, 40, 0.94));
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        border-radius: 24px;
-        box-shadow: 0 18px 34px rgba(2, 6, 23, 0.24);
-    }
-
-    .analytics-filters {
-        padding: 1rem;
-        margin-bottom: 1rem;
-    }
-
-    .analytics-filters .form-control,
-    .analytics-filters .form-select {
-        background: rgba(15, 23, 42, 0.82);
-        color: var(--galint-neutro-050, #f8fafc);
-        border-color: rgba(148, 163, 184, 0.22);
-    }
-
-    .analytics-filters .form-label,
-    .analytics-filters .form-text {
-        color: var(--galint-neutro-300, #cbd5e1);
-    }
-
-    .analytics-kpis {
-        display: grid;
-        grid-template-columns: repeat(6, minmax(0, 1fr));
-        gap: 0.8rem;
-        margin-bottom: 1rem;
-    }
-
-    .analytics-kpi {
-        border-radius: 22px;
-        padding: 1rem;
-        background: linear-gradient(155deg, rgba(15, 23, 42, 0.96), rgba(20, 32, 49, 0.94));
-        border: 1px solid rgba(148, 163, 184, 0.14);
-        min-height: 142px;
-    }
-
-    .analytics-kpi-label {
-        display: block;
-        font-size: 0.74rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--galint-azul-200, #93c5fd);
-        margin-bottom: 0.32rem;
-    }
-
-    .analytics-kpi-value {
-        font-size: 1.45rem;
-        font-weight: 900;
-        color: var(--galint-neutro-050, #f8fafc);
-        line-height: 1.08;
-    }
-
-    .analytics-kpi-caption {
-        margin-top: 0.35rem;
-        color: rgba(203, 213, 225, 0.76);
-        font-size: 0.82rem;
-        line-height: 1.45;
-    }
-
-    .analytics-grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 1rem;
-        margin-bottom: 1rem;
-    }
-
-    .analytics-surface {
-        padding: 1rem;
-    }
-
-    .analytics-surface h2 {
-        font-size: 1rem;
-        font-weight: 800;
-        color: var(--galint-neutro-050, #f8fafc);
-        margin-bottom: 0.25rem;
-    }
-
-    .analytics-surface p {
-        color: rgba(203, 213, 225, 0.75);
-        margin-bottom: 0.85rem;
-    }
-
-    .analytics-bars {
-        display: grid;
-        gap: 0.75rem;
-    }
-
-    .analytics-bar-row {
-        display: grid;
-        grid-template-columns: minmax(130px, 170px) minmax(0, 1fr) auto;
-        gap: 0.75rem;
-        align-items: center;
-    }
-
-    .analytics-bar-label {
-        font-weight: 700;
-        color: var(--galint-neutro-200, #e2e8f0);
-    }
-
-    .analytics-bar-track {
-        height: 10px;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.14);
-        overflow: hidden;
-    }
-
-    .analytics-bar-fill {
-        height: 100%;
-        border-radius: inherit;
-        background: linear-gradient(90deg, var(--galint-ciano-400, #38bdf8), #22c55e);
-    }
-
-    .analytics-bar-value {
-        color: var(--galint-neutro-300, #cbd5e1);
-        font-size: 0.85rem;
-        white-space: nowrap;
-    }
-
-    .analytics-series-table {
-        width: 100%;
-        border-collapse: separate;
-        border-spacing: 0 0.6rem;
-    }
-
-    .analytics-series-table td {
-        vertical-align: middle;
-    }
-
-    .analytics-series-label {
-        width: 80px;
-        color: var(--galint-neutro-200, #e2e8f0);
-        font-weight: 700;
-    }
-
-    .analytics-series-pair {
-        display: grid;
-        gap: 0.35rem;
-    }
-
-    .analytics-series-pill {
-        display: grid;
-        grid-template-columns: 70px minmax(0, 1fr) auto;
-        gap: 0.55rem;
-        align-items: center;
-    }
-
-    .analytics-series-name {
-        font-size: 0.8rem;
-        color: var(--galint-neutro-300, #cbd5e1);
-    }
-
-    .analytics-series-track {
-        height: 8px;
-        border-radius: 999px;
-        background: rgba(148, 163, 184, 0.14);
-        overflow: hidden;
-    }
-
-    .analytics-series-fill-entrada {
-        height: 100%;
-        background: linear-gradient(90deg, #22c55e, #86efac);
-    }
-
-    .analytics-series-fill-saida {
-        height: 100%;
-        background: linear-gradient(90deg, #f59e0b, #fb7185);
-    }
-
-    .analytics-balance {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.75rem;
-    }
-
-    .analytics-balance-card {
-        border-radius: 18px;
-        padding: 0.9rem;
-        background: rgba(15, 23, 42, 0.52);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-    }
-
-    .analytics-balance-card strong {
-        display: block;
-        font-size: 1.15rem;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .analytics-balance-card span {
-        color: var(--galint-azul-200, #93c5fd);
-        text-transform: uppercase;
-        font-size: 0.72rem;
-        letter-spacing: 0.08em;
-    }
-
-    .analytics-type-grid,
-    .analytics-insights {
-        display: grid;
-        gap: 0.75rem;
-    }
-
-    .analytics-type-item,
-    .analytics-insight {
-        border-radius: 18px;
-        padding: 0.9rem;
-        background: rgba(15, 23, 42, 0.42);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-    }
-
-    .analytics-type-item strong,
-    .analytics-insight strong {
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .analytics-type-meta,
-    .analytics-insight p,
-    .analytics-table-meta {
-        color: rgba(203, 213, 225, 0.74);
-        margin: 0.3rem 0 0;
-        font-size: 0.85rem;
-        line-height: 1.5;
-    }
-
-    .analytics-table-wrap {
-        overflow-x: auto;
-    }
-
-    .analytics-table table {
-        width: 100%;
-        color: var(--galint-neutro-200, #e2e8f0);
-    }
-
-    .analytics-table thead th {
-        border-bottom-color: rgba(148, 163, 184, 0.18);
-        color: var(--galint-azul-200, #93c5fd);
-        text-transform: uppercase;
-        letter-spacing: 0.06em;
-        font-size: 0.74rem;
-        white-space: nowrap;
-    }
-
-    .analytics-table tbody td {
-        border-bottom-color: rgba(148, 163, 184, 0.1);
-        vertical-align: middle;
-    }
-
-    .analytics-table tbody tr:hover {
-        background: rgba(59, 130, 246, 0.08);
-    }
-
-    .analytics-pagination {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 1rem;
-        margin-top: 0.9rem;
-        flex-wrap: wrap;
-    }
-
-    .analytics-widget-slot {
-        margin-bottom: 1rem;
-    }
-
-    .analytics-loading,
-    .analytics-error {
-        border-radius: 24px;
-        padding: 1.2rem;
-        background: linear-gradient(180deg, rgba(11, 20, 33, 0.96), rgba(15, 25, 40, 0.94));
-        border: 1px solid rgba(148, 163, 184, 0.16);
-        color: var(--galint-neutro-300, #cbd5e1);
-        box-shadow: 0 18px 34px rgba(2, 6, 23, 0.24);
-    }
-
-    .analytics-error {
-        border-color: rgba(248, 113, 113, 0.32);
-        color: var(--galint-perigo-200, #fecaca);
-    }
-
-    .analytics-filter-note {
-        color: rgba(203, 213, 225, 0.72);
-        font-size: 0.82rem;
-    }
-
-    .analytics-filter-presets {
-        display: flex;
-        gap: 0.55rem;
-        flex-wrap: wrap;
-        margin-top: 0.15rem;
-    }
-
-    .analytics-filter-presets .btn {
-        border-radius: 999px;
-    }
-
-    .analytics-mini-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-        gap: 0.75rem;
-    }
-
-    .analytics-mini-card {
-        border-radius: 18px;
-        padding: 0.95rem;
-        background: rgba(15, 23, 42, 0.42);
-        border: 1px solid rgba(148, 163, 184, 0.14);
-    }
-
-    .analytics-mini-card strong {
-        display: block;
-        font-size: 1.1rem;
-        color: var(--galint-neutro-050, #f8fafc);
-    }
-
-    .analytics-mini-card span {
-        display: block;
-        color: var(--galint-azul-200, #93c5fd);
-        text-transform: uppercase;
-        font-size: 0.72rem;
-        letter-spacing: 0.08em;
-        margin-bottom: 0.28rem;
-    }
-
-    .analytics-note-list {
-        display: grid;
-        gap: 0.6rem;
-    }
-
-    .analytics-note-item {
-        border-radius: 16px;
-        padding: 0.8rem 0.9rem;
-        background: rgba(15, 23, 42, 0.38);
-        border: 1px solid rgba(148, 163, 184, 0.12);
-        color: rgba(226, 232, 240, 0.84);
-    }
-
-    .analytics-pill {
-        display: inline-flex;
-        align-items: center;
-        border-radius: 999px;
-        padding: 0.28rem 0.72rem;
-        background: rgba(56, 189, 248, 0.12);
-        color: var(--galint-ciano-100, #bae6fd);
-        font-size: 0.74rem;
-        font-weight: 700;
-    }
-
-    .analytics-widget-actions {
-        display: flex;
-        justify-content: space-between;
-        gap: 0.8rem;
-        flex-wrap: wrap;
-        margin-bottom: 0.75rem;
-    }
-
-    .analytics-caption {
-        color: rgba(203, 213, 225, 0.74);
-        font-size: 0.84rem;
-        line-height: 1.5;
-    }
-
-    @media (max-width: 1400px) {
-        .analytics-kpis {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-    }
-
-    @media (max-width: 1100px) {
-        .analytics-grid {
-            grid-template-columns: 1fr;
-        }
-
-        .analytics-bar-row {
-            grid-template-columns: 1fr;
-        }
-
-        .analytics-balance {
-            grid-template-columns: 1fr;
-        }
-
-        .analytics-mini-grid {
-            grid-template-columns: 1fr;
-        }
-    }
-
-    @media (max-width: 768px) {
-        .analytics-kpis {
-            grid-template-columns: 1fr;
-        }
-
-        .analytics-shell {
-            padding: 1rem;
-        }
-
-        .analytics-pagination {
-            flex-direction: column;
-            align-items: stretch;
-        }
-    }
+    /* 02/12/2026: Central Analítica no padrão da Documentos Fiscais (claro, compacto). Pedido do usuário: "alterar
+       essas páginas e as suas subpáginas no mesmo padrão da documentos fiscais. sem verbosidade, formulários
+       compactos alinhados". Os quadros continuam montados pelo JS com as mesmas classes analytics-*; aqui só o
+       visual. Parágrafos fixos de explicação (abaixo dos títulos e nos mini cartões) ficam escondidos. */
+    .analytics-shell { color: var(--gf-text); }
+    .analytics-filters { margin-bottom: 12px; }
+    .analytics-filters .analytics-filter-presets { display: flex; gap: 4px; flex-wrap: wrap; }
+    .analytics-filters .analytics-filter-presets .btn { padding: 4px 10px; }
+    .analytics-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .analytics-kpi { background: var(--gf-panel); padding: 8px 14px; min-height: 0; border: 1px solid var(--gf-panel-line); border-radius: 4px; }
+    .analytics-kpi-label { display: block; font-size: 0.72rem; color: var(--gf-muted); margin-bottom: 2px; }
+    .analytics-kpi-value { font-size: 1.1rem; font-weight: 700; color: var(--gf-text); line-height: 1.2; }
+    .analytics-kpi-caption { font-size: 0.72rem; color: var(--gf-muted); margin-top: 2px; }
+    .analytics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; align-items: start; }
+    .analytics-surface { background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 12px 16px; }
+    .analytics-surface h2 { font-size: 0.95rem; font-weight: 600; color: var(--gf-text); margin: 0 0 8px; }
+    .analytics-surface > p, .analytics-surface h2 + p, .analytics-mini-card .analytics-caption { display: none; }
+    .analytics-bars { display: grid; gap: 6px; }
+    .analytics-bar-row { display: grid; grid-template-columns: minmax(130px, 200px) minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 0.85rem; }
+    .analytics-bar-label { font-weight: 600; color: var(--gf-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .analytics-bar-track, .analytics-series-track { height: 8px; border-radius: 999px; background: #eef1f5; overflow: hidden; }
+    .analytics-bar-fill { height: 100%; border-radius: inherit; background: var(--gf-accent); }
+    .analytics-bar-value { color: var(--gf-muted); font-size: 0.8rem; white-space: nowrap; }
+    .analytics-series-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; font-size: 0.85rem; }
+    .analytics-series-label { width: 80px; font-weight: 600; }
+    .analytics-series-pair { display: grid; gap: 3px; }
+    .analytics-series-pill { display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+    .analytics-series-name { font-size: 0.75rem; color: var(--gf-muted); }
+    .analytics-series-fill-entrada { height: 100%; background: #22a05a; }
+    .analytics-series-fill-saida { height: 100%; background: #e08a1e; }
+    .analytics-balance { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--gf-panel-line); border: 1px solid var(--gf-panel-line); border-radius: 4px; overflow: hidden; }
+    .analytics-balance-card, .analytics-mini-card { background: var(--gf-panel); padding: 8px 12px; border: 0; border-radius: 0; }
+    .analytics-balance-card strong, .analytics-mini-card strong { display: block; font-size: 1rem; color: var(--gf-text); }
+    .analytics-balance-card span, .analytics-mini-card span { display: block; font-size: 0.72rem; color: var(--gf-muted); text-transform: none; letter-spacing: 0; }
+    .analytics-mini-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1px; background: var(--gf-panel-line); border: 1px solid var(--gf-panel-line); border-radius: 4px; overflow: hidden; margin-bottom: 8px; }
+    .analytics-type-grid, .analytics-insights, .analytics-note-list { display: grid; gap: 6px; }
+    .analytics-type-item, .analytics-insight, .analytics-note-item { background: #f7f8fa; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px 10px; font-size: 0.85rem; color: var(--gf-text); }
+    .analytics-type-item strong, .analytics-insight strong { color: var(--gf-text); }
+    .analytics-type-meta, .analytics-insight p, .analytics-table-meta, .analytics-caption { color: var(--gf-muted); margin: 2px 0 0; font-size: 0.78rem; line-height: 1.4; }
+    .analytics-table table { width: 100%; font-size: 0.85rem; color: var(--gf-text); }
+    .analytics-table thead th { font-size: 0.75rem; font-weight: 600; color: var(--gf-muted); text-transform: none; letter-spacing: 0; white-space: nowrap; background: #f7f8fa; }
+    .analytics-table tbody td { vertical-align: middle; }
+    .analytics-table tbody tr:hover { background: #f5f8fb; }
+    .analytics-pagination { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .analytics-widget-slot { margin-bottom: 12px; }
+    .analytics-loading, .analytics-error { background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 10px 14px; color: var(--gf-muted); }
+    .analytics-error { color: #8a1c1c; border-color: #f2c4c4; background: #fdeeee; }
+    .analytics-pill { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; background: #eef1f5; color: var(--gf-text); font-size: 0.72rem; font-weight: 600; }
+    .analytics-widget-actions { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .analytics-shell .btn-outline-light { color: var(--gf-text); border-color: var(--gf-panel-line); }
+    @media (max-width: 1400px) { .analytics-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 1100px) { .analytics-grid, .analytics-balance { grid-template-columns: 1fr; } .analytics-bar-row { grid-template-columns: 1fr; } }
+    @media (max-width: 768px) { .analytics-kpis { grid-template-columns: 1fr; } .analytics-pagination { flex-direction: column; align-items: stretch; } }
 </style>
 {% endblock %}
 
+{% block page_header %}{% endblock %}
 {% block content %}
 {% set header = analytics.header %}
 {% set filters = analytics.filters %}
 {% set context = analytics.context %}
 
-<div class="analytics-shell">
-    <section class="analytics-hero">
-        <div class="analytics-badge"><i class="bi bi-bar-chart-line"></i> Central Analítica</div>
-        <h1>{{ context.scope_title }}</h1>
-        <p>{{ context.scope_subtitle }}</p>
-        <div class="analytics-context">
-            <div class="analytics-chip">
-                <span class="analytics-chip-label">Período analisado</span>
-                <div class="analytics-chip-value">{{ header.period_label }}</div>
-            </div>
-            <div class="analytics-chip">
-                <span class="analytics-chip-label">Linhas analisadas</span>
-                <div class="analytics-chip-value" id="analytics-total-rows">Carregando...</div>
-            </div>
-            <div class="analytics-chip">
-                <span class="analytics-chip-label">Atualizado em</span>
-                <div class="analytics-chip-value" id="analytics-generated-at">{{ header.generated_at_label or '-' }}</div>
-            </div>
+<div class="analytics-shell gf">
+    <nav class="gf-tabs" aria-label="Central Analítica">
+        <a class="active" href="{{ url_for('analytics.index') }}"><i class="bi bi-bar-chart-line me-1"></i>Central Analítica</a>
+        <div class="gf-tabs-end">
+            <a href="{{ export_xlsx_url }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+            <a href="{{ export_csv_url }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-csv me-1"></i>CSV</a>
+            <a href="{{ export_pdf_url }}" class="btn btn-outline-secondary btn-sm" title="{{ 'Exercício, local, categoria e funcionário' if pdf_is_limited else '' }}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
         </div>
-    </section>
+    </nav>
 
-    <form method="get" class="analytics-filters">
+    <div class="gf-stats">
+        <div class="gf-stat"><span>Período</span><strong>{{ header.period_label }}</strong></div>
+        <div class="gf-stat"><span>Linhas</span><strong id="analytics-total-rows">…</strong></div>
+        <div class="gf-stat"><span>Atualizado</span><strong id="analytics-generated-at">{{ header.generated_at_label or '—' }}</strong></div>
+    </div>
+
+    <form method="get" class="analytics-filters gf-panel">
         <input type="hidden" id="filtro-preset" name="preset" value="{{ filters.selected_period_preset }}">
-        <div class="row g-3 align-items-end">
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-exercicio">Exercício base</label>
+        <div class="row align-items-end">
+            <div class="col-6 col-lg-1">
+                <label class="form-label" for="filtro-exercicio">Exercício</label>
                 <select class="form-select" id="filtro-exercicio" name="exercicio">
-                    {% for option in filters.exercise_options %}
-                    <option value="{{ option.label }}" {% if option.label == filters.selected_exercise %}selected{% endif %}>{{ option.label }}</option>
-                    {% endfor %}
+                    {% for option in filters.exercise_options %}<option value="{{ option.label }}" {% if option.label == filters.selected_exercise %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-data-inicio">Data inicial</label>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="filtro-data-inicio">De</label>
                 <input class="form-control" id="filtro-data-inicio" type="date" name="data_inicio" value="{{ filters.selected_start_date }}" data-preset-lock="{{ '1' if filters.selected_period_preset else '0' }}">
             </div>
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-data-fim">Data final</label>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="filtro-data-fim">Até</label>
                 <input class="form-control" id="filtro-data-fim" type="date" name="data_fim" value="{{ filters.selected_end_date }}" data-preset-lock="{{ '1' if filters.selected_period_preset else '0' }}">
             </div>
-            <div class="col-12 col-lg-6">
-                <label class="form-label">Atalhos de período</label>
+            <div class="col-6 col-lg-3">
+                <label class="form-label">Atalho</label>
                 <div class="analytics-filter-presets">
                     {% for option in filters.period_preset_options %}
-                    <button
-                        type="button"
-                        class="btn {% if option.value == filters.selected_period_preset %}btn-info{% else %}btn-outline-info{% endif %} btn-sm"
-                        data-period-preset="{{ option.value }}"
-                    >{{ option.label }}</button>
+                    <button type="button" class="btn btn-sm {{ 'btn-primary' if option.value == filters.selected_period_preset else 'btn-outline-secondary' }}" data-period-preset="{{ option.value }}">{{ option.label }}</button>
                     {% endfor %}
                 </div>
             </div>
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-local">Local / unidade</label>
+            <div class="col-6 col-lg-2">
+                <label class="form-label" for="filtro-local">Local</label>
                 <select class="form-select" id="filtro-local" name="local">
                     <option value="">Todos</option>
-                    {% for option in filters.locations %}
-                    <option value="{{ option.local }}" {% if option.local == filters.selected_local %}selected{% endif %}>{{ option.local }}</option>
-                    {% endfor %}
+                    {% for option in filters.locations %}<option value="{{ option.local }}" {% if option.local == filters.selected_local %}selected{% endif %}>{{ option.local }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-lg-2">
+            <div class="col-6 col-lg-2">
                 <label class="form-label" for="filtro-categoria">Categoria</label>
                 <select class="form-select" id="filtro-categoria" name="categoria">
                     <option value="">Todas</option>
-                    {% for option in filters.categories %}
-                    <option value="{{ option.categoria }}" {% if option.categoria == filters.selected_category %}selected{% endif %}>{{ option.categoria }}</option>
-                    {% endfor %}
+                    {% for option in filters.categories %}<option value="{{ option.categoria }}" {% if option.categoria == filters.selected_category %}selected{% endif %}>{{ option.categoria }}</option>{% endfor %}
                 </select>
             </div>
             <div class="col-12 col-lg-3">
                 <label class="form-label" for="filtro-funcionario">Funcionário</label>
                 <select class="form-select" id="filtro-funcionario" name="matricula">
                     <option value="">Todos</option>
-                    {% for option in filters.employees %}
-                    <option value="{{ option.matricula }}" {% if option.matricula == filters.selected_employee %}selected{% endif %}>{{ option.nome }}{% if option.matricula %} • {{ option.matricula }}{% endif %}</option>
-                    {% endfor %}
+                    {% for option in filters.employees %}<option value="{{ option.matricula }}" {% if option.matricula == filters.selected_employee %}selected{% endif %}>{{ option.nome }}</option>{% endfor %}
                 </select>
             </div>
             <div class="col-12 col-lg-3">
-                <label class="form-label" for="filtro-search">Busca livre</label>
-                <input class="form-control" id="filtro-search" name="search" value="{{ filters.search }}" placeholder="Item, código, local, colaborador, OS, centro de custo">
+                <label class="form-label" for="filtro-search">Busca</label>
+                <input class="form-control" id="filtro-search" name="search" value="{{ filters.search }}" placeholder="Item, código, local, colaborador, OS">
             </div>
-            <div class="col-12 col-lg-3">
+            <div class="col-6 col-lg-2">
                 <label class="form-label" for="filtro-sort-by">Ordenar por</label>
                 <select class="form-select" id="filtro-sort-by" name="sort_by">
-                    {% for option in filters.sort_options %}
-                    <option value="{{ option.value }}" {% if option.value == filters.sort_by %}selected{% endif %}>{{ option.label }}</option>
-                    {% endfor %}
+                    {% for option in filters.sort_options %}<option value="{{ option.value }}" {% if option.value == filters.sort_by %}selected{% endif %}>{{ option.label }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-sort-dir">Direção</label>
+            <div class="col-3 col-lg-1">
+                <label class="form-label" for="filtro-sort-dir">Ordem</label>
                 <select class="form-select" id="filtro-sort-dir" name="sort_dir">
-                    <option value="desc" {% if filters.sort_dir == 'desc' %}selected{% endif %}>Descendente</option>
-                    <option value="asc" {% if filters.sort_dir == 'asc' %}selected{% endif %}>Ascendente</option>
+                    <option value="desc" {% if filters.sort_dir == 'desc' %}selected{% endif %}>↓</option>
+                    <option value="asc" {% if filters.sort_dir == 'asc' %}selected{% endif %}>↑</option>
                 </select>
             </div>
-            <div class="col-12 col-lg-2">
-                <label class="form-label" for="filtro-per-page">Linhas por página</label>
+            <div class="col-3 col-lg-1">
+                <label class="form-label" for="filtro-per-page">Linhas</label>
                 <select class="form-select" id="filtro-per-page" name="per_page">
-                    {% for option in filters.per_page_options %}
-                    <option value="{{ option }}" {% if option == filters.per_page %}selected{% endif %}>{{ option }}</option>
-                    {% endfor %}
+                    {% for option in filters.per_page_options %}<option value="{{ option }}" {% if option == filters.per_page %}selected{% endif %}>{{ option }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-12 d-flex flex-wrap gap-2">
-                <button type="submit" class="btn btn-primary rounded-pill px-4"><i class="bi bi-funnel me-2"></i>Aplicar filtros</button>
-                <a href="{{ url_for('analytics.index') }}" class="btn btn-outline-light rounded-pill px-4">Limpar</a>
-                <a href="{{ export_pdf_url }}" class="btn btn-outline-success rounded-pill px-4"><i class="bi bi-file-earmark-pdf me-2"></i>PDF legado</a>
-                <a href="{{ export_xlsx_url }}" class="btn btn-outline-info rounded-pill px-4"><i class="bi bi-file-earmark-excel me-2"></i>Excel</a>
-                <a href="{{ export_csv_url }}" class="btn btn-outline-light rounded-pill px-4"><i class="bi bi-filetype-csv me-2"></i>CSV</a>
-            </div>
-            <div class="col-12">
-                <div class="analytics-filter-note">
-                    Presets rápidos preenchem o intervalo analítico sem perder os filtros atuais. Se você editar as datas manualmente, o preset é descartado e o intervalo livre volta a prevalecer sobre o exercício base.
-                    {% if pdf_is_limited %}
-                    O PDF legado continua preso ao recorte tradicional por exercício, local, categoria e funcionário.
-                    {% endif %}
-                </div>
+            <div class="col-12 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-fill"><i class="bi bi-funnel me-1"></i>Filtrar</button>
+                <a href="{{ url_for('analytics.index') }}" class="btn btn-outline-secondary" title="Limpar"><i class="bi bi-x-lg"></i></a>
             </div>
         </div>
     </form>
 
-    <div id="analytics-overview-widget" class="analytics-widget-slot">
-        <div class="analytics-loading">Carregando visão executiva...</div>
-    </div>
-
-    <div id="analytics-charts-widget" class="analytics-widget-slot">
-        <div class="analytics-loading">Carregando séries, distribuição e top itens...</div>
-    </div>
-
-    <div id="analytics-maintenance-widget" class="analytics-widget-slot">
-        <div class="analytics-loading">Carregando atividade derivada e manutenção...</div>
-    </div>
-
-    <div id="analytics-table-widget" class="analytics-widget-slot">
-        <div class="analytics-loading">Carregando tabela detalhada...</div>
-    </div>
+    <div id="analytics-overview-widget" class="analytics-widget-slot"><div class="analytics-loading">Carregando…</div></div>
+    <div id="analytics-charts-widget" class="analytics-widget-slot"><div class="analytics-loading">Carregando…</div></div>
+    <div id="analytics-maintenance-widget" class="analytics-widget-slot"><div class="analytics-loading">Carregando…</div></div>
+    <div id="analytics-table-widget" class="analytics-widget-slot"><div class="analytics-loading">Carregando…</div></div>
 </div>
 {% endblock %}
 
@@ -1126,8 +646,8 @@
                 const selectedPreset = String(presetInput && presetInput.value ? presetInput.value : '').trim();
                 presetButtons.forEach((button) => {
                     const isActive = String(button.dataset.periodPreset || '') === selectedPreset;
-                    button.classList.toggle('btn-info', isActive);
-                    button.classList.toggle('btn-outline-info', !isActive);
+                    button.classList.toggle('btn-primary', isActive);
+                    button.classList.toggle('btn-outline-secondary', !isActive);
                 });
             }
 

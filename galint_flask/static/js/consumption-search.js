@@ -140,6 +140,7 @@
 
         const modal = itemSearchAvailable ? window.bootstrap.Modal.getOrCreateInstance(modalElement) : null;
         let timer = 0;
+        let stockCountTimer = 0;
         let requestId = 0;
         let selectedCode = '';
         let suggestionsData = [];
@@ -159,6 +160,54 @@
 
         function looksLikeInvoiceQuery(query) {
             return /^(?:nf|chave)(?:\s*[:#-]\s*|\s+)/i.test(String(query || '').trim());
+        }
+
+        function scheduleStockCountLookup(query) {
+            if (typeof window.galintTryOpenStockCountModal !== 'function'
+                || query.length < 3
+                || looksLikeAccessKey(query)
+                || looksLikeInvoiceQuery(query)) {
+                return;
+            }
+            window.clearTimeout(stockCountTimer);
+            stockCountTimer = window.setTimeout(async () => {
+                if (searchInput.value.trim() !== query) {
+                    return;
+                }
+                const opened = await window.galintTryOpenStockCountModal(query);
+                if (opened) {
+                    hideSuggestions();
+                }
+            }, 420);
+        }
+
+        async function handleEnterQuery(query) {
+            if (invoiceSearchAvailable && (looksLikeAccessKey(query) || looksLikeInvoiceQuery(query))) {
+                searchInvoice(query);
+                hideSuggestions();
+                return;
+            }
+
+            if (typeof window.galintTryOpenStockCountModal === 'function') {
+                const opened = await window.galintTryOpenStockCountModal(query);
+                if (opened) {
+                    hideSuggestions();
+                    return;
+                }
+            }
+
+            if (invoiceSearchAvailable && !itemSearchAvailable) {
+                searchInvoice(query);
+                hideSuggestions();
+                return;
+            }
+
+            if (invoiceSearchAvailable && !suggestionsData.length) {
+                searchInvoice(query);
+                hideSuggestions();
+            } else if (suggestionsData.length) {
+                void openItem(suggestionsData[0]);
+            }
         }
 
         function renderInvoiceOption(query) {
@@ -218,19 +267,64 @@
             }
         }
 
+        // 02/12/2026: cada sugestão mostra foto, saldo e (administrador) preço, valor em estoque e as últimas NFs com a
+        // chave de acesso (clique na chave copia). Pedido do usuário: busca "precisa e cirúrgica" para o gerente.
+        const brl = (valor) => (Number(valor) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+        const qtd = (valor) => (Number(valor) || 0).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+        function renderSuggestionRich(item, index) {
+            const foto = item.photo_url
+                ? '<img class="tb-sug-foto" src="' + escapeHtml(item.photo_url) + '" alt="" loading="lazy">'
+                : '<span class="tb-sug-foto tb-sug-foto--vazia"><i class="bi bi-image"></i></span>';
+            const numeros = [];
+            if (item.saldo !== undefined) {
+                numeros.push('<span><small>Saldo</small><b>' + escapeHtml(qtd(item.saldo) + ' ' + (item.unidade || '')) + '</b></span>');
+            }
+            if (item.preco) {
+                numeros.push('<span><small>Preço' + (item.preco_estimado ? ' (est.)' : '') + '</small><b>' + escapeHtml(brl(item.preco)) + '</b></span>');
+            }
+            if (item.valor_estoque !== undefined && item.valor_estoque !== null) {
+                numeros.push('<span><small>Em estoque</small><b>' + escapeHtml(brl(item.valor_estoque)) + '</b></span>');
+            }
+            const nfs = Array.isArray(item.nfs) ? item.nfs : [];
+            const nfsMarkup = nfs.length ? '<span class="tb-sug-nfs">' + nfs.map((nf) => ''
+                + '<span class="tb-sug-nf">'
+                + '<b>NF ' + escapeHtml(nf.numero || '—') + '</b> ' + escapeHtml(nf.data || '')
+                + ' · ' + escapeHtml(qtd(nf.quantidade) + ' ' + (nf.unidade || '')) + ' × ' + escapeHtml(brl(nf.valor_unitario))
+                + ' = ' + escapeHtml(brl(nf.valor_total))
+                + (nf.fornecedor ? ' · ' + escapeHtml(nf.fornecedor) : '')
+                + (nf.chave ? ' · <span class="tb-sug-chave" role="button" tabindex="0" data-copiar="' + escapeHtml(nf.chave) + '" title="Copiar chave de acesso">' + escapeHtml(nf.chave) + '</span>' : '')
+                + '</span>').join('') + '</span>' : '';
+            return ''
+                + '<button type="button" class="topbar-item-suggestion tb-sug" role="option" aria-selected="false" data-item-index="' + index + '">'
+                + foto
+                + '<span class="tb-sug-corpo">'
+                + '<span class="topbar-item-suggestion-title">' + escapeHtml(item.title || item.codigo_item || 'Material') + '</span>'
+                + '<span class="topbar-item-suggestion-meta"><span>' + escapeHtml(item.subtitle || '') + '</span></span>'
+                + (numeros.length ? '<span class="tb-sug-numeros">' + numeros.join('') + '</span>' : '')
+                + nfsMarkup
+                + '</span>'
+                + '</button>';
+        }
+
         function renderSuggestions(rows) {
             suggestionsData = Array.isArray(rows) ? rows : [];
-            const itemMarkup = suggestionsData.map((item, index) => ''
-                + '<button type="button" class="topbar-item-suggestion" role="option" aria-selected="false" data-item-index="' + index + '">'
-                + '<span class="topbar-item-suggestion-title">' + escapeHtml(item.title || item.codigo_item || 'Material') + '</span>'
-                + '<span class="topbar-item-suggestion-meta"><span>' + escapeHtml(item.subtitle || '') + '</span><span>' + escapeHtml(item.badge || '') + '</span></span>'
-                + '</button>').join('');
+            const itemMarkup = suggestionsData.map((item, index) => renderSuggestionRich(item, index)).join('');
             suggestions.innerHTML = (itemMarkup || (itemSearchAvailable
                 ? '<div class="topbar-item-suggestion-empty">Nenhum material ou ferramenta localizado.</div>'
                 : '')) + renderInvoiceOption(latestQuery);
             suggestions.classList.remove('d-none');
             suggestions.setAttribute('aria-expanded', 'true');
             searchInput.setAttribute('aria-expanded', 'true');
+            suggestions.querySelectorAll('[data-copiar]').forEach((chave) => {
+                chave.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    navigator.clipboard?.writeText(chave.dataset.copiar).then(() => {
+                        chave.classList.add('is-copiada');
+                        window.setTimeout(() => chave.classList.remove('is-copiada'), 1200);
+                    }).catch(() => {});
+                });
+            });
             suggestions.querySelectorAll('[data-item-index]').forEach((button) => {
                 button.addEventListener('click', () => {
                     const item = suggestionsData[Number(button.dataset.itemIndex)];
@@ -271,6 +365,7 @@
         searchInput.addEventListener('input', () => {
             window.clearTimeout(timer);
             const query = searchInput.value.trim();
+            scheduleStockCountLookup(query);
             if (query.length < 2) {
                 latestQuery = query;
                 hideSuggestions();
@@ -285,26 +380,13 @@
             } else if (event.key === 'Enter') {
                 event.preventDefault();
                 const query = searchInput.value.trim();
-                if (invoiceSearchAvailable && (looksLikeAccessKey(query) || looksLikeInvoiceQuery(query) || !itemSearchAvailable || !suggestionsData.length)) {
-                    searchInvoice(query);
-                    hideSuggestions();
-                } else {
-                    if (suggestionsData.length) {
-                        void openItem(suggestionsData[0]);
-                    }
-                }
+                void handleEnterQuery(query);
             }
         });
 
         searchForm.addEventListener('submit', (event) => {
             event.preventDefault();
-            const query = searchInput.value.trim();
-            if (invoiceSearchAvailable && (looksLikeAccessKey(query) || looksLikeInvoiceQuery(query) || !itemSearchAvailable || !suggestionsData.length)) {
-                searchInvoice(query);
-                hideSuggestions();
-            } else if (suggestionsData.length) {
-                void openItem(suggestionsData[0]);
-            }
+            void handleEnterQuery(searchInput.value.trim());
         });
 
         document.addEventListener('click', (event) => {

@@ -14,10 +14,10 @@ from . import (
     ferramentas,
 
     inventory,
-    mobile_panel,
+    item_grupos,
     movements,
     nf,
-    operations,
+    nf_leitura,
     pages,
     condominium,
     condominium_portal,
@@ -27,7 +27,6 @@ from . import (
     telegram_config,
     telegram_bot,
     tool_custody,
-    updates,
     users,
 )
 
@@ -36,9 +35,10 @@ BLUEPRINTS = (
     dashboard.blueprint,
     analytics.blueprint,
     auth.blueprint,
+    item_grupos.blueprint,
     inventory.blueprint,
-    operations.blueprint,
     nf.blueprint,
+    nf_leitura.blueprint,
     movements.blueprint,
     users.blueprint,
 
@@ -50,7 +50,6 @@ BLUEPRINTS = (
     api_mobile.blueprint,
     qrcode.blueprint,
     admin_mobile.blueprint,
-    mobile_panel.blueprint,
     telegram_config.bp,
     telegram_bot.bp,
     central_kits.blueprint,
@@ -59,7 +58,6 @@ BLUEPRINTS = (
     reparo.blueprint,
     tool_custody.bp,
     config.bp,
-    updates.blueprint,
 )
 
 

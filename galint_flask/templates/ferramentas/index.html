@@ -1,0 +1,313 @@
+{% extends "base.html" %}
+{# Ferramentas numa página só (01/12/2026): Central de Kits + Auditar Ferramentas (aba Colaboradores), Em reparo e
+   Perdas e quebras. Padrão claro de galint-form.css, no molde da Documentos Fiscais; as cores seguem a Aparência.
+   Dados em services/ferramentas_painel.py; as ações continuam nas rotas de cada parte. #}
+{% block title %}Ferramentas{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261201') }}">
+{% endblock %}
+
+{% block page_header %}{% endblock %}
+{% block content %}
+{% set r = resumo %}
+<div class="gf-page gf">
+    {% set acoes %}
+        {% if aba == 'reparo' and endpoint_exists('reparo.enviar_para_reparo') %}
+        <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#modalNovoReparo"><i class="bi bi-plus-lg me-1"></i>Novo reparo</button>
+        {% elif aba == 'perdas' and endpoint_exists('tool_custody.lost_broken_report_xlsx') %}
+        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.lost_broken_report_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+        {% endif %}
+        {% if pode_gerir and endpoint_exists('ferramentas.retirar_page') %}
+        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('ferramentas.retirar_page') }}" title="Retirar ferramenta"><i class="bi bi-box-arrow-up-right"></i></a>
+        {% endif %}
+    {% endset %}
+    <nav class="gf-tabs" aria-label="Ferramentas">
+        <a class="{{ 'active' if aba == 'colaboradores' else '' }}" href="{{ url_for('ferramentas.index', aba='colaboradores') }}"><i class="bi bi-people me-1"></i>Colaboradores</a>
+        <a class="{{ 'active' if aba == 'reparo' else '' }}" href="{{ url_for('ferramentas.index', aba='reparo') }}"><i class="bi bi-wrench-adjustable me-1"></i>Em reparo{% if r.reparo_abertos %} <span class="gf-chip warn">{{ r.reparo_abertos }}</span>{% endif %}</a>
+        <a class="{{ 'active' if aba == 'perdas' else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><i class="bi bi-exclamation-octagon me-1"></i>Perdas e quebras{% if r.perdas %} <span class="gf-chip">{{ r.perdas }}</span>{% endif %}</a>
+        <div class="gf-tabs-end">{{ acoes }}</div>
+    </nav>
+
+    <div class="gf-stats">
+        <div class="gf-stat"><span>Com ferramenta</span><strong>{{ r.colaboradores }}</strong></div>
+        <div class="gf-stat"><span>Ferramentas em uso</span><strong>{{ r.ferramentas }}</strong></div>
+        <a class="gf-stat {{ 'is-warn' if r.alertas else '' }}" href="{{ url_for('ferramentas.index', aba='colaboradores', pendencias=1) }}"><span>Atrasadas</span><strong>{{ r.alertas }}</strong></a>
+        <div class="gf-stat"><span>Devoluções hoje</span><strong>{{ r.devolucoes_hoje }}</strong></div>
+        <a class="gf-stat {{ 'is-warn' if r.reparo_abertos else '' }}" href="{{ url_for('ferramentas.index', aba='reparo', abertos=1) }}"><span>Em reparo</span><strong>{{ r.reparo_abertos }}</strong></a>
+        <a class="gf-stat {{ 'is-danger' if r.perdas else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><span>Perdas e quebras</span><strong>{{ r.perdas }}{% if r.perdas_valor %} · {{ r.perdas_valor|currency_br }}{% endif %}</strong></a>
+    </div>
+
+    {% if aba == 'colaboradores' %}
+    {% set f = filtros %}
+    <form class="gf-panel gf-toolbar mb-2" method="get" action="{{ url_for('ferramentas.index') }}">
+        <input type="hidden" name="aba" value="colaboradores">
+        <div style="flex: 1 1 16rem">
+            <label class="form-label" for="ferr-busca">Busca</label>
+            <input class="form-control" id="ferr-busca" type="search" name="busca" value="{{ f.busca }}" placeholder="Nome, matrícula ou bolsa">
+        </div>
+        <div>
+            <label class="form-label" for="ferr-grupo">Grupo</label>
+            <select class="form-select" id="ferr-grupo" name="grupo">
+                <option value="todos">Todos</option>
+                {% for grupo in painel.grupos %}<option value="{{ grupo }}" {{ 'selected' if f.grupo == grupo else '' }}>{{ grupo }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="ferr-custodia">Custódia</label>
+            <select class="form-select" id="ferr-custodia" name="custodia">
+                <option value="todos" {{ 'selected' if f.custodia == 'todos' else '' }}>Todas</option>
+                <option value="permanente" {{ 'selected' if f.custodia == 'permanente' else '' }}>Permanente</option>
+                <option value="diaria" {{ 'selected' if f.custodia == 'diaria' else '' }}>Diária</option>
+            </select>
+        </div>
+        <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" id="ferr-pendencias" name="pendencias" value="1" {{ 'checked' if f.so_pendencias else '' }}>
+            <label class="form-check-label" for="ferr-pendencias">Só pendências</label>
+        </div>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
+    </form>
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Colaborador</th><th>Grupo</th><th>Bolsa</th><th class="text-center">Perm. · Diárias</th>
+                    <th class="text-end">Mais antiga</th><th class="text-center">Pendências</th><th class="text-end">Valor</th><th>Último movimento</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for linha in painel.linhas %}
+                <tr>
+                    <td><strong>{{ linha.nome }}</strong> <span class="gf-muted">{{ linha.matricula }}</span></td>
+                    <td class="gf-muted">{{ linha.grupo or '—' }}</td>
+                    <td>{% if linha.bolsa %}<span class="gf-chip ok" title="{{ linha.bolsa }}"><i class="bi bi-briefcase"></i> Sim</span>{% elif linha.tem_kit %}<span class="gf-chip">Sem bolsa</span>{% else %}—{% endif %}</td>
+                    <td class="text-center text-nowrap">{{ linha.permanentes }} · {{ linha.diarias }}</td>
+                    <td class="text-end text-nowrap">{{ linha.dias_mais_antiga ~ ' d' if linha.dias_mais_antiga is not none else '—' }}</td>
+                    <td class="text-center">{% if linha.pendencias %}<span class="gf-chip warn">{{ linha.pendencias }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}{% if linha.ocorrencias %} <span class="gf-chip danger" title="Dano ou reparo nos últimos 30 dias">{{ linha.ocorrencias }}</span>{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ linha.valor|currency_br if linha.valor is not none else '—' }}</td>
+                    <td class="text-nowrap gf-muted">{{ linha.ultimo_movimento or '—' }}</td>
+                    <td class="text-end text-nowrap">
+                        {% if linha.tem_kit %}
+                        <button class="btn btn-outline-primary btn-sm btn-kit-associate" type="button" data-matricula="{{ linha.matricula }}" data-nome="{{ linha.nome }}" title="Itens da bolsa"><i class="bi bi-briefcase"></i></button>
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('central_kits.detail', matricula=linha.matricula) }}" title="Kit"><i class="bi bi-card-list"></i></a>
+                        {% endif %}
+                        {% if linha.tem_custodia %}
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=linha.matricula) }}" title="Custódia" data-workspace-skip="1"><i class="bi bi-person-check"></i></a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Ninguém com ferramenta neste filtro.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if painel.linhas %}
+            <tfoot>
+                <tr><td colspan="6" class="gf-muted">{{ painel.linhas|length }} colaboradores · {{ painel.bolsas }} com bolsa</td><td class="text-end text-nowrap"><strong>{{ painel.valor_total|currency_br }}</strong></td><td colspan="2"></td></tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+
+    {% elif aba == 'reparo' %}
+    {% set f = filtros %}
+    {% set rs = r.reparo %}
+    <form class="gf-panel gf-toolbar mb-2" method="get" action="{{ url_for('ferramentas.index') }}">
+        <input type="hidden" name="aba" value="reparo">
+        <div style="flex: 1 1 16rem">
+            <label class="form-label" for="rep-busca">Busca</label>
+            <input class="form-control" id="rep-busca" type="search" name="busca" value="{{ f.busca }}" placeholder="Código, descrição ou oficina">
+        </div>
+        <div>
+            <label class="form-label" for="rep-status">Situação</label>
+            <select class="form-select" id="rep-status" name="status">
+                <option value="">Todas</option>
+                <option value="aguardando_orcamento" {{ 'selected' if f.status == 'aguardando_orcamento' else '' }}>Aguardando orçamento ({{ rs.aguardando_orcamento }})</option>
+                <option value="em_reparo" {{ 'selected' if f.status == 'em_reparo' else '' }}>Em reparo ({{ rs.em_reparo }})</option>
+                <option value="concluido" {{ 'selected' if f.status == 'concluido' else '' }}>Concluído ({{ rs.concluido }})</option>
+                <option value="sem_conserto" {{ 'selected' if f.status == 'sem_conserto' else '' }}>Sem conserto ({{ rs.sem_conserto }})</option>
+            </select>
+        </div>
+        <div class="form-check mb-1">
+            <input class="form-check-input" type="checkbox" id="rep-abertos" name="abertos" value="1" {{ 'checked' if f.so_abertos else '' }}>
+            <label class="form-check-label" for="rep-abertos">Só abertos</label>
+        </div>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
+        {% if rs.custo_total %}<span class="gf-muted ms-auto align-self-center">Custo total {{ rs.custo_total|currency_br }}</span>{% endif %}
+    </form>
+
+    {% set tons = {'aguardando_orcamento': 'warn', 'em_reparo': 'accent', 'concluido': 'ok', 'sem_conserto': 'danger'} %}
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>#</th><th>Item</th><th>Problema</th><th>Situação</th><th>Enviado</th><th class="text-end">Dias</th><th class="text-end">Custo</th><th></th></tr>
+            </thead>
+            <tbody>
+                {% for reparo in reparos %}
+                <tr>
+                    <td class="gf-muted">{{ reparo.id }}</td>
+                    <td><strong>{{ reparo.item.descricao if reparo.item else reparo.codigo_item }}</strong> <span class="gf-muted">{{ reparo.codigo_item }}</span></td>
+                    <td><div class="text-truncate" style="max-width: 18rem" title="{{ reparo.problema_descrito }}">{{ reparo.problema_descrito }}</div>{% if reparo.fornecedor_oficina %}<div class="gf-muted">{{ reparo.fornecedor_oficina }}</div>{% endif %}</td>
+                    <td><span class="gf-chip {{ tons.get(reparo.status, '') }}">{{ reparo.status_display }}</span></td>
+                    <td class="text-nowrap">{{ reparo.data_envio.strftime('%d/%m/%Y') if reparo.data_envio else '—' }}</td>
+                    <td class="text-end">{% if reparo.dias_em_reparo is not none %}<span class="{{ 'text-danger fw-semibold' if reparo.dias_em_reparo > 30 else ('text-warning fw-semibold' if reparo.dias_em_reparo > 15 else '') }}">{{ reparo.dias_em_reparo }}</span>{% else %}—{% endif %}</td>
+                    <td class="text-end text-nowrap">{% if reparo.custo_real %}{{ reparo.custo_real|currency_br }}{% elif reparo.custo_estimado %}<span class="gf-muted">~{{ reparo.custo_estimado|currency_br }}</span>{% else %}—{% endif %}</td>
+                    <td class="text-end"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('reparo.detalhes_reparo', reparo_id=reparo.id) }}" title="Abrir"><i class="bi bi-box-arrow-up-right"></i></a></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Nenhum reparo neste filtro.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% else %}
+    {% if endpoint_exists('tool_custody.generate_tool_report') %}
+    <form class="gf-panel gf-toolbar mb-2" method="post" action="{{ url_for('tool_custody.generate_tool_report') }}">
+        <div>
+            <label class="form-label" for="rel-de">Relatório de ferramentas · de</label>
+            <input class="form-control" id="rel-de" type="date" name="date_from" required>
+        </div>
+        <div>
+            <label class="form-label" for="rel-ate">até</label>
+            <input class="form-control" id="rel-ate" type="date" name="date_to" required>
+        </div>
+        <input type="hidden" name="format" value="pdf">
+        <button class="btn btn-outline-primary" type="submit"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+    </form>
+    {% endif %}
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr><th style="width: 48px"></th><th>Ferramenta</th><th>Colaborador</th><th>Local</th><th>Motivo</th><th>Tipo</th><th class="text-end">Valor</th><th>Data</th></tr>
+            </thead>
+            <tbody>
+                {% for row in perdas %}
+                <tr>
+                    <td>{% if row.foto_url %}<img class="ferr-foto" src="{{ row.foto_url }}" alt="" loading="lazy">{% else %}<span class="ferr-foto ferr-foto-vazia"><i class="bi bi-image"></i></span>{% endif %}</td>
+                    <td><strong>{{ row.descricao or row.codigo_item }}</strong> <span class="gf-muted">{{ row.codigo_item }}{% if row.marca %} · {{ row.marca }}{% endif %}</span></td>
+                    <td>{{ row.colaborador or '—' }} <span class="gf-muted">{{ row.matricula }}</span></td>
+                    <td class="gf-muted">{{ row.local_servico or '—' }}</td>
+                    <td><div class="text-truncate" style="max-width: 16rem" title="{{ row.motivo }}">{{ row.motivo or '—' }}</div></td>
+                    <td><span class="gf-chip {{ 'danger' if row.kind == 'perdida' else 'warn' }}">{{ row.kind_label }}</span></td>
+                    <td class="text-end text-nowrap">{{ row.valor_total|currency_br if row.valor_total else '—' }}</td>
+                    <td class="text-nowrap">{{ row.data_evento_label or '—' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Nenhuma perda ou quebra.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+
+{% if aba == 'colaboradores' %}
+{% include 'ferramentas/_kit_modal.html' %}
+{% elif aba == 'reparo' and endpoint_exists('reparo.enviar_para_reparo') %}
+<div class="modal fade" id="modalNovoReparo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content gf" method="post" action="{{ url_for('reparo.enviar_para_reparo') }}">
+            <div class="modal-header">
+                <div class="gf-title mb-0"><i class="bi bi-wrench-adjustable me-1"></i>Novo reparo</div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-12 position-relative">
+                        <label class="form-label gf-req" for="inputCodigoItem">Item (código)</label>
+                        <input class="form-control" type="text" name="codigo_item" id="inputCodigoItem" value="{{ novo_reparo_codigo }}" required autocomplete="off">
+                        <div id="suggestionsCodigoItem" class="list-group ferr-sugestoes"></div>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label gf-req" for="rep-problema">Problema</label>
+                        <textarea class="form-control" id="rep-problema" name="problema_descrito" rows="2" required></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="rep-oficina">Oficina ou fornecedor</label>
+                        <input class="form-control" id="rep-oficina" type="text" name="fornecedor_oficina">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" for="rep-custo">Custo estimado (R$)</label>
+                        <input class="form-control" id="rep-custo" type="text" name="custo_estimado" inputmode="decimal" placeholder="0,00">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" for="rep-prazo">Prazo</label>
+                        <input class="form-control" id="rep-prazo" type="date" name="prazo_previsto">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label" for="rep-obs">Observações</label>
+                        <input class="form-control" id="rep-obs" type="text" name="observacoes">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-send me-1"></i>Enviar para reparo</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+{% if aba == 'colaboradores' %}
+{% include 'ferramentas/_kit_modal_script.html' %}
+{% elif aba == 'reparo' and endpoint_exists('reparo.autocomplete_itens') %}
+<script>
+// Novo reparo: sugestões de item enquanto digita; abre sozinho quando outra tela manda ?codigo_item=...
+(function () {
+    const input = document.getElementById('inputCodigoItem');
+    const suggestions = document.getElementById('suggestionsCodigoItem');
+    if (!input || !suggestions) return;
+    const url = {{ url_for('reparo.autocomplete_itens')|tojson }};
+    let timer = null;
+
+    function escapeHtml(value) {
+        const div = document.createElement('div');
+        div.textContent = value == null ? '' : String(value);
+        return div.innerHTML;
+    }
+
+    input.addEventListener('input', function () {
+        clearTimeout(timer);
+        const termo = input.value.trim();
+        if (!termo) { suggestions.style.display = 'none'; return; }
+        timer = setTimeout(async () => {
+            try {
+                const response = await fetch(url + '?q=' + encodeURIComponent(termo), { credentials: 'same-origin' });
+                const data = await response.json();
+                if (!Array.isArray(data) || !data.length) { suggestions.style.display = 'none'; return; }
+                suggestions.innerHTML = data.map((item) =>
+                    '<button type="button" class="list-group-item list-group-item-action" data-codigo="' + escapeHtml(item.codigo) + '">' +
+                    '<strong>' + escapeHtml(item.codigo) + '</strong> <span class="gf-muted">' + escapeHtml(item.descricao) + '</span></button>'
+                ).join('');
+                suggestions.style.display = 'block';
+            } catch (error) {
+                suggestions.style.display = 'none';
+            }
+        }, 300);
+    });
+    suggestions.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-codigo]');
+        if (!button) return;
+        input.value = button.dataset.codigo;
+        suggestions.style.display = 'none';
+    });
+    document.addEventListener('click', (event) => {
+        if (!input.contains(event.target) && !suggestions.contains(event.target)) suggestions.style.display = 'none';
+    });
+    if (input.value) {
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalNovoReparo')).show();
+        const params = new URLSearchParams(window.location.search);
+        params.delete('codigo_item');
+        history.replaceState(null, '', window.location.pathname + (params.toString() ? '?' + params : ''));
+    }
+})();
+</script>
+{% endif %}
+{% endblock %}

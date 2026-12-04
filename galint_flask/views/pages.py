@@ -509,7 +509,9 @@ def _apply_schedule_event_form(event: CondominiumScheduleEvent) -> None:
 
 
 def _system_setting_item(label: str, endpoint: str, icon: str, family: str, *, enabled: bool = True) -> dict[str, str] | None:
-    if not enabled or endpoint not in current_app.view_functions:
+    from ..modulos_em_espera import endpoint_em_espera
+
+    if not enabled or endpoint not in current_app.view_functions or endpoint_em_espera(endpoint):
         return None
     return {"label": label, "href": url_for(endpoint), "icon": icon, "family": family}
 
@@ -522,29 +524,20 @@ def _system_setting_section(label: str, icon: str, items: list[dict[str, str] | 
 
 
 def _build_system_settings_hub(*, is_admin: bool) -> dict[str, object]:
-    mobile_panel_enabled = is_admin and bool(current_app.config.get("FEATURE_MOBILE_PANEL_ENABLED", False))
     sections = [
         _system_setting_section(
             "Sistema",
             "bi-sliders",
             [
-                _system_setting_item("Empresa", "config.empresa", "bi-building", "Core"),
-                _system_setting_item("Imagens do Sistema", "config.imagens", "bi-images", "Visual"),
-                _system_setting_item("Relatórios", "config.relatorios", "bi-file-earmark-text", "Core"),
-                _system_setting_item("Atualizações", "updates.index", "bi-arrow-clockwise", "Core"),
-                _system_setting_item("Rede", "pages.config_rede", "bi-wifi", "Core"),
                 _system_setting_item("Checklist Final", "pages.backup_final_checklist", "bi-clipboard2-check", "Core"),
             ],
         ),
+        # 01/12/2026: Rede e Telegram saíram; Backup e ConversionEngine são abas da mesma página.
         _system_setting_section(
             "Operações Técnicas",
             "bi-terminal",
             [
-                _system_setting_item("Notificações", "config.notificacoes", "bi-bell", "Alertas"),
-                _system_setting_item("Telegram", "telegram_config.index", "bi-telegram", "Mensageria"),
-                _system_setting_item("Histórico Telegram", "telegram_config.historico", "bi-clock-history", "Mensageria"),
-                _system_setting_item("Backup", "pages.config_backup", "bi-database", "Dados"),
-                _system_setting_item("ConversionEngine", "pages.config_conversionengine", "bi-cpu", "Restore", enabled=is_admin),
+                _system_setting_item("Backup e ConversionEngine", "pages.config_backup", "bi-database", "Dados"),
             ],
         ),
         _system_setting_section(
@@ -552,12 +545,6 @@ def _build_system_settings_hub(*, is_admin: bool) -> dict[str, object]:
             "bi-shield-check",
             [
                 _system_setting_item("Usuários", "users.list_users", "bi-people-fill", "Permissões", enabled=is_admin),
-                _system_setting_item("Painel Mobile", "mobile_panel.dashboard", "bi-phone-fill", "Mobile", enabled=mobile_panel_enabled),
-                _system_setting_item("Dispositivos Mobile", "mobile_panel.devices", "bi-phone", "Mobile", enabled=mobile_panel_enabled),
-                _system_setting_item("Versões Mobile", "mobile_panel.versions", "bi-cloud-download", "Mobile", enabled=mobile_panel_enabled),
-                _system_setting_item("Features Mobile", "mobile_panel.features", "bi-toggles2", "Mobile", enabled=mobile_panel_enabled),
-                _system_setting_item("Auditoria Mobile", "mobile_panel.audit", "bi-shield-check", "Mobile", enabled=mobile_panel_enabled),
-                _system_setting_item("Ajuste de Estoque", "config.estoque_ajuste_admin", "bi-shield-lock", "Controle", enabled=is_admin),
                 _system_setting_item("Fornecedores", "config.fornecedores", "bi-building-add", "Cadastro"),
             ],
         ),
@@ -1572,8 +1559,8 @@ def config_conversionengine():
     _require_admin()
     _prime_admin_session()
     service = ConversionEngineService(current_app)
-    doc_path = Path(current_app.root_path).parent / "CONVERSIONENGINE.md"
-    content_html = _markdown_file_to_html(doc_path) if doc_path.exists() else ""
+    doc_path = _documento_do_projeto("docs/operacao/conversionengine.md", "CONVERSIONENGINE.md")
+    content_html = _markdown_file_to_html(doc_path) if doc_path else ""
     return render_template(
         "config_conversionengine.html",
         dashboard=service.dashboard_payload(),
@@ -1895,11 +1882,43 @@ def update_rede():
     return redirect(url_for("pages.config_rede"))
 
 
+# Sobre enxuto (01/12/2026, pedido do usuário: "diminuir a verbosidade, o máximo lúcida e direta, no padrão da
+# página de Documentos Fiscais"): uma linha por módulo, com o link quando a página existe para quem está vendo.
+_SOBRE_MODULOS = (
+    ("Lançamentos", "movements.saidas_hub", "bi-box-seam", "Saídas, devoluções e entradas, no site e no app."),
+    ("Estoque", "inventory.list_items", "bi-boxes", "Itens, etiquetas, grupos de itens e conferência física."),
+    ("Documentos Fiscais", "nf.nf_index", "bi-receipt", "Ler NF (PDF, foto, NFC-e) e registro com NF, cupom ou sem comprovante."),
+    ("Ferramentas", "ferramentas.index", "bi-tools", "Kit de cada colaborador, custódia, reparos, perdas e quebras."),
+    ("Projeção de compras", "inventory.purchase_projection_page", "bi-graph-up-arrow", "Quanto dura o saldo e quanto comprar."),
+    ("Financeiro", "inventory.valor_estoque", "bi-cash-stack", "Valor do estoque, consumo e última compra de cada item."),
+    ("App GALINT", None, "bi-phone", "Retirada, devolução, conferência, voz e \"Será que temos!?\" pela foto."),
+    ("Avisos", None, "bi-bell", "O sino do site e do app. O Telegram está em espera."),
+    ("Aparência", "config.aparencia", "bi-palette", "Cores do site; o app acompanha."),
+)
+
+
 @blueprint.get("/sobre")
 @login_required
 def sobre():
-    kit_readme_path = Path(current_app.root_path).parent / "README_CENTRAL_KITS_FERRAMENTAS.md"
-    kit_doc_html = _markdown_file_to_html(kit_readme_path) if kit_readme_path.exists() else ""
+    from ..modulos_em_espera import endpoint_em_espera
+    from ..services import app_release_service
+
+    modulos = [
+        {
+            "label": label,
+            "icon": icon,
+            "text": text,
+            "href": url_for(endpoint)
+            if endpoint and endpoint in current_app.view_functions and not endpoint_em_espera(endpoint)
+            else None,
+        }
+        for label, endpoint, icon, text in _SOBRE_MODULOS
+    ]
+    try:
+        app_release = app_release_service.latest_release()
+    except Exception:
+        current_app.logger.exception("Falha ao ler a versão do app para o Sobre.")
+        app_release = None
     try:
         about_category_reference = _build_about_category_reference()
     except Exception:
@@ -1929,7 +1948,8 @@ def sobre():
 
     return render_template(
         "sobre.html",
-        kit_doc_html=kit_doc_html,
+        modulos=modulos,
+        app_release=app_release,
         about_category_reference=about_category_reference,
         about_document_guide=about_document_guide,
         about_purchase_projection_guide=about_purchase_projection_guide,
@@ -1943,11 +1963,22 @@ def documentacao():
     return render_template("documentacao.html")
 
 
+def _documento_do_projeto(*nomes: str) -> Path | None:
+    """Primeiro arquivo que existir. Os README da raiz foram para docs/operacao em 08/05/2026 (db17f58) e estas
+    páginas davam 404 desde então; o caminho antigo fica como reserva."""
+    raiz = Path(current_app.root_path).parent
+    for nome in nomes:
+        caminho = raiz / nome
+        if caminho.is_file():
+            return caminho
+    return None
+
+
 @blueprint.get("/documentacao/percentual-movimentos")
 @login_required
 def documentacao_percentual_movimentos():
-    readme_path = Path(current_app.root_path).parent / "README_PERCENTUAL_MOVIMENTOS.md"
-    if not readme_path.exists():
+    readme_path = _documento_do_projeto("docs/operacao/percentual-movimentos.md", "README_PERCENTUAL_MOVIMENTOS.md")
+    if readme_path is None:
         abort(404)
     content_html = _markdown_file_to_html(readme_path)
     return render_template(
@@ -1959,8 +1990,8 @@ def documentacao_percentual_movimentos():
 @blueprint.get("/documentacao/central-kits")
 @login_required
 def documentacao_central_kits():
-    readme_path = Path(current_app.root_path).parent / "README_CENTRAL_KITS_FERRAMENTAS.md"
-    if not readme_path.exists():
+    readme_path = _documento_do_projeto("docs/operacao/central-kits.md", "README_CENTRAL_KITS_FERRAMENTAS.md")
+    if readme_path is None:
         abort(404)
     content_html = _markdown_file_to_html(readme_path)
     return render_template(

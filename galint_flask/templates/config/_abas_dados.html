@@ -1,0 +1,16 @@
+{# Backup e ConversionEngine numa página só, em duas abas (pedido do usuário em 01/12/2026: "quando precisar de
+   backup, quando precisar do ConversionEngine, vou direto por abas"). Mesmo molde das abas de nf/_abas.html.
+   Uso: {% from 'config/_abas_dados.html' import dados_abas with context %} … {{ dados_abas('backup') }}.
+   ConversionEngine é só para administrador (a rota já exige); a aba aparece para ele. #}
+{% macro dados_abas(ativa, acoes='') -%}
+{%- set admin = current_user is defined and current_user.is_authenticated and current_user.is_admin -%}
+<nav class="gf-tabs" aria-label="Backup e ConversionEngine">
+    {% if endpoint_exists('pages.config_backup') %}
+    <a class="{{ 'active' if ativa == 'backup' else '' }}" href="{{ url_for('pages.config_backup') }}"><i class="bi bi-database me-1"></i>Backup</a>
+    {% endif %}
+    {% if endpoint_exists('pages.config_conversionengine') and (ativa == 'conversionengine' or admin) %}
+    <a class="{{ 'active' if ativa == 'conversionengine' else '' }}" href="{{ url_for('pages.config_conversionengine') }}"><i class="bi bi-cpu me-1"></i>ConversionEngine</a>
+    {% endif %}
+    {% if acoes %}<div class="gf-tabs-end">{{ acoes }}</div>{% endif %}
+</nav>
+{%- endmacro %}

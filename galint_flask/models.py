@@ -453,6 +453,7 @@ class Item(db.Model):
     nota_fiscal: Mapped[str | None] = mapped_column(String, nullable=True)
     categoria: Mapped[str] = mapped_column(String, nullable=False, default="Material Elétrico")
     marca: Mapped[str | None] = mapped_column(String, nullable=True)
+    ean: Mapped[str | None] = mapped_column(String(14), nullable=True)
     numero_serie: Mapped[str | None] = mapped_column(String, nullable=True)
     modelo: Mapped[str | None] = mapped_column(String, nullable=True)
     
@@ -567,6 +568,7 @@ class Item(db.Model):
             "localizacao": self.localizacao,
             "setor": self.setor,
             "marca": self.marca,
+            "ean": self.ean,
             "estoque_minimo": self.estoque_minimo,
             "nota_fiscal": self.nota_fiscal,
             "categoria": self.categoria,
@@ -868,10 +870,34 @@ class Usuario(UserMixin, db.Model):
     senha_hash: Mapped[str | None] = mapped_column(String, nullable=True)
     is_admin: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_standard: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # Pode gravar a quantidade contada na conferência física (app e modal do site). Administradores
+    # podem sempre; os demais só consultam até o administrador marcar esta caixa (pedido de 21/11/2026).
+    pode_ajustar_estoque: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # App só de retirada (26/11/2026): celular da supervisão e zeladoria. A tela inicial do app vira Retirada,
+    # Devolução e "Será que temos!?", sem Painel, Configurações nem "Atualizar a base agora".
+    app_so_retirada: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Plantão (27/11/2026, services/plantao.py): "07:00" e "19:00"; vazio = sem plantão. O app só entra dentro dele e
+    # desloga no fim ("plantonista 12 por 36 … sempre que encerrar essa carga horária o sistema deslogará o usuário").
+    plantao_inicio: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    plantao_fim: Mapped[str | None] = mapped_column(String(5), nullable=True)
     barcode_token: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     active_session_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Exclusão do cadastro (02/12/2026, services/colaborador_exclusao.py). Escolha do usuário: "some a pessoa, fica o
+    # histórico": o cadastro sai das listas, das buscas e do login, mas a linha fica para as saídas, devoluções e
+    # relatórios continuarem com o nome dela (as tabelas de movimento só guardam a matrícula).
+    excluido_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    excluido_por: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     entradas: Mapped[list[Entrada]] = relationship("Entrada", back_populates="usuario")
+
+    @property
+    def excluido(self) -> bool:
+        return self.excluido_em is not None
+
+    @classmethod
+    def ativos(cls):
+        """Consulta só com quem não foi excluído (listas, buscas e login)."""
+        return cls.query.filter(cls.excluido_em.is_(None))
     saidas: Mapped[list[Saida]] = relationship("Saida", back_populates="usuario")
 
     @property
@@ -991,6 +1017,9 @@ class DocumentoEntradaEstoqueItem(db.Model):
     lote: Mapped[str | None] = mapped_column(String(50), nullable=True)
     data_validade: Mapped[date | None] = mapped_column(Date, nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Nome e código do produto como vieram na NF (26/11/2026): o item tem o nome do GALINT; a NF, o dela.
+    descricao_nf: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    codigo_nf: Mapped[str | None] = mapped_column(String(60), nullable=True)
     status_processamento: Mapped[str] = mapped_column(String(30), nullable=False, default="pendente", index=True)
     processado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     erro_processamento: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1003,6 +1032,148 @@ class DocumentoEntradaEstoqueItem(db.Model):
     item: Mapped[Item] = relationship("Item", foreign_keys=[codigo_item])
     stock_movement: Mapped["StockMovement | None"] = relationship("StockMovement")
     operation_log: Mapped["OperationLog | None"] = relationship("OperationLog")
+
+
+class NFeDistributionConfig(db.Model):
+    """Configuração sigilosa e cursor NSU da distribuição DF-e da SEFAZ."""
+    __tablename__ = "nfe_distribution_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cnpj_destinatario: Mapped[str] = mapped_column(String(14), nullable=False, default="")
+    uf_autor: Mapped[str] = mapped_column(String(2), nullable=False, default="")
+    ambiente: Mapped[str] = mapped_column(String(12), nullable=False, default="producao")
+    certificado_pfx_criptografado: Mapped[str | None] = mapped_column(Text, nullable=True)
+    senha_certificado_criptografada: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ultimo_nsu: Mapped[str] = mapped_column(String(15), nullable=False, default="0")
+    maximo_nsu: Mapped[str] = mapped_column(String(15), nullable=False, default="0")
+    consultado_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    proxima_consulta_em: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ultimo_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    ultima_mensagem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db, onupdate=TimeService.now_db)
+
+
+class NFeDistributionDocument(db.Model):
+    """NF-e encontrada pela distribuição DF-e, aguardando conferência no GALINT."""
+    __tablename__ = "nfe_distribution_documents"
+    __table_args__ = (
+        UniqueConstraint("cnpj_destinatario", "nsu", name="uq_nfe_distribution_documents_recipient_nsu"),
+        UniqueConstraint("chave_acesso", name="uq_nfe_distribution_documents_access_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cnpj_destinatario: Mapped[str] = mapped_column(String(14), nullable=False, index=True)
+    nsu: Mapped[str] = mapped_column(String(15), nullable=False)
+    schema_documento: Mapped[str] = mapped_column(String(80), nullable=False)
+    chave_acesso: Mapped[str] = mapped_column(String(44), nullable=False)
+    numero_documento: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    serie: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    cnpj_emitente: Mapped[str | None] = mapped_column(String(14), nullable=True)
+    emitente: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    data_emissao: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valor_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    resumo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    itens_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    xml_original: Mapped[str] = mapped_column(Text, nullable=False)
+    recebido_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+
+
+class NFLeitura(db.Model):
+    """NF lida do PDF ou da foto (OCR com Tesseract), aguardando conferência para o pré-cadastro (24/11/2026).
+
+    status: lendo, lida, erro, lancada, arquivada ou descartada. "arquivada" (25/11/2026) = a NF já estava
+    no GALINT; o arquivo fica ligado a documento_id como a NF física (ver e imprimir em Documentos
+    Fiscais), assim como o de uma leitura "lancada". resultado_json guarda o que o leitor achou
+    (cabeçalho, itens com sugestões de item do GALINT, avisos) e, no lançamento, as linhas já lançadas,
+    para um lançamento interrompido continuar de onde parou sem duplicar.
+    """
+    __tablename__ = "nf_leituras"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    arquivo_nome: Mapped[str] = mapped_column(String(255), nullable=False)
+    arquivo_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="lendo", index=True)
+    fonte: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    mensagem: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resultado_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    numero_documento: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    fornecedor_nome: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    valor_total: Mapped[float | None] = mapped_column(Float, nullable=True)
+    documento_id: Mapped[int | None] = mapped_column(ForeignKey("entrada_documentos.id_documento", ondelete="SET NULL"), nullable=True)
+    criado_por: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db, onupdate=TimeService.now_db)
+
+
+class BuscaVisualReferencia(db.Model):
+    """Foto tirada no app e confirmada pela pessoa como sendo deste item ("Será que temos!?", 26/11/2026).
+
+    Cada confirmação vira mais uma foto de referência do item para a busca visual (busca_visual/servico.py), que
+    assim aprende como o item aparece no almoxarifado, e não só na foto de catálogo. arquivo é relativo à pasta
+    instance/busca_visual. codigo_item sem chave estrangeira, como em NFItemVinculo: item apagado só é ignorado.
+    """
+    __tablename__ = "busca_visual_referencias"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo_item: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    arquivo: Mapped[str] = mapped_column(String(255), nullable=False)
+    criado_por: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+
+
+class NFItemVinculo(db.Model):
+    """Produto do fornecedor (CNPJ + código na NF) ligado a um item do GALINT na conferência (24/11/2026).
+
+    Na próxima NF do mesmo fornecedor, a linha com esse código já vem ligada ao item. codigo_item fica
+    sem chave estrangeira de propósito: apagar um item não pode travar por causa desta memória (o
+    vínculo de item apagado é ignorado), e a troca de código de item atualiza esta coluna junto.
+    """
+    __tablename__ = "nf_item_vinculos"
+    __table_args__ = (UniqueConstraint("cnpj_fornecedor", "codigo_fornecedor", name="uq_nf_item_vinculos_fornecedor_codigo"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cnpj_fornecedor: Mapped[str] = mapped_column(String(14), nullable=False, index=True)
+    codigo_fornecedor: Mapped[str] = mapped_column(String(60), nullable=False)
+    descricao_fornecedor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    codigo_item: Mapped[str] = mapped_column(String(100), nullable=False)
+    atualizado_por: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db, onupdate=TimeService.now_db)
+
+
+class ItemGrupo(db.Model):
+    """Produto genérico: itens iguais de marcas, códigos, embalagens ou NFs diferentes (24/11/2026).
+
+    Pedido do usuário: "juntar produtos iguais como se fosse 1 para as retiradas" (ex.: JOELHO 25MM da
+    Amanco e da Krona). Cada item continua com seu código, marca, NF e custo; o grupo soma o saldo e, na
+    retirada, sai primeiro o mais antigo. Todos os membros têm a mesma unidade base.
+    """
+    __tablename__ = "item_grupos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    nome: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    unidade: Mapped[str] = mapped_column(String(50), nullable=False)
+    criado_por: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db, onupdate=TimeService.now_db)
+
+    membros: Mapped[list["ItemGrupoMembro"]] = relationship("ItemGrupoMembro", back_populates="grupo", cascade="all, delete-orphan")
+
+
+class ItemGrupoMembro(db.Model):
+    """Item dentro de um grupo. Um item fica em no máximo um grupo.
+
+    codigo_item sem chave estrangeira de propósito (como em nf_item_vinculos): apagar o item não trava,
+    e a troca de código de item atualiza esta coluna junto.
+    """
+    __tablename__ = "item_grupo_membros"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    grupo_id: Mapped[int] = mapped_column(ForeignKey("item_grupos.id", ondelete="CASCADE"), nullable=False, index=True)
+    codigo_item: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    criado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+
+    grupo: Mapped["ItemGrupo"] = relationship("ItemGrupo", back_populates="membros")
 
 
 class EntradaFiscalHistorico(db.Model):
@@ -1168,15 +1339,33 @@ class StockBalance(db.Model):
     item: Mapped[Item] = relationship("Item", back_populates="stock_balance")
 
 
+# Bancos onde a coluna read_model_ready já foi vista. Ler a estrutura da tabela custa várias
+# consultas ao catálogo e esta checagem roda até 3 vezes por item ao calcular saldo: na lista do
+# app (1.043 itens) eram ~12 mil consultas só disso. A coluna não some depois de criada, então
+# só o "sim" fica guardado; o "não" (banco ainda sem a migração) continua sendo conferido.
+_STOCK_BALANCE_READ_MODEL_READY_ENGINES: set[tuple[int, str]] = set()
+
+
 def stock_balance_supports_read_model_ready() -> bool:
+    try:
+        bind = db.session.get_bind()
+        engine = getattr(bind, "engine", bind)
+        cache_key = (id(engine), str(getattr(engine, "url", "")))
+    except Exception:
+        return False
+    if cache_key in _STOCK_BALANCE_READ_MODEL_READY_ENGINES:
+        return True
     try:
         column_names = {
             str(column.get("name"))
-            for column in sa_inspect(db.session.get_bind()).get_columns("stock_balances")
+            for column in sa_inspect(bind).get_columns("stock_balances")
         }
     except Exception:
         return False
-    return "read_model_ready" in column_names
+    supported = "read_model_ready" in column_names
+    if supported:
+        _STOCK_BALANCE_READ_MODEL_READY_ENGINES.add(cache_key)
+    return supported
 
 
 class ProductDimension(db.Model):
@@ -1283,6 +1472,42 @@ class TelegramConfig(db.Model):
     low_stock_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     low_stock_weekly_count: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     low_stock_daily_count: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+
+
+class LoginTentativa(db.Model):
+    """Senhas erradas por pessoa e por endereço (01/12/2026, services/login_tentativas.py): 5 erros em 15 minutos
+    bloqueiam por 15 minutos. Preparação para o GALINT na internet (galint-almoxarifado.com.br), como o Pipocas."""
+
+    __tablename__ = "login_tentativas"
+
+    chave: Mapped[str] = mapped_column(String(200), primary_key=True)  # "pessoa:<matrícula>" ou "ip:<endereço>"
+    falhas: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    primeira_falha: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    bloqueado_ate: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class QrLogin(db.Model):
+    """Entrar no GALINT pelo navegador com o app (01/12/2026, services/login_qr.py). Pedido do usuário: "quero que o
+    GALINT faça login via web igual ao Pipocas, por QR Code". A tela de login mostra o QR (o código vai para o banco só
+    como hash) e um número; o app lê o QR, a pessoa toca no mesmo número e confirma com a digital; o navegador que pediu
+    (o segredo fica na sessão dele) entra. Vale 2 minutos e uma vez.
+    status: aguardando → lido (o app leu) → aprovado (número certo e digital) → usado; ou recusado / vencido."""
+
+    __tablename__ = "qr_login"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    segredo_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    numero: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="aguardando")
+    lido_por: Mapped[str | None] = mapped_column(String(64), nullable=True)   # matrícula de quem leu no app
+    matricula: Mapped[str | None] = mapped_column(String(64), nullable=True)  # quem entra (aprovado)
+    navegador: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class TelegramUser(db.Model):
@@ -2105,7 +2330,13 @@ class EmpresaConfig(db.Model):
     logo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     logo_width: Mapped[int] = mapped_column(Integer, default=150)
     logo_height: Mapped[int] = mapped_column(Integer, default=80)
-    
+
+    # Aparência (Configurações → Aparência): menu, destaque e fundo em #rrggbb. Vazio = cores
+    # originais do GALINT. O app lê as mesmas cores em /api/mobile/tema.
+    tema_menu: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    tema_destaque: Mapped[str | None] = mapped_column(String(7), nullable=True)
+    tema_fundo: Mapped[str | None] = mapped_column(String(7), nullable=True)
+
     # Sistema
     primeira_execucao: Mapped[bool] = mapped_column(Boolean, default=True)
     setup_completo: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -6,6 +6,7 @@ from datetime import date, datetime
 import html
 import json
 from pathlib import Path
+import re
 from unicodedata import combining as unicodedata_combining, normalize as unicode_normalize
 
 from io import BytesIO
@@ -19,6 +20,7 @@ from ..models import (
     DocumentoEntradaEstoque,
     DocumentoEntradaEstoqueItem,
     FinanceLedgerEntry,
+    InventoryCategory,
     Item,
     PurchaseProjectionSummary,
     PurchaseProjectionSummaryRevision,
@@ -29,8 +31,10 @@ from ..services.barcode_studio_service import barcode_studio_service
 from ..services.category_catalog import (
     DEFAULT_INVENTORY_CATEGORY_NAME,
     category_catalog_service,
+    normalize_inventory_category_name,
 )
 from ..services.config_service import ConfigService
+from ..services import report_export_service
 from ..services.finance_service import _build_document_item_display_metadata, _resolve_internal_content_document_unit, finance_service
 from ..services.inventory import (
     BASE_ITEM_UNIT_OPTIONS,
@@ -44,6 +48,9 @@ from ..services.inventory import (
 from ..services.item_foto_service import ItemFotoService
 from ..services.price_normalization import infer_document_quantity_unit_for_item, infer_price_unit_for_item, normalize_document_line, normalize_item_price
 from ..services.purchase_projection_runtime_service import purchase_projection_service
+from ..services import itens_zerados, saida_dobrada, stock_count_service
+from ..services.inventory_engine import InventoryEngineError
+from ..services.stock_count_workbook_service import StockCountWorkbookService
 from ..services.price_suggestion_service import price_suggestion_service
 from ..services.potential_supplier_service import potential_supplier_service
 from ..services.telegram_service import TelegramService
@@ -2043,7 +2050,7 @@ def list_items():
     users_list = []
     if can_manage:
         try:
-            users_query = Usuario.query.order_by(Usuario.nome).all()
+            users_query = Usuario.ativos().order_by(Usuario.nome).all()
             users_list = [
                 {
                     "matricula": u.matricula,
@@ -2066,7 +2073,8 @@ def list_items():
         category_cards.append(
             {
                 "categoria": category,
-                "total": len(items),
+                # Zerados ficam no botão "Itens zerados" (26/11/2026), fora da lista da categoria.
+                "total": sum(1 for entry in items if not itens_zerados.eh_zerado(entry)),
                 "balance_summary": balance_summary,
                 "balance_summary_preview": balance_summary[:3],
                 "balance_summary_hidden": max(len(balance_summary) - 3, 0),
@@ -2092,6 +2100,186 @@ def list_items():
         open_withdrawal_intentions=str(request.args.get("open_intentions") or "").strip() in {"1", "true", "True"},
         operational_activity_options=OPERATIONAL_ACTIVITY_OPTIONS,
     )
+
+
+@blueprint.get("/api/zerados")
+@login_required
+def itens_zerados_api():
+    """Itens zerados (NF e data das últimas entradas) e itens com saída contada duas vezes (26/11/2026)."""
+    itens = inventory_service.list_items(use_cache=True, refresh_derived_fields=False, cache_ttl_seconds=60.0)
+    no_carrinho = set(_get_purchase_projection_cart_state().keys())
+    dados = itens_zerados.montar(itens, no_carrinho=no_carrinho)
+    pode_corrigir = _is_admin(current_user)
+    return _json_no_store({
+        "success": True,
+        **dados,
+        "pode_corrigir": pode_corrigir,
+        "pode_projetar": pode_corrigir or _is_supervisor(current_user),
+    })
+
+
+@blueprint.post("/api/<path:codigo>/corrigir-saida-dobrada")
+@login_required
+def corrigir_saida_dobrada_api(codigo: str):
+    """Devolve ao saldo as saídas do item contadas duas vezes (services/saida_dobrada.py). Só administrador."""
+    if not _is_admin(current_user):
+        return _json_no_store({"success": False, "message": "Só o administrador corrige o saldo."}), 403
+    try:
+        resultado = saida_dobrada.corrigir_item(codigo, matricula=getattr(current_user, "id", None))
+    except (ValueError, InventoryEngineError) as exc:
+        db.session.rollback()
+        return _json_no_store({"success": False, "message": str(exc)}), 400
+    return _json_no_store({"success": True, **resultado})
+
+
+def _stock_count_category_name(value: object) -> str:
+    return normalize_inventory_category_name(value) or "Sem categoria"
+
+
+def _stock_count_category_order() -> list[str]:
+    """Nomes do catálogo de categorias na ordem do cadastro (a mesma do painel)."""
+    rows = InventoryCategory.query.order_by(
+        InventoryCategory.ordem.asc(),
+        func.lower(InventoryCategory.nome).asc(),
+    ).all()
+    return [normalize_inventory_category_name(row.nome) for row in rows if normalize_inventory_category_name(row.nome)]
+
+
+def _stock_count_filename_slug(value: str) -> str:
+    ascii_text = unicode_normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.casefold()).strip("-") or "categoria"
+
+
+@blueprint.get("/api/conferencia-estoque/categorias")
+@login_required
+def stock_count_categories():
+    totals: dict[str, dict[str, object]] = {}
+    for raw_name, total in db.session.query(Item.categoria, func.count(Item.codigo_item)).group_by(Item.categoria).all():
+        name = _stock_count_category_name(raw_name)
+        entry = totals.setdefault(name.casefold(), {"nome": name, "total": 0})
+        entry["total"] = int(entry["total"]) + int(total or 0)
+
+    position = {name.casefold(): index for index, name in enumerate(_stock_count_category_order())}
+    ordered = sorted(
+        totals.values(),
+        key=lambda row: (position.get(str(row["nome"]).casefold(), len(position)), str(row["nome"]).casefold()),
+    )
+    categories = []
+    for index, row in enumerate(ordered):
+        visual = category_catalog_service.get_visual(row["nome"], fallback_index=index)
+        categories.append({**row, "icon": visual.get("icon"), "color": visual.get("color")})
+    return _json_no_store({
+        "success": True,
+        "categories": categories,
+        "total_items": sum(int(row["total"]) for row in categories),
+    })
+
+
+@blueprint.get("/conferencia-estoque.xlsx")
+@login_required
+def stock_count_workbook():
+    # ?categoria=A&categoria=B gera só essas categorias; sem o parâmetro, gera todas.
+    requested: dict[str, str] = {}
+    for raw in request.args.getlist("categoria"):
+        name = normalize_inventory_category_name(raw)
+        if name:
+            requested.setdefault(name.casefold(), name)
+
+    items = inventory_service.list_items(
+        use_cache=False,
+        refresh_derived_fields=False,
+    )
+    if requested:
+        items = [
+            item for item in items
+            if _stock_count_category_name(item.get("categoria")).casefold() in requested
+        ]
+        if not items:
+            return jsonify({"success": False, "message": "Nenhum item nas categorias escolhidas."}), 404
+
+    category_order = _stock_count_category_order()
+    present: dict[str, str] = {}
+    for item in items:
+        name = _stock_count_category_name(item.get("categoria"))
+        present.setdefault(name.casefold(), name)
+    position = {name.casefold(): index for index, name in enumerate(category_order)}
+    present_names = sorted(present.values(), key=lambda name: (position.get(name.casefold(), len(position)), name.casefold()))
+
+    if not requested:
+        scope_label = "Todas as categorias"
+        file_tag = ""
+    elif len(present_names) == 1:
+        scope_label = f"Categoria: {present_names[0]}"
+        file_tag = f"_{_stock_count_filename_slug(present_names[0])}"
+    else:
+        scope_label = f"Categorias: {', '.join(present_names)}"
+        file_tag = "_varias-categorias"
+
+    workbook = StockCountWorkbookService.build(
+        items,
+        scope_label=scope_label,
+        group_by_category=len(present_names) > 1,
+        category_order=category_order,
+    )
+    filename = f"conferencia_estoque{file_tag}_{TimeService.now_local():%Y%m%d_%H%M}.xlsx"
+    return send_file(
+        workbook,
+        as_attachment=True,
+        download_name=filename,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@blueprint.get("/api/conferencia-estoque/item")
+@login_required
+def stock_count_item_lookup():
+    code = (request.args.get("codigo") or "").strip()
+    if not code:
+        return jsonify({"success": False, "message": "Leia ou informe o código de barras."}), 400
+
+    item = db.session.get(Item, code)
+    if item is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+
+    try:
+        payload = stock_count_service.item_snapshot(item)
+    except stock_count_service.StockCountError as exc:
+        return jsonify({"success": False, "message": str(exc)}), exc.status
+
+    # A foto ajuda a conferir que o código lido é mesmo o item que está na mão.
+    foto_path = stock_count_service.photo_static_path(item)
+    payload["foto_url"] = url_for("static", filename=foto_path) if foto_path else None
+    payload["pode_ajustar"] = stock_count_service.can_adjust_stock(current_user)
+    return jsonify({"success": True, "item": payload})
+
+
+@blueprint.post("/api/conferencia-estoque/item/<path:codigo>/ajuste")
+@login_required
+def stock_count_item_adjust(codigo: str):
+    user_id = str(getattr(current_user, "matricula", "") or getattr(current_user, "id", "")).strip()
+    try:
+        stock_count_service.ensure_can_adjust_stock(current_user)
+        result = stock_count_service.apply_count(
+            codigo,
+            request.get_json(silent=True),
+            user_id=user_id,
+            user_name=getattr(current_user, "nome", None),
+            source=stock_count_service.SOURCE_WEB_MODAL,
+            route=request.path,
+            ip_address=request.remote_addr,
+            user_agent=request.user_agent.string if request.user_agent else None,
+        )
+    except stock_count_service.StockCountError as exc:
+        return jsonify({"success": False, "message": str(exc)}), exc.status
+    except Exception:
+        current_app.logger.exception("Falha ao ajustar estoque pela contagem física no modal")
+        return jsonify({"success": False, "message": "Não foi possível salvar o ajuste de estoque."}), 500
+
+    return jsonify({
+        "success": True,
+        "changed": bool(result.get("changed")),
+        "message": result.get("message") or "Contagem física registrada.",
+    })
 
 
 @blueprint.post("/intencoes-retirada")
@@ -2625,6 +2813,7 @@ def valor_estoque():
     return render_template(
         "inventory/stock_value.html",
         itens=report["items"],
+        conferencia=report.get("conferencia"),
         category_cards=report["category_cards"],
         finance_category_kpis=report.get("category_kpis") or [],
         category_visual_catalog=report.get("category_visual_catalog") or [],
@@ -2659,123 +2848,179 @@ def valor_estoque_pdf():
     return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
+def _consumption_filters() -> dict[str, str]:
+    """Filtros do consumo vindos da URL (exercício e um recorte: local, categoria ou colaborador)."""
+    return {
+        key: value
+        for key in ("exercicio", "local", "categoria", "matricula")
+        if (value := (request.args.get(key) or "").strip())
+    }
+
+
+def _consumption_panel(filters: dict[str, str]) -> dict[str, object]:
+    return finance_service.get_consumption_panel_report(
+        filters.get("exercicio"),
+        local_name=filters.get("local"),
+        category_name=filters.get("categoria"),
+        employee_id=filters.get("matricula"),
+    )
+
+
+# O painel de Consumo e as subpáginas (local, categoria, colaborador) viraram a aba Consumo do
+# Financeiro, com o detalhe num modal (pedido do usuário em 23/11/2026: "tudo em uma única página
+# dividida por abas, cards e modais"). Os endereços antigos seguem valendo e levam para lá.
 @blueprint.get("/consumo")
 @login_required
 def consumption_dashboard():
     _require_admin()
-    panel = finance_service.get_consumption_panel_report(request.args.get("exercicio"))
-    return render_template("inventory/consumption_panel.html", panel=panel)
+    return redirect(url_for("inventory.valor_estoque", aba="consumo", **_consumption_filters()))
 
 
 @blueprint.get("/consumo/local")
 @login_required
 def consumption_by_local():
-    _require_admin()
-    local_name = (request.args.get("local") or "").strip()
-    exercise_label = (request.args.get("exercicio") or "").strip() or None
-    if not local_name:
-        flash("Informe o local para abrir a subpágina de consumo.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
-
-    panel = finance_service.get_consumption_panel_report(exercise_label, local_name=local_name)
-    if not panel.get("entries"):
-        flash(f"Nenhum consumo encontrado para o local '{local_name}'.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
-    return render_template("inventory/consumption_panel.html", panel=panel)
+    return consumption_dashboard()
 
 
 @blueprint.get("/consumo/categoria")
 @login_required
 def consumption_by_category():
-    _require_admin()
-    category_name = (request.args.get("categoria") or "").strip()
-    exercise_label = (request.args.get("exercicio") or "").strip() or None
-    if not category_name:
-        flash("Informe a categoria para abrir a subpágina de consumo.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
-
-    panel = finance_service.get_consumption_panel_report(exercise_label, category_name=category_name)
-    if not panel.get("entries"):
-        flash(f"Nenhum consumo encontrado para a categoria '{category_name}'.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
-    return render_template("inventory/consumption_panel.html", panel=panel)
+    return consumption_dashboard()
 
 
 @blueprint.get("/consumo/funcionario/<matricula>")
 @login_required
 def consumption_by_employee(matricula: str):
     _require_admin()
-    employee_id = (matricula or "").strip()
-    exercise_label = (request.args.get("exercicio") or "").strip() or None
-    if not employee_id:
-        flash("Informe o colaborador para abrir a subpágina de consumo.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
+    filters = _consumption_filters()
+    filters["matricula"] = (matricula or "").strip()
+    return redirect(url_for("inventory.valor_estoque", aba="consumo", **filters))
 
-    panel = finance_service.get_consumption_panel_report(exercise_label, employee_id=employee_id)
-    if not panel.get("entries"):
-        flash(f"Nenhum consumo encontrado para o colaborador '{employee_id}'.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
-    return render_template("inventory/consumption_panel.html", panel=panel)
+
+@blueprint.get("/consumo/detalhe")
+@login_required
+def consumption_detail():
+    """Consumo de um local, categoria ou colaborador para o modal da aba Consumo do Financeiro."""
+    _require_admin()
+    filters = _consumption_filters()
+    panel = _consumption_panel(filters)
+    report = report_export_service.consumption_report(panel=panel)
+    entries = panel.get("entries") or []
+    rows = []
+    for entry in entries[:400]:
+        local = (entry.get("local") or "SEM LOCAL").strip()
+        context = (entry.get("contexto_uso") or "").strip()
+        if context and context.upper() != local.upper():
+            local = f"{local} · {context}"
+        rows.append({
+            "data": entry.get("data_saida_label") or "-",
+            "colaborador": entry.get("colaborador_nome") or "Não informado",
+            "material": entry.get("descricao_item") or "Item sem descrição",
+            "local": local,
+            "quantidade": entry.get("quantidade_display") or "0",
+            "valor": float(entry.get("valor_total") or 0),
+        })
+    return _json_no_store({
+        "success": True,
+        "titulo": report.scope,
+        "resumo": [{"rotulo": label, "valor": value} for label, value in report.summary],
+        "linhas": rows,
+        "total_linhas": len(entries),
+        "pdf_url": url_for("inventory.consumption_report_pdf", **filters),
+        "xlsx_url": url_for("inventory.consumption_report_xlsx", **filters),
+    })
+
+
+def _consumption_report_file(fmt: str):
+    filters = _consumption_filters()
+    report = report_export_service.consumption_report(panel=_consumption_panel(filters))
+    if report.is_empty:
+        flash("Não há dados de consumo para gerar o relatório solicitado.", "warning")
+        return redirect(url_for("inventory.valor_estoque", aba="consumo", exercicio=filters.get("exercicio")))
+    return send_file(
+        BytesIO(report.render(fmt)),
+        mimetype=report_export_service.FORMATS[fmt],
+        as_attachment=True,
+        download_name=report.filename(fmt),
+    )
 
 
 @blueprint.get("/consumo/relatorio/pdf")
 @login_required
 def consumption_report_pdf():
     _require_admin()
-    exercise_label = (request.args.get("exercicio") or "").strip() or None
-    local_name = (request.args.get("local") or "").strip() or None
-    category_name = (request.args.get("categoria") or "").strip() or None
-    employee_id = (request.args.get("matricula") or "").strip() or None
+    return _consumption_report_file("pdf")
 
-    panel = finance_service.get_consumption_panel_report(
-        exercise_label,
-        local_name=local_name,
-        category_name=category_name,
-        employee_id=employee_id,
-    )
-    if not panel.get("entries"):
-        flash("Não há dados de consumo para gerar o relatório solicitado.", "warning")
-        return redirect(url_for("inventory.consumption_dashboard", exercicio=exercise_label))
 
-    pdf_buffer = finance_service.build_consumption_panel_pdf(
-        exercise_label,
-        local_name=local_name,
-        category_name=category_name,
-        employee_id=employee_id,
-    )
-
-    scope_type = panel.get("scope_type") or "geral"
-    if scope_type == "local":
-        scope_value = panel.get("filters", {}).get("local") or "local"
-    elif scope_type == "categoria":
-        scope_value = panel.get("filters", {}).get("categoria") or "categoria"
-    elif scope_type == "funcionario":
-        scope_value = panel.get("filters", {}).get("matricula") or "funcionario"
-    else:
-        scope_value = "geral"
-
-    filename = (
-        f"relatorio_consumo_{scope_type}_"
-        f"{_sanitize_filename_component(str(scope_value))}_"
-        f"{TimeService.now_local().strftime('%Y%m%d_%H%M%S')}.pdf"
-    )
-    return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+@blueprint.get("/consumo/relatorio/xlsx")
+@login_required
+def consumption_report_xlsx():
+    _require_admin()
+    return _consumption_report_file("xlsx")
 
 
 @blueprint.get("/lojas")
 @login_required
 def lojas_lab():
-    """Laboratório de Lojas (fornecedores): cruzamentos por NF/cupom e preços."""
+    """Laboratório de Lojas virou a página Fornecedores (02/12/2026)."""
+    return redirect(url_for("inventory.fornecedores_page", exercicio=request.args.get("exercicio") or None))
+
+
+FORNECEDORES_ABAS = ("lista", "precos", "comprados", "cadastro", "fornecedor")
+
+
+@blueprint.get("/fornecedores")
+@login_required
+def fornecedores_page():
+    """Fornecedores (02/12/2026): Laboratório de Lojas + Cadastrar fornecedor numa página, em nível contábil.
+
+    Pedido do usuário: comparação de melhores preços, valores totais por fornecedor, relatório de cada um com todas as
+    NF e chaves de acesso, produtos mais adquiridos, sem verbosidade; "Cadastrar fornecedor" vira uma aba.
+    """
+    from ..services import fornecedores_painel
+
     _require_admin()
-    report = finance_service.get_supplier_lab_report(request.args.get("exercicio"))
+    exercicio = request.args.get("exercicio") or None
+    aba = (request.args.get("aba") or "lista").strip().lower()
+    if aba not in FORNECEDORES_ABAS:
+        aba = "lista"
+    detalhe = None
+    if aba == "fornecedor":
+        detalhe = fornecedores_painel.detalhe(request.args.get("id", type=int) or 0, exercicio)
+        if detalhe is None:
+            aba = "lista"
+    supplier_edit = None
+    if aba == "cadastro" and request.args.get("supplier_id", type=int):
+        supplier = finance_service.get_supplier(request.args.get("supplier_id", type=int))
+        supplier_edit = supplier.to_dict() if supplier else None
     return render_template(
-        "inventory/suppliers_lab.html",
-        suppliers=report["suppliers"],
-        comparacao_itens=report.get("comparacao_itens") or [],
-        summary=report.get("summary") or {},
-        exercise=report["exercise"],
-        exercise_options=report.get("exercise_options") or [],
+        "inventory/fornecedores.html",
+        aba=aba,
+        painel=fornecedores_painel.painel(exercicio),
+        detalhe=detalhe,
+        cadastro=finance_service.list_suppliers() if aba == "cadastro" else [],
+        supplier_edit=supplier_edit,
     )
+
+
+@blueprint.get("/fornecedores/<int:fornecedor_id>/relatorio.<formato>")
+@login_required
+def fornecedor_relatorio(fornecedor_id: int, formato: str):
+    """Relatório do fornecedor com todas as NFs (chave de acesso) e produtos do exercício: PDF ou Excel."""
+    from ..services import fornecedores_painel
+
+    _require_admin()
+    det = fornecedores_painel.detalhe(fornecedor_id, request.args.get("exercicio") or None)
+    if det is None or formato not in {"pdf", "xlsx"}:
+        abort(404)
+    nome = re.sub(r"[^A-Za-z0-9]+", "-", unicode_normalize("NFKD", det["fornecedor"]["nome"]).encode("ascii", "ignore").decode()).strip("-").upper()
+    exercicio = re.sub(r"[^0-9A-Za-z]+", "-", str(det["exercicio"]["label"]))  # "2025/2026" não pode ir com barra no nome
+    arquivo = f"FORNECEDOR-{nome or fornecedor_id}-{exercicio}.{formato}"
+    if formato == "pdf":
+        return send_file(BytesIO(fornecedores_painel.pdf_fornecedor(det)), mimetype="application/pdf", as_attachment=True,
+                         download_name=arquivo, max_age=0)
+    return send_file(BytesIO(fornecedores_painel.xlsx_fornecedor(det)), as_attachment=True, download_name=arquivo, max_age=0,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @blueprint.route("/projecao-compras", methods=["GET", "POST"])
@@ -3084,11 +3329,20 @@ def purchase_projection_api():
 @blueprint.post("/projecao-compras/export.xlsx")
 @login_required
 def purchase_projection_export_xlsx():
+    """Pedido do carrinho em XLS. 03/12/2026, pedido do usuário: duas opções no botão (salvar no computador e mandar
+    direto para o WhatsApp) e o nome "MATERIAIS COMPRA-dd.mm.aa". Com destino=whatsapp a planilha fica guardada e volta
+    o link (services/planilha_compartilhada.py); sem ele, o arquivo, como antes."""
+    from ..services import planilha_compartilhada
+
     _require_admin()
     filters = _request_purchase_projection_filters(request.form)
     report, _ = _sync_purchase_projection_report(filters, request.form, flash_feedback=False)
+    para_whatsapp = (request.form.get("destino") or "").strip().lower() == "whatsapp"
     if not int((report.get("cart") or {}).get("selected_count") or 0):
-        flash("Selecione pelo menos um item com quantidade final positiva para exportar o pedido.", "warning")
+        mensagem = "Selecione pelo menos um item com quantidade final positiva para exportar o pedido."
+        if para_whatsapp:
+            return jsonify({"success": False, "message": mensagem}), 400
+        flash(mensagem, "warning")
         return redirect(url_for("inventory.purchase_projection_page", **filters))
 
     requested_by = {
@@ -3099,17 +3353,44 @@ def purchase_projection_export_xlsx():
         "requested_at": TimeService.now_local().strftime("%d/%m/%Y %H:%M"),
     }
     workbook = purchase_projection_service.build_workbook(report, requested_by=requested_by)
-    filename = (
-        f"projecao_compras_"
-        f"{_sanitize_filename_component(str(filters.get('status') or 'all'))}_"
-        f"{TimeService.now_local().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    )
+    nome = planilha_compartilhada.nome_da_compra(TimeService.now_local())
+    if para_whatsapp:
+        token = planilha_compartilhada.guardar(workbook.getvalue(), nome)
+        cart = report.get("cart") or {}
+        return jsonify({
+            "success": True,
+            "nome": nome,
+            "url": planilha_compartilhada.endereco(url_for("inventory.purchase_projection_shared_xlsx", token=token)),
+            "itens": int(cart.get("selected_count") or 0),
+            "total": float(cart.get("requested_value_total") or 0.0),
+        }), 200
     return send_file(
         workbook,
         as_attachment=True,
-        download_name=filename,
+        download_name=f"{nome}.xlsx",
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
+@blueprint.get("/compra/<token>.xlsx")
+def purchase_projection_shared_xlsx(token: str):
+    """Link do pedido mandado pelo WhatsApp (03/12/2026): abre sem login, de qualquer lugar; o token (32 hex
+    aleatórios) é a senha e a planilha some em 7 dias (services/planilha_compartilhada.py)."""
+    from ..services import planilha_compartilhada
+
+    achado = planilha_compartilhada.abrir(token)
+    if achado is None:
+        abort(404)
+    arquivo, nome = achado
+    resposta = send_file(
+        arquivo,
+        as_attachment=True,
+        download_name=nome,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        max_age=0,
+    )
+    resposta.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resposta
 
 
 @blueprint.post("/projecao-compras/itens-zerados.xlsx")
@@ -3608,6 +3889,43 @@ def update_item(codigo: str):
         form.get("pre_registered_document_number") or request.args.get("pre_registered_document_number") or ""
     ).strip()
 
+    # Troca do código de barras na própria edição (24/11/2026). Pedido do usuário: "quero poder reeditar o
+    # código de barras, foi errado"; o campo ganhou Editar / Gerar / Aplicar (só para administrador, como
+    # na página de ajuste administrativo extinta, que era a única tela que trocava código). A troca usa o
+    # mesmo serviço auditado daquela página: muda o código no item e em todas as tabelas que apontam para
+    # ele numa transação só. Depois, o resto da edição é salvo já no código novo.
+    codigo_anterior = None
+    codigo_informado = str(form.get("codigo") or "").strip()
+    if codigo_informado and codigo_informado != codigo:
+        redirect_back: dict[str, object] = {"codigo": codigo}
+        if return_to:
+            redirect_back["return_to"] = return_to
+            if pre_registered_document_number:
+                redirect_back["pre_registered_document_number"] = pre_registered_document_number
+        if not _is_admin(current_user):
+            flash("Só administrador troca o código do item.", "danger")
+            return redirect(url_for("inventory.edit_item_form", **redirect_back))
+        try:
+            inventory_service.change_item_code_admin(
+                codigo_atual=codigo,
+                novo_codigo=codigo_informado,
+                matricula=current_user.id,
+                motivo="Código corrigido na edição do item",
+                audit_context={
+                    "source": "inventory.update_item",
+                    "route": request.path,
+                    "ip_address": request.remote_addr,
+                    "user_agent": request.user_agent.string if request.user_agent else None,
+                    "user_name": getattr(current_user, "nome", None),
+                },
+                allow_pre_cadastro=True,
+            )
+        except ValueError as exc:
+            flash(str(exc), "danger")
+            return redirect(url_for("inventory.edit_item_form", **redirect_back))
+        codigo_anterior, codigo = codigo, codigo_informado
+        prev_item = inventory_service.get_item(codigo)
+
     saldo_desejado = 0.0
     saldo_unidades_soltas_raw = ""
     finalize_pre_registration = (
@@ -3884,6 +4202,9 @@ def update_item(codigo: str):
 
         if should_notify_item_update:
             try:
+                # Import faltava aqui (NameError engolido pelo except: o aviso de item editado nunca saía).
+                from ..services.notification_router import NotificationRouterService
+
                 NotificationRouterService.route_item_updated(
                     updated_codigo,
                     prev=prev_item,
@@ -3901,8 +4222,13 @@ def update_item(codigo: str):
                 flash("O pré-cadastro foi finalizado, mas não havia lançamentos documentais pendentes para incorporar ao estoque.", "info")
             if process_pending_result.get("errors"):
                 flash("O pré-cadastro foi finalizado, mas houve falhas ao incorporar parte dos lançamentos documentais ao estoque.", "warning")
-        flash("Item atualizado com sucesso.", "success")
+        if codigo_anterior:
+            flash(f"Item atualizado. Código trocado de {codigo_anterior} para {codigo}.", "success")
+        else:
+            flash("Item atualizado com sucesso.", "success")
     except ValueError as exc:
+        if codigo_anterior:
+            flash(f"O código já foi trocado de {codigo_anterior} para {codigo}.", "info")
         flash(str(exc), "danger")
         redirect_kwargs: dict[str, object] = {"codigo": codigo}
         if return_to == "pre_registered":
@@ -5051,6 +5377,21 @@ def get_item_api(codigo: str):
         return jsonify({"success": False, "message": "Item não encontrado."}), 404
 
     return jsonify({"success": True, "item": item})
+
+
+@blueprint.get("/api/<path:codigo>/ficha")
+@login_required
+def get_item_ficha_api(codigo: str):
+    """Ficha do item no modal da categoria (02/12/2026): NFs com chave e valores à esquerda; locais onde foi instalado e
+    quem retirou à direita. Valores em R$ só para o administrador."""
+    from ..services import item_ficha
+
+    if not (_is_admin(current_user) or _is_supervisor(current_user)):
+        return jsonify({"success": False, "message": "Acesso negado."}), 403
+    dados = item_ficha.ficha(codigo, incluir_valores=_is_admin(current_user))
+    if dados is None:
+        return jsonify({"success": False, "message": "Item não encontrado."}), 404
+    return jsonify({"success": True, **dados})
 
 
 @blueprint.get("/api/<codigo>/history")

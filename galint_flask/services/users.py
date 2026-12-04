@@ -27,13 +27,18 @@ class UserPayload:
     senha: str | None
     is_admin: bool
     is_standard: bool
+    pode_ajustar_estoque: bool = False
+    app_so_retirada: bool = False
+    plantao_inicio: str | None = None  # "07:00" (services/plantao.py); vazio = sem plantão
+    plantao_fim: str | None = None
 
 
 class UserService:
     """Reimplementa a lógica de usuários do legado para o contexto Flask."""
 
     def list_users(self) -> list[dict[str, Any]]:
-        usuarios = Usuario.query.order_by(Usuario.nome).all()
+        # Cadastro excluído (02/12/2026) não aparece em Usuários nem nas listas de colaborador das saídas.
+        usuarios = Usuario.ativos().order_by(Usuario.nome).all()
         return [self._to_dict(usuario) for usuario in usuarios]
 
     def get_user(self, matricula: str) -> dict[str, Any] | None:
@@ -55,15 +60,15 @@ class UserService:
         identifier = identifier.strip()
         candidato = Usuario.query.get(identifier)
         if candidato:
-            return candidato
-        return Usuario.query.filter_by(barcode_token=identifier).first()
+            return None if candidato.excluido else candidato
+        return Usuario.ativos().filter_by(barcode_token=identifier).first()
 
     def search_by_name(self, query: str, *, limit: int = 8) -> list[Usuario]:
         query = (query or "").strip()
         if not query:
             return []
         return (
-            Usuario.query.filter(Usuario.nome.ilike(f"%{query}%"))
+            Usuario.ativos().filter(Usuario.nome.ilike(f"%{query}%"))
             .order_by(Usuario.nome)
             .limit(limit)
             .all()
@@ -94,6 +99,10 @@ class UserService:
             senha_hash=senha_hash,
             is_admin=int(payload.is_admin),
             is_standard=int(payload.is_standard),
+            pode_ajustar_estoque=int(payload.pode_ajustar_estoque),
+            app_so_retirada=int(payload.app_so_retirada),
+            plantao_inicio=payload.plantao_inicio,
+            plantao_fim=payload.plantao_fim,
             barcode_token=self._generate_unique_barcode(matricula),
         )
         db.session.add(usuario)
@@ -120,6 +129,10 @@ class UserService:
         usuario.cargo = payload.cargo or ""
         usuario.is_admin = int(payload.is_admin)
         usuario.is_standard = int(payload.is_standard)
+        usuario.pode_ajustar_estoque = int(payload.pode_ajustar_estoque)
+        usuario.app_so_retirada = int(payload.app_so_retirada)
+        usuario.plantao_inicio = payload.plantao_inicio
+        usuario.plantao_fim = payload.plantao_fim
         if payload.senha:
             usuario.senha_hash = generate_password_hash(payload.senha)
 
@@ -384,7 +397,8 @@ class UserService:
         if not self._is_single_name(nome):
             return
 
-        query = Usuario.query.filter(func.lower(Usuario.nome) == nome.lower())
+        # Cadastro excluído não segura o nome (02/12/2026): um novo FELIPE pode entrar depois que o antigo saiu.
+        query = Usuario.ativos().filter(func.lower(Usuario.nome) == nome.lower())
         if exclude_matricula:
             query = query.filter(Usuario.matricula != exclude_matricula)
 
@@ -421,6 +435,10 @@ class UserService:
             "cargo": usuario.cargo,
             "is_admin": bool(usuario.is_admin),
             "is_standard": bool(usuario.is_standard),
+            "pode_ajustar_estoque": bool(getattr(usuario, "pode_ajustar_estoque", 0)),
+            "app_so_retirada": bool(getattr(usuario, "app_so_retirada", 0)),
+            "plantao_inicio": getattr(usuario, "plantao_inicio", None),
+            "plantao_fim": getattr(usuario, "plantao_fim", None),
             "barcode_token": usuario.barcode_token,
         }
 

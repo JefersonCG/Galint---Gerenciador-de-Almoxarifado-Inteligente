@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+{# Fornecedores (02/12/2026): Laboratório de Lojas + Cadastrar fornecedor numa página, em nível contábil, no padrão da
+   Documentos Fiscais. Dados em services/fornecedores_painel.py; o cadastro grava pela rota config.fornecedores. #}
+{% block title %}Fornecedores{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+<style>
+    .forn-gf { max-width: none; }
+    .forn-gf tr[data-href] { cursor: pointer; }
+    .forn-gf .forn-razao, .forn-gf .form-check-label { color: var(--gf-text) !important; }
+    .forn-barra { display: inline-block; height: 6px; border-radius: 3px; background: var(--gf-accent); vertical-align: middle; margin-right: 6px; }
+    .forn-chave { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; cursor: copy; color: #0e7490; }
+    .forn-chave.is-copiada { color: #16a34a; }
+    .forn-preco { display: inline-block; font-size: 0.74rem; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 0 6px; margin: 1px 2px 1px 0; white-space: nowrap; }
+    .forn-preco.is-melhor { border-color: #9fd5ad; background: #eaf6ec; color: #1f6b2a; }
+    .forn-preco.is-pior { border-color: #f2c4c4; background: #fdeeee; color: #8a1c1c; }
+</style>
+{% endblock %}
+{% block page_header %}{% endblock %}
+{% block content %}
+{% set p = painel %}
+{% set r = p.resumo %}
+{% set ex = p.exercicio.label %}
+<div class="gf forn-gf">
+    <nav class="gf-tabs" aria-label="Fornecedores">
+        <a class="{{ 'active' if aba == 'lista' else '' }}" href="{{ url_for('inventory.fornecedores_page', exercicio=ex) }}"><i class="bi bi-shop me-1"></i>Fornecedores <span class="gf-chip">{{ r.fornecedores }}</span></a>
+        <a class="{{ 'active' if aba == 'precos' else '' }}" href="{{ url_for('inventory.fornecedores_page', aba='precos', exercicio=ex) }}"><i class="bi bi-arrow-down-up me-1"></i>Melhores preços{% if p.comparacoes %} <span class="gf-chip">{{ p.comparacoes|length }}</span>{% endif %}</a>
+        <a class="{{ 'active' if aba == 'comprados' else '' }}" href="{{ url_for('inventory.fornecedores_page', aba='comprados', exercicio=ex) }}"><i class="bi bi-bar-chart me-1"></i>Mais comprados</a>
+        <a class="{{ 'active' if aba == 'cadastro' else '' }}" href="{{ url_for('inventory.fornecedores_page', aba='cadastro', exercicio=ex) }}"><i class="bi bi-building-add me-1"></i>Cadastro</a>
+        {% if aba == 'fornecedor' and detalhe %}
+        <a class="active" href="#"><i class="bi bi-building me-1"></i>{{ detalhe.fornecedor.nome }}</a>
+        {% endif %}
+        <div class="gf-tabs-end">
+            {% if aba == 'fornecedor' and detalhe %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.fornecedor_relatorio', fornecedor_id=detalhe.fornecedor.id, formato='pdf', exercicio=ex) }}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.fornecedor_relatorio', fornecedor_id=detalhe.fornecedor.id, formato='xlsx', exercicio=ex) }}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+            {% endif %}
+            {% if aba != 'cadastro' %}
+            <form method="get" class="d-inline">
+                <input type="hidden" name="aba" value="{{ aba }}">
+                {% if aba == 'fornecedor' and detalhe %}<input type="hidden" name="id" value="{{ detalhe.fornecedor.id }}">{% endif %}
+                <select class="form-select form-select-sm" name="exercicio" onchange="this.form.submit()" aria-label="Exercício" style="width: auto">
+                    {% for opcao in p.exercicios %}<option value="{{ opcao.label }}" {{ 'selected' if opcao.label == ex else '' }}>{{ opcao.label }}</option>{% endfor %}
+                </select>
+            </form>
+            {% endif %}
+        </div>
+    </nav>
+
+    {% if aba == 'lista' %}
+    <div class="gf-stats">
+        <div class="gf-stat is-accent"><span>Comprado {{ ex }}</span><strong>{{ r.total|currency_br }}</strong></div>
+        <div class="gf-stat"><span>Fornecedores com compra</span><strong>{{ r.fornecedores }}</strong></div>
+        <div class="gf-stat"><span>NFs</span><strong>{{ r.nfs }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if r.sem_fornecedor else '' }}"><span>Sem fornecedor</span><strong>{{ r.sem_fornecedor|currency_br }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if r.sem_comprovacao else '' }}"><span>Sem comprovação</span><strong>{{ r.sem_comprovacao|currency_br }}</strong></div>
+        <div class="gf-stat is-ok"><span>Economia possível</span><strong>{{ r.economia|currency_br }}</strong></div>
+    </div>
+    {% set maior = (p.fornecedores[0].total if p.fornecedores else 0) or 1 %}
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>Fornecedor</th><th class="text-end">Total</th><th style="width: 16%">Participação</th><th class="text-end">NFs</th><th class="text-end">Itens</th><th class="text-end">Ticket médio</th><th>Última compra</th><th class="text-end">Sem comprovação</th><th></th></tr></thead>
+            <tbody>
+                {% for f in p.fornecedores %}
+                <tr data-href="{{ url_for('inventory.fornecedores_page', aba='fornecedor', id=f.id, exercicio=ex) }}">
+                    <td><strong>{{ f.nome }}</strong> <span class="gf-muted">{{ f.cnpj or '—' }}{% if f.cidade %} · {{ f.cidade }}{% endif %}</span></td>
+                    <td class="text-end text-nowrap fw-semibold">{{ f.total|currency_br }}</td>
+                    <td class="text-nowrap"><span class="forn-barra" style="width: {{ (f.total / maior * 100)|round(0)|int }}px"></span>{{ f.participacao|number_br(1) }}%</td>
+                    <td class="text-end">{{ f.nfs }}</td>
+                    <td class="text-end">{{ f.itens }}</td>
+                    <td class="text-end text-nowrap">{{ f.ticket_medio|currency_br }}</td>
+                    <td class="text-nowrap">{{ f.ultima.strftime('%d/%m/%Y') if f.ultima else '—' }}</td>
+                    <td class="text-end text-nowrap {{ 'text-warning' if f.sem_comprovacao else 'gf-muted' }}">{{ f.sem_comprovacao|currency_br }}</td>
+                    <td class="text-end text-nowrap">
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.fornecedor_relatorio', fornecedor_id=f.id, formato='pdf', exercicio=ex) }}" title="PDF com NFs e chaves"><i class="bi bi-file-earmark-pdf"></i></a>
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.fornecedor_relatorio', fornecedor_id=f.id, formato='xlsx', exercicio=ex) }}" title="Excel"><i class="bi bi-file-earmark-excel"></i></a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Nenhuma compra com fornecedor em {{ ex }}.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if p.fornecedores %}
+            <tfoot><tr><td class="gf-muted">{{ p.fornecedores|length }} fornecedores</td><td class="text-end text-nowrap"><strong>{{ (r.total - r.sem_fornecedor)|currency_br }}</strong></td><td colspan="7"></td></tr></tfoot>
+            {% endif %}
+        </table>
+    </div>
+
+    {% elif aba == 'precos' %}
+    <div class="gf-stats">
+        <div class="gf-stat"><span>Itens com 2+ fornecedores</span><strong>{{ p.comparacoes|length }}</strong></div>
+        <div class="gf-stat is-ok"><span>Economia possível</span><strong>{{ r.economia|currency_br }}</strong></div>
+    </div>
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>Item</th><th>Un.</th><th>Preço médio por fornecedor</th><th class="text-end">Diferença</th><th class="text-end">Economia possível</th></tr></thead>
+            <tbody>
+                {% for c in p.comparacoes[:80] %}
+                <tr>
+                    <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}</span></td>
+                    <td class="gf-muted">{{ c.unidade }}</td>
+                    <td>{% for preco in c.precos %}<span class="forn-preco {{ 'is-melhor' if loop.first else ('is-pior' if loop.last else '') }}" title="{{ preco.compras }} compras · {{ preco.quantidade|number_br(2, true) }} {{ c.unidade }} · {{ preco.total|currency_br }}">{{ preco.fornecedor }} {{ preco.preco|currency_br }}</span>{% endfor %}</td>
+                    <td class="text-end text-nowrap">{{ c.diferenca_pct|number_br(1) }}%</td>
+                    <td class="text-end text-nowrap fw-semibold">{{ c.economia|currency_br }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-4">Nenhum item comprado de mais de um fornecedor em {{ ex }}.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if p.comparacoes|length > 80 %}<tfoot><tr><td colspan="5" class="gf-muted">80 de {{ p.comparacoes|length }}</td></tr></tfoot>{% endif %}
+        </table>
+    </div>
+
+    {% elif aba == 'comprados' %}
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>#</th><th>Item</th><th>Categoria</th><th class="text-end">Quantidade</th><th class="text-end">Compras</th><th class="text-end">Fornecedores</th><th class="text-end">Preço médio</th><th class="text-end">Total</th></tr></thead>
+            <tbody>
+                {% for i in p.mais_comprados %}
+                <tr>
+                    <td class="gf-muted">{{ loop.index }}</td>
+                    <td><strong>{{ i.descricao }}</strong> <span class="gf-muted">{{ i.codigo }}</span></td>
+                    <td class="gf-muted">{{ i.categoria or '—' }}</td>
+                    <td class="text-end text-nowrap">{{ i.quantidade|number_br(2, true) }} {{ i.unidade }}</td>
+                    <td class="text-end">{{ i.compras }}</td>
+                    <td class="text-end">{{ i.fornecedores }}</td>
+                    <td class="text-end text-nowrap">{{ i.preco_medio|currency_br if i.preco_medio else '—' }}</td>
+                    <td class="text-end text-nowrap fw-semibold">{{ i.total|currency_br }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Nenhuma compra em {{ ex }}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% elif aba == 'fornecedor' and detalhe %}
+    {% set d = detalhe %}
+    {% set dr = d.resumo %}
+    <div class="gf-stats">
+        <div class="gf-stat is-accent"><span>Total {{ ex }}</span><strong>{{ dr.total|currency_br }}</strong></div>
+        <div class="gf-stat"><span>NFs</span><strong>{{ dr.nfs }}</strong></div>
+        <div class="gf-stat"><span>Ticket médio</span><strong>{{ dr.ticket_medio|currency_br }}</strong></div>
+        <div class="gf-stat"><span>Produtos</span><strong>{{ dr.produtos }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if dr.sem_comprovacao else '' }}"><span>Sem comprovação</span><strong>{{ dr.sem_comprovacao|currency_br }}</strong></div>
+    </div>
+    <div class="gf-panel mb-2 py-2"><strong class="forn-razao">{{ d.fornecedor.razao_social or d.fornecedor.nome }}</strong> <span class="gf-muted">CNPJ {{ d.fornecedor.cnpj or '—' }}{% if d.fornecedor.inscricao_estadual %} · IE {{ d.fornecedor.inscricao_estadual }}{% endif %}{% if d.fornecedor.endereco_cidade %} · {{ d.fornecedor.endereco_cidade }}/{{ d.fornecedor.endereco_estado }}{% endif %}{% if d.fornecedor.telefone %} · {{ d.fornecedor.telefone }}{% endif %}</span>
+        <a class="btn btn-outline-secondary btn-sm float-end" href="{{ url_for('inventory.fornecedores_page', aba='cadastro', supplier_id=d.fornecedor.id) }}" title="Editar cadastro"><i class="bi bi-pencil"></i></a></div>
+    <div class="gf-panel p-0 mb-2">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>Emissão</th><th>Recebimento</th><th>Tipo</th><th>Número</th><th>Chave de acesso</th><th class="text-end">Itens</th><th class="text-end">Total</th><th></th></tr></thead>
+            <tbody>
+                {% for n in d.nfs %}
+                <tr>
+                    <td class="text-nowrap">{{ n.emissao.strftime('%d/%m/%Y') if n.emissao else '—' }}</td>
+                    <td class="text-nowrap gf-muted">{{ n.recebimento.strftime('%d/%m/%Y') if n.recebimento else '—' }}</td>
+                    <td class="gf-muted">{{ n.tipo }}</td>
+                    <td><strong>{{ n.numero }}</strong></td>
+                    <td>{% if n.chave %}<span class="forn-chave" data-copiar="{{ n.chave }}" role="button" tabindex="0" title="Copiar">{{ n.chave }}</span>{% else %}—{% endif %}</td>
+                    <td class="text-end">{{ n.itens }}</td>
+                    <td class="text-end text-nowrap fw-semibold">{{ n.total|currency_br }}</td>
+                    <td>{% if not n.comprovado %}<span class="gf-chip warn">sem comprovação</span>{% endif %}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="8" class="text-center text-muted py-4">Nenhuma NF em {{ ex }}.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>Produto</th><th class="text-end">Quantidade</th><th class="text-end">Compras</th><th class="text-end">Menor</th><th class="text-end">Maior</th><th class="text-end">Último</th><th class="text-end">Média</th><th class="text-end">Total</th></tr></thead>
+            <tbody>
+                {% for pr in d.produtos %}
+                <tr>
+                    <td><strong>{{ pr.descricao }}</strong> <span class="gf-muted">{{ pr.codigo }}</span></td>
+                    <td class="text-end text-nowrap">{{ pr.quantidade|number_br(2, true) }} {{ pr.unidade }}</td>
+                    <td class="text-end">{{ pr.compras }}</td>
+                    <td class="text-end text-nowrap">{{ pr.min|currency_br if pr.min else '—' }}</td>
+                    <td class="text-end text-nowrap">{{ pr.max|currency_br if pr.max else '—' }}</td>
+                    <td class="text-end text-nowrap">{{ pr.ultimo|currency_br if pr.ultimo else '—' }}</td>
+                    <td class="text-end text-nowrap">{{ pr.preco_medio|currency_br if pr.preco_medio else '—' }}</td>
+                    <td class="text-end text-nowrap fw-semibold">{{ pr.total|currency_br }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% elif aba == 'cadastro' %}
+    {% set s = supplier_edit or {} %}
+    <form class="gf-panel mb-2" method="post" action="{{ url_for('config.fornecedores') }}" id="supplier-form">
+        <input type="hidden" name="id" value="{{ s.id or '' }}">
+        <input type="hidden" name="api_origem" id="api_origem" value="{{ s.api_origem or '' }}">
+        <div class="row">
+            <div class="col-md-3">
+                <label class="form-label" for="cnpj">CNPJ</label>
+                <div class="input-group">
+                    <input class="form-control" id="cnpj" name="cnpj" maxlength="18" value="{{ s.cnpj or '' }}" placeholder="00.000.000/0000-00">
+                    <button class="btn btn-outline-secondary" type="button" id="btn-cnpj-lookup" title="Buscar dados do CNPJ"><i class="bi bi-search"></i></button>
+                </div>
+            </div>
+            <div class="col-md-5"><label class="form-label gf-req" for="razao_social">Razão social</label><input class="form-control" id="razao_social" name="razao_social" maxlength="200" value="{{ s.razao_social or '' }}" required></div>
+            <div class="col-md-4"><label class="form-label" for="nome_fantasia">Nome fantasia</label><input class="form-control" id="nome_fantasia" name="nome_fantasia" maxlength="200" value="{{ s.nome_fantasia or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="inscricao_estadual">Inscrição estadual</label><input class="form-control" id="inscricao_estadual" name="inscricao_estadual" maxlength="30" value="{{ s.inscricao_estadual or '' }}"></div>
+            <div class="col-md-4"><label class="form-label" for="endereco_rua">Endereço</label><input class="form-control" id="endereco_rua" name="endereco_rua" value="{{ s.endereco_rua or '' }}"></div>
+            <div class="col-md-1"><label class="form-label" for="endereco_numero">Nº</label><input class="form-control" id="endereco_numero" name="endereco_numero" maxlength="20" value="{{ s.endereco_numero or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="endereco_complemento">Complemento</label><input class="form-control" id="endereco_complemento" name="endereco_complemento" maxlength="100" value="{{ s.endereco_complemento or '' }}"></div>
+            <div class="col-md-3"><label class="form-label" for="endereco_bairro">Bairro</label><input class="form-control" id="endereco_bairro" name="endereco_bairro" maxlength="100" value="{{ s.endereco_bairro or '' }}"></div>
+            <div class="col-md-3"><label class="form-label" for="endereco_cidade">Cidade</label><input class="form-control" id="endereco_cidade" name="endereco_cidade" maxlength="100" value="{{ s.endereco_cidade or '' }}"></div>
+            <div class="col-md-1"><label class="form-label" for="endereco_estado">UF</label><input class="form-control" id="endereco_estado" name="endereco_estado" maxlength="2" value="{{ s.endereco_estado or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="endereco_cep">CEP</label><input class="form-control" id="endereco_cep" name="endereco_cep" maxlength="10" value="{{ s.endereco_cep or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="telefone">Telefone</label><input class="form-control" id="telefone" name="telefone" maxlength="30" value="{{ s.telefone or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="email">E-mail</label><input class="form-control" id="email" name="email" type="email" maxlength="120" value="{{ s.email or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="site">Site</label><input class="form-control" id="site" name="site" maxlength="120" value="{{ s.site or '' }}"></div>
+            <div class="col-md-2"><label class="form-label" for="situacao_cadastral">Situação</label><input class="form-control" id="situacao_cadastral" name="situacao_cadastral" maxlength="40" value="{{ s.situacao_cadastral or '' }}"></div>
+            <div class="col-md-10"><label class="form-label" for="observacoes">Observações</label><input class="form-control" id="observacoes" name="observacoes" value="{{ s.observacoes or '' }}"></div>
+        </div>
+        <div class="d-flex flex-wrap gap-3 mt-2 align-items-center">
+            <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="ativo" name="ativo" {{ 'checked' if (not s or s.ativo) else '' }}><label class="form-check-label" for="ativo">Ativo</label></div>
+            <span class="gf-muted" id="cnpj-status"></span>
+            <div class="ms-auto d-flex gap-2">
+                {% if s.id %}<a class="btn btn-outline-secondary" href="{{ url_for('inventory.fornecedores_page', aba='cadastro') }}">Novo</a>{% endif %}
+                <button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1"></i>Salvar</button>
+            </div>
+        </div>
+    </form>
+    <div class="gf-panel gf-toolbar mb-2">
+        <div style="flex: 1 1 18rem"><input class="form-control" id="supplier-filter" placeholder="Nome, CNPJ ou cidade" aria-label="Filtrar fornecedores"></div>
+        <span class="gf-muted align-self-center">{{ cadastro|length }} cadastrados</span>
+    </div>
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th>Fornecedor</th><th>CNPJ</th><th>Cidade</th><th>Telefone</th><th></th><th></th></tr></thead>
+            <tbody id="supplier-table-body">
+                {% for fo in cadastro %}
+                <tr data-supplier-search="{{ ((fo.razao_social or '') ~ ' ' ~ (fo.nome_fantasia or '') ~ ' ' ~ (fo.cnpj or '') ~ ' ' ~ (fo.endereco_cidade or ''))|lower }}">
+                    <td><strong>{{ fo.nome_fantasia or fo.razao_social }}</strong>{% if fo.nome_fantasia %} <span class="gf-muted">{{ fo.razao_social }}</span>{% endif %}</td>
+                    <td class="text-nowrap">{{ fo.cnpj or '—' }}</td>
+                    <td class="gf-muted">{{ fo.endereco_cidade or '—' }}{% if fo.endereco_estado %}/{{ fo.endereco_estado }}{% endif %}</td>
+                    <td class="gf-muted text-nowrap">{{ fo.telefone or '—' }}</td>
+                    <td>{% if not fo.ativo %}<span class="gf-chip">inativo</span>{% endif %}</td>
+                    <td class="text-end text-nowrap">
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.fornecedores_page', aba='fornecedor', id=fo.id) }}" title="Compras"><i class="bi bi-receipt"></i></a>
+                        <a class="btn btn-outline-primary btn-sm" href="{{ url_for('inventory.fornecedores_page', aba='cadastro', supplier_id=fo.id) }}" title="Editar"><i class="bi bi-pencil"></i></a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script>
+(function () {
+    document.querySelectorAll('tr[data-href]').forEach((linha) => linha.addEventListener('click', (ev) => {
+        if (ev.target.closest('a, button')) return;
+        window.location.href = linha.dataset.href;
+    }));
+    document.querySelectorAll('[data-copiar]').forEach((chave) => chave.addEventListener('click', () => {
+        navigator.clipboard?.writeText(chave.dataset.copiar).then(() => {
+            chave.classList.add('is-copiada');
+            setTimeout(() => chave.classList.remove('is-copiada'), 1200);
+        }).catch(() => {});
+    }));
+    const filtro = document.getElementById('supplier-filter');
+    if (filtro) filtro.addEventListener('input', () => {
+        const termo = filtro.value.trim().toLowerCase();
+        document.querySelectorAll('#supplier-table-body tr').forEach((linha) => {
+            linha.hidden = Boolean(termo) && !(linha.dataset.supplierSearch || '').includes(termo);
+        });
+    });
+    const botao = document.getElementById('btn-cnpj-lookup');
+    if (botao) botao.addEventListener('click', async () => {
+        const cnpj = (document.getElementById('cnpj').value || '').trim();
+        const status = document.getElementById('cnpj-status');
+        if (!cnpj) return;
+        botao.disabled = true;
+        status.textContent = 'Consultando…';
+        try {
+            const resposta = await fetch({{ url_for('config.fornecedores_por_cnpj', cnpj='__CNPJ__')|tojson }}.replace('__CNPJ__', encodeURIComponent(cnpj)), { credentials: 'same-origin' });
+            const dados = await resposta.json();
+            if (!resposta.ok || !dados.success) throw new Error(dados.message || 'CNPJ não encontrado');
+            const s = dados.supplier || {};
+            ['razao_social', 'nome_fantasia', 'cnpj', 'inscricao_estadual', 'endereco_rua', 'endereco_numero', 'endereco_complemento',
+             'endereco_bairro', 'endereco_cidade', 'endereco_estado', 'endereco_cep', 'telefone', 'email', 'site', 'situacao_cadastral', 'api_origem']
+                .forEach((campo) => { const el = document.getElementById(campo); if (el && s[campo] != null) el.value = s[campo]; });
+            status.textContent = '';
+        } catch (erro) {
+            status.textContent = String(erro.message || erro);
+        } finally {
+            botao.disabled = false;
+        }
+    });
+})();
+</script>
+{% endblock %}

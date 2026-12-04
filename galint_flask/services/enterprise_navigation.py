@@ -6,7 +6,10 @@ from flask import current_app, url_for
 
 
 def _endpoint_exists(endpoint: str) -> bool:
-    return endpoint in current_app.view_functions
+    # 01/12/2026: rota de módulo em espera (Morador, Mensageria, Administração) conta como inexistente.
+    from ..modulos_em_espera import endpoint_em_espera
+
+    return endpoint in current_app.view_functions and not endpoint_em_espera(endpoint)
 
 
 def _optional_url(endpoint: str, *, enabled: bool = True) -> str | None:
@@ -42,7 +45,6 @@ def _section(section_id: str, label: str, icon: str, collapse_id: str, items: li
 
 
 def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
-    mobile_panel_enabled = is_admin and bool(current_app.config.get("FEATURE_MOBILE_PANEL_ENABLED", False))
     sections = [
         _section(
             "condominio",
@@ -69,10 +71,10 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             [
                 _item("Financeiro", _optional_url("inventory.valor_estoque"), "bi-cash-stack", "SUP-001", "Gestão", "green"),
                 _item("Projeção", _optional_url("inventory.purchase_projection_page"), "bi-graph-up-arrow", "SUP-002", "Gestão", "green"),
-                _item("Fornecedores", _optional_url("config.fornecedores"), "bi-building-add", "SUP-003", "Cadastro", "amber"),
+                # 02/12/2026: Fornecedores = Laboratório de Lojas + Cadastrar fornecedor numa página só.
+                _item("Fornecedores", _optional_url("inventory.fornecedores_page") or _optional_url("config.fornecedores"), "bi-shop", "SUP-003", "Fiscal", "amber"),
                 _item("Documentos Fiscais", _optional_url("nf.nf_index", enabled=bool(current_app.config.get("FEATURE_NOTAS_ENABLED", True))), "bi-receipt", "SUP-004", "Fiscal", "amber"),
-                _item("Laboratório de Lojas", _optional_url("inventory.lojas_lab"), "bi-shop", "SUP-005", "Operação", "cyan"),
-                _item("Ajuste Administrativo", _optional_url("config.estoque_ajuste_admin", enabled=is_admin), "bi-shield-lock", "SUP-006", "Controle", "red"),
+                _item("Laboratório de Lojas", None if _endpoint_exists("inventory.fornecedores_page") else _optional_url("inventory.lojas_lab"), "bi-shop", "SUP-005", "Operação", "cyan"),
             ],
         ),
         _section(
@@ -82,8 +84,6 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseDashboardMenu",
             [
                 _item("Resumo de Estoque", _optional_url("dashboard.index"), "bi-grid-1x2-fill", "DASH-001", "Leitura", "cyan"),
-                _item("Central de Operações", _optional_url("operations.central_operations"), "bi-activity", "DASH-002", "Leitura", "green"),
-                _item("Consumo", _optional_url("inventory.consumption_dashboard"), "bi-geo-alt", "DASH-003", "Leitura", "cyan"),
             ],
         ),
         _section(
@@ -92,9 +92,8 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "bi-tools",
             "enterpriseFerramentasMenu",
             [
-                _item("Central de Kits", _optional_url("central_kits.index"), "bi-briefcase-fill", "FER-001", "Kits", "cyan"),
-                _item("Em Custódia", _optional_url("tool_custody.index"), "bi-person-workspace", "FER-002", "Custódia", "green"),
-                _item("Em reparo", _optional_url("reparo.listar_reparos"), "bi-wrench-adjustable", "FER-003", "Reparo", "amber"),
+                # Kits, custódia e reparo numa página só, com abas (01/12/2026).
+                _item("Ferramentas", _optional_url("ferramentas.index"), "bi-tools", "FER-001", "Kits · Custódia · Reparo", "cyan"),
             ],
         ),
         _section(
@@ -104,7 +103,6 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterprisePowerBiMenu",
             [
                 _item("Central Analítica", _optional_url("analytics.index"), "bi-bar-chart-line", "BI-001", "Analytics", "cyan"),
-                _item("Consumo", _optional_url("inventory.consumption_dashboard"), "bi-geo-alt", "BI-002", "Analytics", "cyan"),
                 _item("Financeiro", _optional_url("inventory.valor_estoque"), "bi-cash-stack", "BI-003", "Analytics", "green"),
                 _item("Projeção", _optional_url("inventory.purchase_projection_page"), "bi-graph-up-arrow", "BI-004", "Analytics", "green"),
             ],
@@ -116,11 +114,6 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseSistemaMenu",
             [
                 _item("Configurações", _optional_url("pages.config"), "bi-gear-fill", "SYS-000", "Sistema", "cyan"),
-                _item("Imagens do Sistema", _optional_url("config.imagens"), "bi-images", "SYS-IMG", "Visual", "cyan"),
-                _item("Empresa", _optional_url("config.empresa"), "bi-building", "SYS-001", "Core", "cyan"),
-                _item("Relatórios", _optional_url("config.relatorios"), "bi-file-earmark-text", "SYS-002", "Core", "cyan"),
-                _item("Atualizações", _optional_url("updates.index"), "bi-arrow-clockwise", "SYS-003", "Core", "amber"),
-                _item("Rede", _optional_url("pages.config_rede"), "bi-wifi", "SYS-004", "Core", "amber"),
                 _item("Checklist Final", _optional_url("pages.backup_final_checklist"), "bi-clipboard2-check", "SYS-005", "Core", "green"),
             ],
         ),
@@ -130,11 +123,8 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "bi-terminal",
             "enterpriseOperacaoMenu",
             [
-                _item("Notificações", _optional_url("config.notificacoes"), "bi-broadcast-pin", "OPS-001", "Integração", "green"),
-                _item("Telegram", _optional_url("telegram_config.index"), "bi-telegram", "OPS-002", "Integração", "cyan"),
-                _item("Histórico Telegram", _optional_url("telegram_config.historico"), "bi-clock-history", "OPS-003", "Integração", "cyan"),
-                _item("Backup", _optional_url("pages.config_backup"), "bi-database", "OPS-004", "Infra", "amber"),
-                _item("ConversionEngine", _optional_url("pages.config_conversionengine"), "bi-cpu", "OPS-005", "Infra", "violet"),
+                # Rede e Telegram saíram das configurações; Backup e ConversionEngine viraram abas da mesma página (01/12/2026).
+                _item("Backup e ConversionEngine", _optional_url("pages.config_backup"), "bi-database", "OPS-004", "Infra", "amber"),
             ],
         ),
         _section(
@@ -144,20 +134,7 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "enterpriseGovernancaMenu",
             [
                 _item("Usuários", _optional_url("users.list_users"), "bi-people-fill", "GOV-001", "Acesso", "violet"),
-                _item(
-                    "Painel Mobile",
-                    _optional_url("mobile_panel.dashboard", enabled=mobile_panel_enabled),
-                    "bi-phone-fill",
-                    "GOV-002",
-                    "Acesso",
-                    "violet",
-                ),
-                _item("Dispositivos Mobile", _optional_url("mobile_panel.devices", enabled=mobile_panel_enabled), "bi-phone", "GOV-003", "Mobile", "cyan"),
-                _item("Versões Mobile", _optional_url("mobile_panel.versions", enabled=mobile_panel_enabled), "bi-cloud-download", "GOV-004", "Mobile", "cyan"),
-                _item("Features Mobile", _optional_url("mobile_panel.features", enabled=mobile_panel_enabled), "bi-toggles2", "GOV-005", "Mobile", "cyan"),
-                _item("Auditoria Mobile", _optional_url("mobile_panel.audit", enabled=mobile_panel_enabled), "bi-shield-check", "GOV-006", "Mobile", "violet"),
-                _item("Ajuste de Estoque", _optional_url("config.estoque_ajuste_admin", enabled=is_admin), "bi-shield-lock", "GOV-007", "Controle", "red"),
-                _item("Fornecedores", _optional_url("config.fornecedores"), "bi-building-add", "GOV-008", "Cadastro", "amber"),
+                _item("Fornecedores", None if _endpoint_exists("inventory.fornecedores_page") else _optional_url("config.fornecedores"), "bi-building-add", "GOV-008", "Cadastro", "amber"),
             ],
         ),
     ]

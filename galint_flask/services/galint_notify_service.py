@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +76,7 @@ class GalintNotifyService:
         db.session.add_all(recipients)
         db.session.commit()
 
-        push_result = GalintNotifyService._send_push(message=message, recipient_ids=unique_ids)
+        push_result = GalintNotifyService._send_push_sem_esperar(message=message, recipient_ids=unique_ids)
         return {
             "success": True,
             "message_id": message.id,
@@ -83,13 +84,57 @@ class GalintNotifyService:
         }
 
     @staticmethod
-    def list_inbox(*, matricula: str, page: int = 1, per_page: int = 20) -> dict[str, Any]:
+    def _send_push_sem_esperar(*, message: GalintNotifyMessage, recipient_ids: list[str]) -> dict[str, Any]:
+        """Push para os celulares sem prender quem registrou (01/12/2026).
+
+        Reclamação do usuário: "quando vou dar baixa no material pelo modal do Dashboard, está demorando muito".
+        Cada baixa gera um aviso, e o push ia para a Expo pela internet antes de a baixa responder (até 10 s
+        por ferramenta, uma de cada vez). O aviso continua gravado na hora (o 🔔 do site e do app); só o push
+        vai numa linha de execução à parte. Nos testes (TESTING) segue na hora, para o resultado ser o mesmo.
+        """
+        app = current_app._get_current_object()
+        if app.config.get("TESTING"):
+            return GalintNotifyService._send_push(message=message, recipient_ids=recipient_ids)
+
+        message_id = message.id
+        destinatarios = list(recipient_ids)
+
+        def _enviar() -> None:
+            with app.app_context():
+                try:
+                    mensagem = db.session.get(GalintNotifyMessage, message_id)
+                    if mensagem is not None:
+                        GalintNotifyService._send_push(message=mensagem, recipient_ids=destinatarios)
+                except Exception:  # noqa: BLE001
+                    logger.exception("Falha ao enviar o push do aviso %s em segundo plano", message_id)
+                finally:
+                    db.session.remove()
+
+        threading.Thread(target=_enviar, daemon=True, name=f"galint-push-{message_id}").start()
+        return {"success": True, "queued": True}
+
+    @staticmethod
+    def list_inbox(*, matricula: str, page: int = 1, per_page: int = 20, dia: date | None = None) -> dict[str, Any]:
+        """Avisos da pessoa, do mais novo para o mais antigo.
+
+        dia (app 2.8.0, pedido do usuário em 01/12/2026): só os avisos daquele dia, para achar a saída de
+        tal dia e hora e compartilhar de novo. O banco grava a hora de São Paulo sem fuso (TimeService.now_db),
+        então o dia vai de 00:00 a 00:00 do dia seguinte nesse mesmo padrão.
+        """
         page = max(1, int(page or 1))
         per_page = min(100, max(1, int(per_page or 20)))
-        pagination = (
+        query = (
             GalintNotifyRecipient.query.filter_by(matricula=matricula)
             .join(GalintNotifyMessage, GalintNotifyMessage.id == GalintNotifyRecipient.message_id)
-            .order_by(GalintNotifyMessage.created_at.desc(), GalintNotifyRecipient.id.desc())
+        )
+        if dia is not None:
+            inicio = datetime.combine(dia, time.min)
+            query = query.filter(
+                GalintNotifyMessage.created_at >= inicio,
+                GalintNotifyMessage.created_at < inicio + timedelta(days=1),
+            )
+        pagination = (
+            query.order_by(GalintNotifyMessage.created_at.desc(), GalintNotifyRecipient.id.desc())
             .paginate(page=page, per_page=per_page, error_out=False)
         )
 
@@ -131,6 +176,16 @@ class GalintNotifyService:
         recipient.read_at = TimeService.now_db()
         db.session.commit()
         return recipient
+
+    @staticmethod
+    def mark_all_read(*, matricula: str) -> int:
+        """Marca todos os avisos da pessoa como lidos (em 21/11/2026 havia 18 mil sem ler)."""
+        updated = (
+            GalintNotifyRecipient.query.filter_by(matricula=matricula, status="unread")
+            .update({"status": "read", "read_at": TimeService.now_db()}, synchronize_session=False)
+        )
+        db.session.commit()
+        return int(updated or 0)
 
     @staticmethod
     def list_reports() -> list[dict[str, Any]]:

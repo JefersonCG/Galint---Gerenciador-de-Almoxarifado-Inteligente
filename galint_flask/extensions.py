@@ -53,4 +53,8 @@ def register_extensions(app) -> None:
     def _load_user(matricula: str):
         from .models import Usuario
 
-        return Usuario.query.get(matricula)
+        usuario = Usuario.query.get(matricula)
+        # Cadastro excluído (02/12/2026) perde a sessão aberta no site na próxima página.
+        if usuario is not None and getattr(usuario, "excluido_em", None) is not None:
+            return None
+        return usuario

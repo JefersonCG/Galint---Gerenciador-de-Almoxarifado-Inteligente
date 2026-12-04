@@ -594,6 +594,9 @@
     }
 
 </style>
+<%doc>Lançamentos (01/12/2026): cartões na cor do menu e página embutida sem molduras.</%doc>
+<link rel="stylesheet" href="${url_for('static', filename='css/lancamentos.css')}?v=20261201">
+<script src="${url_for('static', filename='js/lancamentos-embutido.js')}?v=20261201"></script>
 </%block>
 
 <%block name="page_header">

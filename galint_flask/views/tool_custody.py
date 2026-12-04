@@ -21,95 +21,106 @@ bp = Blueprint("tool_custody", __name__, url_prefix="/controle-ferramentas")
 @bp.route("/")
 @login_required
 def index():
-    """Lista todos os funcionários com ferramentas ativas."""
-    # Buscar parâmetros de pesquisa e filtro
-    search = request.args.get("search", "").strip()
-    setor_filter = request.args.get("setor", "")
-    alert_only = request.args.get("alert_only", "") == "true"
-    tipo_custodia_filter = request.args.get("tipo_custodia", "todos")  # Padrão: mostrar todos
-    
-    # Obter lista de funcionários
-    employees = tool_custody_service.get_all_employees_with_tools()
-    
-    # Aplicar filtros
-    if search:
-        search_lower = search.lower()
-        employees = [
-            e for e in employees
-            if search_lower in e["nome"].lower() 
-            or search_lower in e["matricula"].lower()
-            or any(search_lower in tool.get("codigo_item", "").lower() for tool in e.get("tools", []))
-        ]
-    
-    if setor_filter:
-        employees = [e for e in employees if e["setor"] == setor_filter]
-    
-    if alert_only:
-        employees = [e for e in employees if e["has_alerts"]]
-    
-    # Filtrar por tipo de custódia (diária/permanente/todos)
-    if tipo_custodia_filter == "diaria":
-        employees = [e for e in employees if e.get("has_temporaria", False)]
-    elif tipo_custodia_filter == "permanente":
-        employees = [e for e in employees if e.get("has_permanente", False)]
-    # Se "todos", não filtra
-    
-    # Obter lista de setores únicos para o filtro
-    all_employees = tool_custody_service.get_all_employees_with_tools()
-    setores = sorted(list(set(e["setor"] for e in all_employees)))
-    
-    # Estatísticas
-    stats = tool_custody_service.get_statistics()
-    lost_broken_tools = tool_custody_service.list_lost_broken_tools(limit=500)
-    lost_broken_stats = {
-        "total": len(lost_broken_tools),
-        "perdidas": sum(1 for row in lost_broken_tools if row.get("kind") == "perdida"),
-        "quebradas": sum(1 for row in lost_broken_tools if row.get("kind") == "quebrada"),
-        "valor_total": sum(float(row.get("valor_total") or 0.0) for row in lost_broken_tools),
-    }
-    for row in lost_broken_tools:
-        foto_path = row.get("foto_path")
-        row["foto_url"] = url_for("static", filename=foto_path) if foto_path else None
-    
-    return render_template(
-        "tool_custody/index.html",
-        employees=employees,
-        setores=setores,
-        search=search,
-        setor_filter=setor_filter,
-        alert_only=alert_only,
-        tipo_custodia_filter=tipo_custodia_filter,
-        stats=stats,
-        lost_broken_tools=lost_broken_tools,
-        lost_broken_stats=lost_broken_stats,
+    """Auditar Ferramentas virou a aba Colaboradores de Ferramentas (01/12/2026); busca, custódia e alertas vão junto."""
+    tipo_custodia = (request.args.get("tipo_custodia") or "").strip()
+    return redirect(
+        url_for(
+            "ferramentas.index",
+            aba="colaboradores",
+            busca=(request.args.get("search") or "").strip() or None,
+            custodia=tipo_custodia if tipo_custodia in {"permanente", "diaria"} else None,
+            pendencias="1" if request.args.get("alert_only", "") == "true" else None,
+        )
     )
+
+
+ABAS_COLABORADOR = ("ferramentas", "movimentos", "cadastro")
 
 
 @bp.route("/funcionario/<matricula>")
 @login_required
 def employee_detail(matricula: str):
-    """Exibe detalhes de um funcionário e suas ferramentas."""
-    from ..models import TelegramUser, Usuario as UsuarioModel
-    
+    """Página do colaborador (02/12/2026, padrão da Documentos Fiscais): ferramentas, movimentos com valores e cadastro.
+
+    Pedido do usuário: "zerar a verbosidade e melhor distribuir as funções e mesclar as redundantes" e "nessa mesma
+    página ... o editor de cada funcionário ... para todos os cadastrados", com exclusão que gera o PDF antes.
+    """
+    from ..services.colaborador_extrato import montar_extrato, valor_unitario
+    from ..services.telegram_standby import telegram_em_espera
+    from ..services.users import user_service
+
     employee = tool_custody_service.get_employee_details(matricula)
-    
     if not employee:
         flash("Funcionário não encontrado", "danger")
-        return redirect(url_for("tool_custody.index"))
-    
-    # Buscar todos os usuários Telegram habilitados para mostrar na UI
-    telegram_users = (
-        db.session.query(TelegramUser, UsuarioModel)
-        .join(UsuarioModel, TelegramUser.matricula == UsuarioModel.matricula)
-        .filter(TelegramUser.enabled == True)
-        .all()
-    )
-    recipients = [user.nome for _, user in telegram_users] if telegram_users else []
-    
+        return redirect(url_for("ferramentas.index"))
+
+    pode_gerir = bool(getattr(current_user, "is_admin", False))
+    aba = (request.args.get("aba") or "ferramentas").strip().lower()
+    if aba not in ABAS_COLABORADOR or (aba == "cadastro" and not pode_gerir):
+        aba = "ferramentas"
+
+    usuario = db.session.get(Usuario, matricula)
+    codigos = {str(t.get("codigo_item") or "") for t in employee["active_tools"]}
+    itens = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(codigos)).all()} if codigos else {}
+    valor_em_posse = 0.0
+    for tool in employee["active_tools"]:
+        unitario, _fonte = valor_unitario(itens.get(str(tool.get("codigo_item") or "")))
+        tool["valor"] = round(unitario * float(tool.get("quantidade") or 1), 2) if unitario is not None else None
+        valor_em_posse += tool["valor"] or 0.0
+
     return render_template(
-        "tool_custody/detail.html", 
+        "tool_custody/detail.html",
         employee=employee,
-        telegram_recipients=recipients
+        aba=aba,
+        pode_gerir=pode_gerir,
+        excluido_em=usuario.excluido_em if usuario else None,
+        valor_em_posse=round(valor_em_posse, 2),
+        extrato=montar_extrato(matricula) if aba == "movimentos" else None,
+        cadastro=user_service.get_user(matricula) if aba == "cadastro" else None,
+        setores=user_service.get_distinct_setores() if aba == "cadastro" else [],
+        telegram_ativo=not telegram_em_espera(),
+    )
+
+
+@bp.route("/funcionario/<matricula>/extrato.pdf")
+@login_required
+def employee_statement_pdf(matricula: str):
+    """Extrato completo com valores (o mesmo PDF da exclusão, sem excluir)."""
+    from ..services.colaborador_extrato import gerar_pdf, montar_extrato
+
+    if not getattr(current_user, "is_admin", False):
+        flash("Só administradores geram o extrato com valores.", "warning")
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+    extrato = montar_extrato(matricula)
+    if extrato is None:
+        flash("Funcionário não encontrado", "danger")
+        return redirect(url_for("ferramentas.index"))
+    pdf = gerar_pdf(extrato, gerado_por=getattr(current_user, "nome", None))
+    nome = f"EXTRATO-{matricula}-{TimeService.now_local().strftime('%Y%m%d-%H%M')}.pdf"
+    return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome, max_age=0)
+
+
+@bp.route("/funcionario/<matricula>/excluir", methods=["POST"])
+@login_required
+def employee_delete(matricula: str):
+    """Exclusão do cadastro: baixa nas ferramentas, PDF completo e a pessoa sai das listas e do login."""
+    from ..services.colaborador_exclusao import excluir_colaborador
+
+    if not getattr(current_user, "is_admin", False):
+        return jsonify({"success": False, "message": "Só administradores excluem cadastros."}), 403
+    try:
+        resultado = excluir_colaborador(matricula, por=current_user)
+    except ValueError as exc:
+        return jsonify({"success": False, "message": str(exc)}), 400
+    except Exception:
+        current_app.logger.exception("Erro ao excluir o cadastro %s", matricula)
+        db.session.rollback()
+        return jsonify({"success": False, "message": "Não deu para excluir agora. Nada foi apagado."}), 500
+    usuario = db.session.get(Usuario, matricula)
+    flash(f"{usuario.nome if usuario else matricula} excluído. O extrato final foi baixado.", "success")
+    return send_file(
+        BytesIO(resultado.pdf), mimetype="application/pdf", as_attachment=True,
+        download_name=resultado.nome_arquivo, max_age=0,
     )
 
 
@@ -1088,7 +1099,7 @@ def search_employees():
     
     # Buscar usuários que correspondem à query
     usuarios = (
-        Usuario.query.filter(
+        Usuario.ativos().filter(
             or_(
                 Usuario.nome.ilike(f"%{query}%"),
                 Usuario.matricula.ilike(f"%{query}%")

@@ -63,6 +63,11 @@ def _normalize_compact(value: object) -> str:
 
 
 def _has_administration_search_access() -> bool:
+    # 01/12/2026: Administração em espera (modulos_em_espera.py): a busca não traz cadastro e agenda do condomínio.
+    from ..modulos_em_espera import em_espera
+
+    if em_espera("administracao"):
+        return False
     if not bool(getattr(current_user, "is_authenticated", False)):
         return False
     admin_value = getattr(current_user, "is_admin", 0)
@@ -614,7 +619,8 @@ def general_search_suggestions_api():
     if scope == "funcionario":
         results = general_search_service.search_employees(query)
     elif scope == "item":
-        results = general_search_service.search_items(query)
+        # 02/12/2026: valores e NFs (com chave) só para administrador (o gerente usa a busca do topo para conferir).
+        results = general_search_service.search_items(query, limit=8, incluir_valores=bool(getattr(current_user, "is_admin", False)))
     else:
         return jsonify({"success": False, "message": "Escopo de sugestao invalido."}), 400
 

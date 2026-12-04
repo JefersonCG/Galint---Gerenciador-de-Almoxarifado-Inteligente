@@ -6,7 +6,10 @@
 
 <%block name="extra_css">
 <link rel="stylesheet" href="${url_for('static', filename='css/express-return-modal.css')}?v=20260414b">
-<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20260924">
+<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261201">
+<%doc>Lançamentos (01/12/2026): cartões na cor do menu e página embutida sem molduras.</%doc>
+<link rel="stylesheet" href="${url_for('static', filename='css/lancamentos.css')}?v=20261201">
+<script src="${url_for('static', filename='js/lancamentos-embutido.js')}?v=20261201"></script>
 </%block>
 
 <%block name="page_header">
@@ -100,7 +103,10 @@
         <div class="items-table-header">
             <i class="bi bi-list-check"></i>
             <span>Itens para Saída</span>
-            <span class="total-items-badge ms-auto" id="total-items-badge">0 itens</span>
+            <button type="button" class="btn-share-saida ms-auto" id="btn-compartilhar-saida" title="Compartilhar no WhatsApp" aria-label="Compartilhar no WhatsApp">
+                <i class="bi bi-share" aria-hidden="true"></i>
+            </button>
+            <span class="total-items-badge" id="total-items-badge">0 itens</span>
         </div>
         <table class="table mb-0">
             <thead>
@@ -123,6 +129,24 @@
         <small class="text-muted">Use o formulário acima para adicionar itens</small>
     </div>
     
+    <div class="modal fade" id="saidaRegistradaModal" tabindex="-1" aria-labelledby="saidaRegistradaTitulo" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content saida-registrada-modal">
+                <div class="modal-body text-center">
+                    <i class="bi bi-check-circle-fill saida-registrada-icone" aria-hidden="true"></i>
+                    <h2 class="saida-registrada-titulo" id="saidaRegistradaTitulo">Saídas registradas</h2>
+                    <img class="saida-registrada-colagem d-none" id="saida-registrada-colagem" alt="Fotos dos itens da saída">
+                    <div class="d-grid gap-2">
+                        <button type="button" class="btn btn-whatsapp-saida" id="btn-saida-registrada-whatsapp">
+                            <i class="bi bi-whatsapp me-2" aria-hidden="true"></i>Compartilhar no WhatsApp
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" id="btn-saida-registrada-ok">OK</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="d-grid gap-2 mt-4">
         <button class="btn btn-register" type="button" id="btn-registrar" disabled>
             <i class="bi bi-check-circle me-2"></i>Registrar Saída
@@ -132,6 +156,23 @@
             <span id="draft-autosave-status-text">Salvamento automático ativo: a lista é guardada neste computador a cada 60 segundos.</span>
         </div>
     </div>
+    </div>
+</div>
+
+<div class="modal fade" id="modalAlterarColaborador" tabindex="-1" aria-labelledby="modalAlterarColaboradorTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalAlterarColaboradorTitulo"><i class="bi bi-person-gear me-2"></i>Alterar colaborador</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="alterar-colaborador-busca">Busque por nome ou matrícula</label>
+                <input class="form-control" id="alterar-colaborador-busca" autocomplete="off" placeholder="Digite o nome ou matrícula">
+                <div class="alterar-colaborador-resultados mt-2" id="alterar-colaborador-resultados" role="listbox" aria-label="Colaboradores encontrados"></div>
+                <div class="form-text" id="alterar-colaborador-status">Selecione o colaborador para atualizar todos os itens deste grupo.</div>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -274,6 +315,12 @@ ${parent.scripts()}
     let groupCounter = 0;
     let currentGroupId = null;
     let currentPreviewItem = null;
+    const modalAlterarColaboradorElement = document.getElementById('modalAlterarColaborador');
+    const modalAlterarColaborador = new bootstrap.Modal(modalAlterarColaboradorElement);
+    const inputAlterarColaborador = document.getElementById('alterar-colaborador-busca');
+    const resultadosAlterarColaborador = document.getElementById('alterar-colaborador-resultados');
+    const statusAlterarColaborador = document.getElementById('alterar-colaborador-status');
+    let groupIdBeingEdited = null;
     
     // Modal
     const modalUnidade = new bootstrap.Modal(document.getElementById('modalUnidade'));
@@ -563,10 +610,11 @@ ${parent.scripts()}
         refreshRestoredDraftAvailability();
     }
 
-    async function refreshRestoredDraftAvailability() {
+    // apenasCodigo (30/11/2026): só esse item, depois de o estoque dele ser editado no modal.
+    async function refreshRestoredDraftAvailability(apenasCodigo) {
         const codigos = Array.from(new Set(
             items.map((item) => String(item?.codigo || '').trim()).filter(Boolean)
-        ));
+        )).filter((codigo) => !apenasCodigo || codigo === String(apenasCodigo).trim());
         if (codigos.length === 0) {
             return;
         }
@@ -2739,10 +2787,140 @@ ${parent.scripts()}
         return changed;
     }
 
+    // 26/11/2026 (pedido do usuário): nome e matrícula em verde, na cor do botão "Registrar Saída".
     function normalizeGroupLabel(usuario, local) {
         const localLabel = String(local || '').trim();
-        return localLabel ? (escapeHtml(usuario) + ' <span class="group-meta">• ' + escapeHtml(localLabel) + '</span>') : escapeHtml(usuario);
+        const userLabel = '<span class="group-user">' + escapeHtml(usuario) + '</span>';
+        return localLabel ? (userLabel + ' <span class="group-meta">• ' + escapeHtml(localLabel) + '</span>') : userLabel;
     }
+
+    // Valor total de cada saída (colaborador + local), em vermelho: soma do valor de cada linha, o mesmo da coluna
+    // de valor. Linha sem preço não soma e aparece como "N sem valor".
+    function buildGroupTotalHtml(group) {
+        let total = 0;
+        let semValor = 0;
+        (group.itens || []).forEach((item) => {
+            const summary = buildItemFinancialSummary(item);
+            if (summary && summary.totalValue > 0) {
+                total += summary.totalValue;
+            } else {
+                semValor += 1;
+            }
+        });
+        if (!(total > 0) && !semValor) {
+            return '';
+        }
+        return '<span class="group-total">' + escapeHtml(formatCurrencyBR(total)) + '</span>'
+            + (semValor ? '<span class="group-total-missing">' + semValor + ' sem valor</span>' : '');
+    }
+
+    function openCollaboratorEditor(groupId) {
+        const group = groups.find((entry) => entry.id === groupId);
+        if (!group) {
+            return;
+        }
+        groupIdBeingEdited = groupId;
+        inputAlterarColaborador.value = '';
+        statusAlterarColaborador.textContent = 'Selecione o colaborador para atualizar todos os itens deste grupo.';
+        renderCollaboratorChoices('');
+        modalAlterarColaborador.show();
+        window.setTimeout(() => inputAlterarColaborador.focus(), 150);
+    }
+
+    function renderCollaboratorChoices(query) {
+        const normalizedQuery = normalizeAutocompleteText(query);
+        const choices = usuariosAutocompleteData.filter((func) => {
+            const nome = normalizeAutocompleteText(func.nome);
+            const matricula = normalizeAutocompleteText(func.matricula);
+            return !normalizedQuery || nome.includes(normalizedQuery) || matricula.includes(normalizedQuery);
+        }).slice(0, 20);
+
+        resultadosAlterarColaborador.replaceChildren();
+        if (!choices.length) {
+            const empty = document.createElement('div');
+            empty.className = 'alterar-colaborador-vazio';
+            empty.textContent = 'Nenhum colaborador encontrado.';
+            resultadosAlterarColaborador.appendChild(empty);
+            return;
+        }
+
+        choices.forEach((func) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'alterar-colaborador-opcao';
+            button.setAttribute('role', 'option');
+            const name = document.createElement('strong');
+            name.textContent = func.nome || 'Colaborador';
+            const details = document.createElement('span');
+            details.textContent = 'Matrícula: ' + (func.matricula || '-')
+                + (func.setor ? ' • ' + func.setor : '')
+                + (func.cargo ? ' • ' + func.cargo : '');
+            button.append(name, details);
+            button.addEventListener('click', () => applyGroupCollaborator(func));
+            resultadosAlterarColaborador.appendChild(button);
+        });
+    }
+
+    function applyGroupCollaborator(func) {
+        let group = groups.find((entry) => entry.id === groupIdBeingEdited);
+        if (!group || !func || !func.matricula) {
+            statusAlterarColaborador.textContent = 'Não foi possível alterar o colaborador. Tente novamente.';
+            return;
+        }
+
+        group.usuario = func.nome + ' — ' + func.matricula;
+        group.itens.forEach((entry) => {
+            entry.usuario = group.usuario;
+        });
+
+        const duplicateGroup = groups.find((entry) => entry !== group
+            && normalizeAutocompleteText(entry.usuario) === normalizeAutocompleteText(group.usuario)
+            && normalizeAutocompleteText(entry.local) === normalizeAutocompleteText(group.local));
+        if (duplicateGroup) {
+            duplicateGroup.itens.push(...group.itens);
+            duplicateGroup.itens.forEach((entry) => {
+                entry.usuario = duplicateGroup.usuario;
+                entry.local = duplicateGroup.local;
+            });
+            const oldGroupId = group.id;
+            groups.splice(groups.indexOf(group), 1);
+            if (currentGroupId === oldGroupId) {
+                currentGroupId = duplicateGroup.id;
+            }
+            group = duplicateGroup;
+        }
+
+        const previewBelongsToGroup = currentPreviewItem
+            && group.itens.some((entry) => entry.id === currentPreviewItem.id);
+        if (previewBelongsToGroup) {
+            currentPreviewItem.usuario = group.usuario;
+        }
+        if (currentGroupId === group.id) {
+            inputUsuario.value = group.usuario;
+        }
+
+        renderItems();
+        if (previewBelongsToGroup) {
+            renderCurrentPreview(currentPreviewItem, 'queued');
+        }
+        scheduleMirrorOperatorHeartbeat();
+        modalAlterarColaborador.hide();
+    }
+
+    inputAlterarColaborador.addEventListener('input', () => {
+        renderCollaboratorChoices(inputAlterarColaborador.value);
+    });
+
+    inputAlterarColaborador.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') {
+            return;
+        }
+        const firstChoice = resultadosAlterarColaborador.querySelector('.alterar-colaborador-opcao');
+        if (firstChoice) {
+            event.preventDefault();
+            firstChoice.click();
+        }
+    });
 
     function resetCurrentGroupForm(suppressMirrorReset) {
         currentGroupId = null;
@@ -2778,7 +2956,12 @@ ${parent.scripts()}
         itemsList.innerHTML = activeGroups.map(group => {
             const groupHeader =
                 '<tr class="group-row">' +
-                    '<td colspan="5">' + normalizeGroupLabel(group.usuario, group.local) + '</td>' +
+                    '<td colspan="5"><div class="group-row-content">' +
+                        '<span class="group-row-label">' + normalizeGroupLabel(group.usuario, group.local) + buildGroupTotalHtml(group) + '</span>' +
+                        '<button type="button" class="btn-change-group-user" data-group-action="change-user" data-group-id="' + group.id + '" title="Alterar colaborador deste grupo">' +
+                            '<i class="bi bi-person-gear me-1"></i>Alterar colaborador' +
+                        '</button>' +
+                    '</div></td>' +
                 '</tr>';
             const groupItems = group.itens.map(item => {
                 const rowFlag = buildQueuedItemStockFlag(item);
@@ -2791,6 +2974,7 @@ ${parent.scripts()}
                                 : '<span class="item-thumb-placeholder"><i class="bi bi-image"></i></span>') +
                             '<div><strong>' + escapeHtml(item.descricao) + '</strong>' +
                             '<span class="item-desc-meta">' + escapeHtml(item.categoria || 'Sem categoria') + (item.marca ? ' • ' + escapeHtml(item.marca) : '') + '</span>' +
+                            buildQueuedItemStockLineHtml(item) +
                             (rowFlag ? '<span class="item-row-flag"><i class="bi bi-exclamation-octagon me-1"></i>' + escapeHtml(rowFlag) + '</span>' : '') +
                             '</div>' +
                         '</div>' +
@@ -2815,6 +2999,411 @@ ${parent.scripts()}
 
         persistDraftState();
     }
+
+    // Quantidade em estoque na linha (30/11/2026). Pedido do usuário, com o desenho da linha: "preciso que nas saídas a
+    // quantidade em estoque fique exposta, e clicável para edição direta em um modal; essa opção de edição só será
+    // disponível para administradores". O modal é o da contagem física (base.mako, stock-count-modal.js), que grava
+    // pelo motor auditado; o servidor também confere a permissão ao gravar.
+    const PODE_EDITAR_ESTOQUE = ${'true' if bool(getattr(current_user, 'is_admin', 0)) else 'false'};
+
+    function buildQueuedItemStockLineHtml(item) {
+        const saldoTexto = String(formatarSaldoItem(item) || item?.saldo_display || '').trim();
+        if (!saldoTexto) {
+            return '';
+        }
+        const texto = 'Quantidade em estoque: ' + escapeHtml(saldoTexto);
+        // O script do modal carrega no fim da página (depois desta lista); ele é conferido na hora do clique.
+        if (PODE_EDITAR_ESTOQUE) {
+            return '<button type="button" class="item-stock-line" data-item-action="stock-edit" data-item-id="' + item.id + '" title="Editar o estoque">' +
+                texto + '<i class="bi bi-pencil-square" aria-hidden="true"></i></button>';
+        }
+        return '<span class="item-stock-line">' + texto + '</span>';
+    }
+
+    // Compartilhar a saída no WhatsApp (30/11/2026). Pedido do usuário: "quero que o GALINT web, ao fazermos uma saída
+    // de material, tenha a opção de compartilhar as saídas via WhatsApp; ter aquele símbolo de compartilhamento" (no
+    // cabeçalho "Itens para Saída"). O texto é o mesmo do app (galint-mobile/src/utils/shareWhatsApp.js), com um bloco
+    // por colaborador. Depois de "Registrar Saída", a janela "Saídas registradas" oferece o mesmo compartilhar (abrir o
+    // WhatsApp precisa de um clique: depois do registro, o navegador bloquearia a janela aberta sozinha).
+    const REGISTRADO_POR = ${tojson(str(getattr(current_user, 'nome', '') or ''))|n};
+
+    // 01/12/2026, pedido do usuário: "quero que a formatação das informações das saídas seja mais organizada; as
+    // informações mais importantes, como Colaborador, Local e Material/Ferramenta, fiquem em negrito; preciso que a
+    // saída via web tenha a mesma mesclagem das imagens dos itens que saiu; ao ler no WhatsApp, não pode ser cansativo,
+    // e sim agradável de se ler". Texto no formato que ele escolheu ("com rótulos"), igual ao do app
+    // (galint-mobile/src/utils/shareWhatsApp.js, saidaMessage). As fotos dos itens vão junto:
+    // - navegador que entrega arquivos ao WhatsApp (endereço https ou localhost; no celular, o Chrome): fotos e texto
+    //   numa mensagem só, como no app;
+    // - endereço http da rede (ex.: http://10.0.0.245:5000): o navegador não deixa a página entregar arquivos. O WhatsApp
+    //   abre com o texto, e a imagem com as fotos juntas é baixada para anexar (ela também aparece na janela
+    //   "Saídas registradas" e pode ser arrastada para a conversa).
+    const RECUO_QUANTIDADE = '      ';
+
+    function quantidadeParaMensagem(item) {
+        return String((item.quantidade_exibicao || item.quantidade) + (item.unidade_label ? ' ' + item.unidade_label : '')).trim();
+    }
+
+    // *texto* do WhatsApp: sem sinais de formatação dentro e sem espaço nas pontas (senão o negrito não pega).
+    function negritoWhatsApp(texto) {
+        const limpo = String(texto ?? '').replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+        return limpo ? '*' + limpo + '*' : '';
+    }
+
+    function dataHoraAgora() {
+        const agora = new Date();
+        const dois = (numero) => String(numero).padStart(2, '0');
+        return dois(agora.getDate()) + '/' + dois(agora.getMonth() + 1) + '/' + agora.getFullYear() +
+            ' às ' + dois(agora.getHours()) + ':' + dois(agora.getMinutes());
+    }
+
+    function montarMensagemSaida(listaGrupos) {
+        const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0);
+        const linhas = ['📤 *SAÍDA DE MATERIAL*'];
+        grupos.forEach((grupo) => {
+            linhas.push('');
+            if (grupo.usuario) {
+                linhas.push('👤 Colaborador: ' + negritoWhatsApp(grupo.usuario));
+            }
+            if (grupo.local) {
+                linhas.push('📍 Local: ' + negritoWhatsApp(grupo.local));
+            }
+            if (grupo.usuario || grupo.local) {
+                linhas.push('');
+            }
+            grupo.itens.forEach((item) => {
+                linhas.push('📦 ' + negritoWhatsApp(item.descricao || item.codigo || 'Item'));
+                const quantidade = quantidadeParaMensagem(item);
+                if (quantidade) {
+                    linhas.push(RECUO_QUANTIDADE + quantidade);
+                }
+            });
+        });
+        linhas.push('', '🗓️ ' + dataHoraAgora());
+        if (REGISTRADO_POR) {
+            linhas.push('✍️ Registrado por: ' + REGISTRADO_POR);
+        }
+        return linhas.join('\n');
+    }
+
+    // Fotos dos itens da saída (sem repetir), na ordem da lista.
+    function fotosDaSaida(listaGrupos) {
+        const fotos = [];
+        (listaGrupos || []).forEach((grupo) => (grupo.itens || []).forEach((item) => {
+            const foto = String(item?.foto_url || '').trim();
+            if (foto && !fotos.includes(foto)) {
+                fotos.push(foto);
+            }
+        }));
+        return fotos;
+    }
+
+    function carregarImagem(endereco) {
+        return new Promise((resolve) => {
+            const imagem = new Image();
+            imagem.onload = () => resolve(imagem.naturalWidth ? imagem : null);
+            imagem.onerror = () => resolve(null);
+            imagem.src = endereco;
+        });
+    }
+
+    // toDataURL (na hora) em vez de toBlob (que espera o navegador ficar ocioso).
+    function canvasParaArquivo(canvas, nome) {
+        try {
+            const base64 = canvas.toDataURL('image/jpeg', 0.88).split(',')[1] || '';
+            const binario = atob(base64);
+            const bytes = new Uint8Array(binario.length);
+            for (let indice = 0; indice < binario.length; indice += 1) {
+                bytes[indice] = binario.charCodeAt(indice);
+            }
+            return bytes.length ? new File([bytes], nome, { type: 'image/jpeg' }) : null;
+        } catch (erro) {
+            return null; // foto que o navegador não deixa copiar: segue sem ela
+        }
+    }
+
+    // A foto inteira dentro do quadro, em fundo branco (rótulo da lata sem corte), como o álbum do WhatsApp do app.
+    function desenharNoQuadro(contexto, imagem, x, y, largura, altura) {
+        contexto.fillStyle = '#ffffff';
+        contexto.fillRect(x, y, largura, altura);
+        const margem = Math.round(Math.min(largura, altura) * 0.04);
+        const escala = Math.min((largura - 2 * margem) / imagem.naturalWidth, (altura - 2 * margem) / imagem.naturalHeight);
+        const w = imagem.naturalWidth * escala;
+        const h = imagem.naturalHeight * escala;
+        contexto.drawImage(imagem, x + (largura - w) / 2, y + (altura - h) / 2, w, h);
+    }
+
+    // Cada foto como arquivo JPEG (até 1280 px), para o compartilhar do navegador.
+    async function fotosComoArquivos(fotos) {
+        const arquivos = [];
+        for (let indice = 0; indice < fotos.length; indice += 1) {
+            const imagem = await carregarImagem(fotos[indice]);
+            if (!imagem) {
+                continue;
+            }
+            const escala = Math.min(1, 1280 / Math.max(imagem.naturalWidth, imagem.naturalHeight));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(imagem.naturalWidth * escala));
+            canvas.height = Math.max(1, Math.round(imagem.naturalHeight * escala));
+            desenharNoQuadro(canvas.getContext('2d'), imagem, 0, 0, canvas.width, canvas.height);
+            const arquivo = await canvasParaArquivo(canvas, 'saida-' + (indice + 1) + '.jpg');
+            if (arquivo) {
+                arquivos.push(arquivo);
+            }
+        }
+        return arquivos;
+    }
+
+    // As fotos juntas numa imagem só (a "mesclagem"): 1 foto inteira; 2 lado a lado; 3 = uma alta e duas empilhadas;
+    // 4 ou mais = grade 2 x 2, com "+N" na última quando passam de 4.
+    async function montarColagem(fotos) {
+        const imagens = (await Promise.all(fotos.map(carregarImagem))).filter(Boolean);
+        if (!imagens.length) {
+            return null;
+        }
+        const LADO = 1080;
+        const VAO = 8;
+        const meio = (LADO - VAO) / 2;
+        let altura = LADO;
+        let quadros;
+        if (imagens.length === 1) {
+            quadros = [[0, 0, LADO, LADO]];
+        } else if (imagens.length === 2) {
+            altura = 720;
+            quadros = [[0, 0, meio, altura], [meio + VAO, 0, meio, altura]];
+        } else if (imagens.length === 3) {
+            quadros = [[0, 0, meio, LADO], [meio + VAO, 0, meio, meio], [meio + VAO, meio + VAO, meio, meio]];
+        } else {
+            quadros = [[0, 0, meio, meio], [meio + VAO, 0, meio, meio], [0, meio + VAO, meio, meio], [meio + VAO, meio + VAO, meio, meio]];
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = LADO;
+        canvas.height = altura;
+        const contexto = canvas.getContext('2d');
+        contexto.fillStyle = '#e9edef';
+        contexto.fillRect(0, 0, LADO, altura);
+        quadros.forEach((quadro, indice) => desenharNoQuadro(contexto, imagens[indice], quadro[0], quadro[1], quadro[2], quadro[3]));
+        if (imagens.length > 4) {
+            const [x, y, w, h] = quadros[3];
+            contexto.fillStyle = 'rgba(11, 20, 26, 0.55)';
+            contexto.fillRect(x, y, w, h);
+            contexto.fillStyle = '#ffffff';
+            contexto.font = '700 150px system-ui, sans-serif';
+            contexto.textAlign = 'center';
+            contexto.textBaseline = 'middle';
+            contexto.fillText('+' + (imagens.length - 4), x + w / 2, y + h / 2);
+        }
+        return canvas;
+    }
+
+    function arquivoDaColagem(canvas) {
+        const carimbo = new Date();
+        const dois = (numero) => String(numero).padStart(2, '0');
+        const nome = 'saida-' + carimbo.getFullYear() + dois(carimbo.getMonth() + 1) + dois(carimbo.getDate()) + '-' +
+            dois(carimbo.getHours()) + dois(carimbo.getMinutes()) + '.jpg';
+        return canvas ? canvasParaArquivo(canvas, nome) : null;
+    }
+
+    // 02/12/2026 (print do usuário: emojis viraram "�" e o texto veio duas vezes): no computador o WhatsApp abre direto
+    // pelo whatsapp://, sem a página do wa.me no meio (é ela que estraga os emojis de 4 bytes e, com o "Continuar para a
+    // conversa", põe o texto de novo). No celular segue o wa.me. O texto também fica copiado, para colar se precisar.
+    const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+    function copiarTexto(texto) {
+        try {
+            if (window.isSecureContext && navigator.clipboard?.writeText) {
+                navigator.clipboard.writeText(texto).catch(() => null);
+                return;
+            }
+            const campo = document.createElement('textarea');
+            campo.value = texto;
+            campo.setAttribute('readonly', '');
+            campo.style.cssText = 'position:fixed;top:-1000px;opacity:0;';
+            document.body.appendChild(campo);
+            campo.select();
+            document.execCommand('copy');
+            campo.remove();
+        } catch (erro) {
+            // sem cópia: o WhatsApp abre com o texto do mesmo jeito
+        }
+    }
+
+    function abrirWhatsAppComTexto(texto) {
+        const parametro = encodeURIComponent(texto);
+        if (!NO_COMPUTADOR) {
+            window.open('https://wa.me/?text=' + parametro, '_blank', 'noopener');
+            return;
+        }
+        const link = document.createElement('a');
+        link.href = 'whatsapp://send?text=' + parametro;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+    }
+
+    function baixarArquivo(arquivo) {
+        const endereco = URL.createObjectURL(arquivo);
+        const link = document.createElement('a');
+        link.href = endereco;
+        link.download = arquivo.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+    }
+
+    // ---------- Cartão em imagem (02/12/2026) ----------
+    // Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... é gerar uma imagem e
+    // não texto"; "coloca até 4 imagem; acima de 4 imagem deixa só o cartão". O GALINT desenha (POST /movimentos/cartao,
+    // services/cartao_movimento.py, o mesmo do app) e vai só a imagem. Sem o cartão (servidor ainda sem a rota), segue o
+    // texto com as fotos de antes (compartilharComTexto).
+    const URL_CARTAO = ${tojson(url_for('movements.cartao_saida') if endpoint_exists('movements.cartao_saida') else '')|n};
+
+    function dadosDoCartao(listaGrupos) {
+        const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0).map((grupo) => ({
+            pessoa: grupo.usuario || '',
+            local: grupo.local || '',
+            itens: grupo.itens.map((item) => ({
+                codigo: String(item.codigo || ''),
+                descricao: item.descricao || item.codigo || 'Item',
+                quantidade: quantidadeParaMensagem(item),
+                ferramenta: String(item.categoria || '').toLowerCase().indexOf('ferrament') >= 0,
+            })),
+        }));
+        return { tipo: 'saida', grupos: grupos, quando: dataHoraAgora(), registrado_por: REGISTRADO_POR };
+    }
+
+    async function cartaoDaSaida(listaGrupos) {
+        if (!URL_CARTAO) {
+            return null;
+        }
+        try {
+            const resposta = await fetch(URL_CARTAO, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(dadosDoCartao(listaGrupos)),
+            });
+            if (!resposta.ok || !String(resposta.headers.get('Content-Type') || '').startsWith('image/')) {
+                return null;
+            }
+            const agora = new Date();
+            const dois = (numero) => String(numero).padStart(2, '0');
+            const nome = 'saida-' + agora.getFullYear() + dois(agora.getMonth() + 1) + dois(agora.getDate()) + '-' + dois(agora.getHours()) + dois(agora.getMinutes()) + '.png';
+            return new File([await resposta.blob()], nome, { type: 'image/png' });
+        } catch (erro) {
+            return null;
+        }
+    }
+
+    // `cartaoPronto`: o cartão já pedido (janela "Saídas registradas"), para mandar na hora do clique.
+    async function compartilharSaida(listaGrupos, cartaoPronto) {
+        const cartao = cartaoPronto || await cartaoDaSaida(listaGrupos);
+        if (!cartao) {
+            return compartilharComTexto(listaGrupos);
+        }
+        if (window.isSecureContext && navigator.share && navigator.canShare && navigator.canShare({ files: [cartao] })) {
+            try {
+                await navigator.share({ files: [cartao] });
+                return;
+            } catch (erro) {
+                if (erro && erro.name === 'AbortError') {
+                    return; // fechou a janela de compartilhar
+                }
+            }
+        }
+        // Sem a janela de compartilhar: a imagem fica copiada (Ctrl+V na conversa) e baixada, e o WhatsApp abre.
+        try {
+            if (window.isSecureContext && navigator.clipboard && window.ClipboardItem) {
+                await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': cartao })]);
+            }
+        } catch (erro) {
+            // sem cópia: fica o arquivo baixado
+        }
+        baixarArquivo(cartao);
+        abrirWhatsAppComTexto('');
+    }
+
+    // `colagemPronta`: o canvas já montado (janela "Saídas registradas"), para não montar de novo.
+    async function compartilharComTexto(listaGrupos, colagemPronta) {
+        const texto = montarMensagemSaida(listaGrupos);
+        const fotos = fotosDaSaida(listaGrupos);
+        copiarTexto(texto);
+        const entregaArquivos = Boolean(window.isSecureContext && navigator.share && navigator.canShare);
+        if (!fotos.length || !entregaArquivos) {
+            // O WhatsApp abre ainda dentro do clique (depois de esperar, o navegador bloquearia a janela).
+            abrirWhatsAppComTexto(texto);
+            if (fotos.length) {
+                const colagem = arquivoDaColagem(colagemPronta || await montarColagem(fotos));
+                if (colagem) {
+                    baixarArquivo(colagem);
+                }
+            }
+            return;
+        }
+        try {
+            const arquivos = await fotosComoArquivos(fotos);
+            if (arquivos.length && navigator.canShare({ files: arquivos, text: texto })) {
+                await navigator.share({ files: arquivos, text: texto });
+                return;
+            }
+        } catch (erro) {
+            if (erro && erro.name === 'AbortError') {
+                return; // fechou a janela de compartilhar
+            }
+        }
+        abrirWhatsAppComTexto(texto);
+    }
+
+    document.getElementById('btn-compartilhar-saida')?.addEventListener('click', () => {
+        if (items.length) {
+            compartilharSaida(groups);
+        }
+    });
+
+    // Saída registrada: janela com as fotos juntas, "Compartilhar no WhatsApp" e "OK"; ao fechar, a página recarrega
+    // limpa (como antes do alerta "Saídas registradas com sucesso").
+    function mostrarSaidaRegistrada(gruposRegistrados) {
+        const modalElemento = document.getElementById('saidaRegistradaModal');
+        const recarregar = () => window.location.reload();
+        if (!modalElemento || !window.bootstrap || !window.bootstrap.Modal) {
+            if (confirm('✓ Saídas registradas com sucesso.\n\nCompartilhar no WhatsApp?')) {
+                compartilharSaida(gruposRegistrados);
+            }
+            recarregar();
+            return;
+        }
+        const modal = window.bootstrap.Modal.getOrCreateInstance(modalElemento);
+        const previa = document.getElementById('saida-registrada-colagem');
+        // 02/12/2026: a prévia é o próprio cartão que vai para o WhatsApp.
+        let cartao = null;
+        const pedidoDoCartao = cartaoDaSaida(gruposRegistrados).then((arquivo) => {
+            cartao = arquivo;
+            if (arquivo && previa) {
+                previa.src = URL.createObjectURL(arquivo);
+                previa.classList.remove('d-none');
+            }
+            return arquivo;
+        });
+        const botaoWhatsApp = document.getElementById('btn-saida-registrada-whatsapp');
+        botaoWhatsApp.onclick = () => {
+            botaoWhatsApp.disabled = true;
+            // A página recarrega ao fechar: espera o compartilhar (ou o download da imagem) começar antes.
+            const enviar = cartao ? compartilharSaida(gruposRegistrados, cartao) : pedidoDoCartao.then((arquivo) => compartilharSaida(gruposRegistrados, arquivo));
+            enviar.finally(() => setTimeout(() => modal.hide(), 1500));
+        };
+        document.getElementById('btn-saida-registrada-ok').onclick = () => modal.hide();
+        modalElemento.addEventListener('hidden.bs.modal', recarregar, { once: true });
+        modal.show();
+    }
+
+    // Estoque editado no modal: a linha (e a conta da saída) passa a usar o saldo novo.
+    window.addEventListener('galint:estoque-contado', (event) => {
+        const codigo = String(event?.detail?.codigo || '').trim();
+        if (codigo && items.some((item) => String(item.codigo || '').trim() === codigo)) {
+            refreshRestoredDraftAvailability(codigo);
+        }
+    });
 
     function buildQueuedItemStockFlag(item) {
         if (item && item.is_available === false) {
@@ -2905,6 +3494,12 @@ ${parent.scripts()}
     }
 
     itemsList?.addEventListener('click', function(event) {
+        const groupButton = event.target instanceof Element ? event.target.closest('[data-group-action="change-user"]') : null;
+        if (groupButton && itemsList.contains(groupButton)) {
+            event.preventDefault();
+            openCollaboratorEditor(Number(groupButton.getAttribute('data-group-id')));
+            return;
+        }
         const botao = event.target instanceof Element ? event.target.closest('[data-item-action]') : null;
         if (!botao || !itemsList.contains(botao)) {
             return;
@@ -2916,6 +3511,13 @@ ${parent.scripts()}
         }
         if (botao.getAttribute('data-item-action') === 'remove') {
             window.removeItem(id);
+            return;
+        }
+        if (botao.getAttribute('data-item-action') === 'stock-edit') {
+            const alvo = items.find((item) => item.id === id);
+            if (alvo && PODE_EDITAR_ESTOQUE && typeof window.galintTryOpenStockCountModal === 'function') {
+                window.galintTryOpenStockCountModal(alvo.codigo, { voltarParaBusca: false });
+            }
             return;
         }
         window.adjustQueuedItemQuantity(id, Number(botao.getAttribute('data-item-delta')) || 0);
@@ -2973,6 +3575,10 @@ ${parent.scripts()}
             const completedBatchItems = items.map((entry) => ({ ...entry }));
             const completedSnapshot = completedBatchItems.length ? { ...completedBatchItems[completedBatchItems.length - 1] } : null;
             const completedCount = items.length;
+            // Para o "Compartilhar no WhatsApp" da janela "Saídas registradas" (a lista é limpa logo abaixo).
+            const gruposRegistrados = groups
+                .filter((entry) => entry.itens.length > 0)
+                .map((entry) => ({ usuario: entry.usuario, local: entry.local, itens: entry.itens.map((item) => ({ ...item })) }));
 
             for (const group of groups.filter(entry => entry.itens.length > 0)) {
                 const payload = {
@@ -3055,8 +3661,7 @@ ${parent.scripts()}
                 draftPersistDisabled = true;
                 stopDraftAutoSave();
                 clearDraftState();
-                alert('✓ Saídas registradas com sucesso.');
-                window.location.reload();
+                mostrarSaidaRegistrada(gruposRegistrados);
             } else {
                 const erros = failedItems.map(item => item.codigo + ': ' + item.error).join('\n');
                 alert('⚠️ Parte das saídas não foi registrada. Os itens com falha permaneceram na lista.\n' + erros);

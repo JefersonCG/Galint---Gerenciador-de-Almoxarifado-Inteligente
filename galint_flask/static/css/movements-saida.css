@@ -263,9 +263,105 @@
         font-weight: 700;
     }
 
+    .group-row-content {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+    }
+
+    .btn-change-group-user {
+        flex: 0 0 auto;
+        border: 1px solid rgba(219, 234, 254, 0.35);
+        border-radius: 0.5rem;
+        padding: 0.35rem 0.65rem;
+        background: rgba(15, 23, 42, 0.22);
+        color: #eff6ff;
+        font-size: 0.82rem;
+        font-weight: 700;
+    }
+
+    .btn-change-group-user:hover,
+    .btn-change-group-user:focus-visible {
+        background: rgba(255, 255, 255, 0.16);
+        color: #fff;
+    }
+
     .group-meta {
         font-size: 0.9rem;
         color: var(--galint-azul-100, #dbeafe);
+    }
+
+    /* 26/11/2026: colaborador e matrícula no verde do botão "Registrar Saída"; valor total da saída em vermelho. */
+    .group-row-label {
+        display: inline-flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: 0.35rem 0.6rem;
+    }
+
+    .group-user {
+        color: #38ef7d;
+        font-weight: 800;
+    }
+
+    @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+        .group-user {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+    }
+
+    .group-total {
+        color: #ff4d4f;
+        font-weight: 800;
+        font-size: 1.05rem;
+        margin-left: 0.4rem;
+    }
+
+    .group-total-missing {
+        color: #fca5a5;
+        font-size: 0.8rem;
+        font-weight: 700;
+    }
+
+    .alterar-colaborador-resultados {
+        display: grid;
+        gap: 0.4rem;
+        max-height: 18rem;
+        overflow-y: auto;
+    }
+
+    .alterar-colaborador-opcao {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.15rem;
+        width: 100%;
+        border: 1px solid rgba(148, 163, 184, 0.2);
+        border-radius: 0.6rem;
+        padding: 0.65rem 0.75rem;
+        background: #fff;
+        color: #0f172a;
+        text-align: left;
+    }
+
+    .alterar-colaborador-opcao:hover,
+    .alterar-colaborador-opcao:focus-visible {
+        border-color: #3b82f6;
+        background: #eff6ff;
+    }
+
+    .alterar-colaborador-opcao span,
+    .alterar-colaborador-vazio {
+        color: #64748b;
+        font-size: 0.82rem;
+    }
+
+    .alterar-colaborador-vazio {
+        padding: 0.65rem 0.25rem;
     }
     
     .btn-remove-item {
@@ -574,6 +670,69 @@
         border-radius: 20px;
         font-weight: 600;
     }
+
+    /* 30/11/2026: compartilhar a saída no WhatsApp (ícone ao lado do total de itens). */
+    .btn-share-saida {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        margin-right: 0.35rem;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+        font-size: 1.05rem;
+        cursor: pointer;
+        transition: background 0.15s ease, transform 0.15s ease;
+    }
+
+    .btn-share-saida:hover,
+    .btn-share-saida:focus-visible {
+        background: #25d366;
+        transform: scale(1.06);
+    }
+
+    .saida-registrada-modal .modal-body {
+        padding: 1.6rem 1.4rem 1.4rem;
+    }
+
+    .saida-registrada-icone {
+        font-size: 2.6rem;
+        color: var(--galint-sucesso-600, #059669);
+    }
+
+    .saida-registrada-titulo {
+        margin: 0.5rem 0 1.1rem;
+        font-size: 1.15rem;
+        font-weight: 800;
+    }
+
+    .saida-registrada-colagem {
+        display: block;
+        width: 100%;
+        max-height: 260px;
+        object-fit: contain;
+        margin: 0 0 1rem;
+        border-radius: 10px;
+        background: #e9edef;
+        cursor: grab;
+    }
+
+    .btn-whatsapp-saida {
+        background: #25d366;
+        border-color: #25d366;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    .btn-whatsapp-saida:hover,
+    .btn-whatsapp-saida:focus-visible {
+        background: #1ebe5b;
+        border-color: #1ebe5b;
+        color: #fff;
+    }
     
     .autocomplete-dropdown {
         position: absolute;
@@ -680,6 +839,38 @@
         margin-top: 0.3rem;
         font-size: 0.76rem;
         font-weight: 700;
+        color: var(--galint-perigo-600, #b91c1c);
+    }
+
+    /* 30/11/2026: quantidade em estoque à vista na linha; administrador clica e edita no modal da contagem. */
+    .item-stock-line {
+        display: block;
+        margin-top: 0.15rem;
+        padding: 0;
+        border: 0;
+        background: none;
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-align: left;
+        color: var(--galint-sucesso-600, #059669);
+    }
+
+    button.item-stock-line {
+        cursor: pointer;
+    }
+
+    button.item-stock-line:hover,
+    button.item-stock-line:focus-visible {
+        text-decoration: underline;
+        color: var(--galint-sucesso-700, #047857);
+    }
+
+    .item-stock-line .bi {
+        margin-left: 0.3rem;
+        font-size: 0.78rem;
+    }
+
+    .items-table tbody tr.item-row-zerado .item-stock-line {
         color: var(--galint-perigo-600, #b91c1c);
     }
 
