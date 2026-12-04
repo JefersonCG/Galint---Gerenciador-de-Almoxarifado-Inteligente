@@ -23,6 +23,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
         ...grupo,
         tipo: null,
         quantidade: quantidadeInicial(grupo, null),
+        quantidadeDireta: false,
     })));
     const [enviando, setEnviando] = useState(false);
     const [done, setDone] = useState(null);
@@ -72,7 +73,8 @@ export default function DevolverVariosScreen({ navigation, route }) {
     const conta = (linha) => {
         const tipo = linha.tipo || tipoSemServidor(null);
         const valor = parseQuantidade(linha.quantidade, tipo.decimal).valor;
-        return { tipo, valor, falta: faltaNaQuantidade(tipo, valor) };
+        const quantidadeDireta = Boolean(linha.quantidadeDireta && tipo.tipo === 'fracionado' && tipo.conteudo > 0);
+        return { tipo, valor, falta: faltaNaQuantidade(tipo, valor), quantidadeDireta };
     };
     const devolvedor = (linha) => (podeEscolher && linha.matricula ? { matricula: linha.matricula, nome: linha.nome || linha.matricula } : eu);
 
@@ -83,9 +85,9 @@ export default function DevolverVariosScreen({ navigation, route }) {
         const falhas = [];
         try {
             for (const linha of lista) {
-                const { tipo, valor } = conta(linha);
+                const { tipo, valor, quantidadeDireta } = conta(linha);
                 const quem = devolvedor(linha);
-                const payload = { codigo: linha.codigo, quantidade: quantidadeBase(tipo, valor), matricula_devolvedor: quem.matricula };
+                const payload = { codigo: linha.codigo, quantidade: quantidadeBase(tipo, valor, quantidadeDireta), matricula_devolvedor: quem.matricula };
                 let resultado;
                 try {
                     resultado = tipo.tipo === 'ferramenta'
@@ -95,7 +97,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
                     resultado = { success: false, message: erro?.message || 'falhou' };
                 }
                 if (resultado?.success) {
-                    feitos.push({ linha, quem, texto: quantidadeTexto(tipo, valor, 'unidade') });
+                    feitos.push({ linha, quem, texto: quantidadeTexto(tipo, valor, 'unidade', quantidadeDireta) });
                 } else {
                     falhas.push(`${linha.descricao}: ${resultado?.message || 'falhou'}`);
                 }
@@ -143,8 +145,8 @@ export default function DevolverVariosScreen({ navigation, route }) {
             return;
         }
         const resumo = linhas.map((linha) => {
-            const { tipo, valor } = conta(linha);
-            return `${quantidadeTexto(tipo, valor, 'unidade')} · ${linha.descricao}`;
+            const { tipo, valor, quantidadeDireta } = conta(linha);
+            return `${quantidadeTexto(tipo, valor, 'unidade', quantidadeDireta)} · ${linha.descricao}`;
         }).join('\n');
         Alert.alert(linhas.length === 1 ? 'Devolver 1 item?' : `Devolver ${linhas.length} itens?`, resumo, [
             { text: 'Cancelar', style: 'cancel' },
@@ -173,6 +175,31 @@ export default function DevolverVariosScreen({ navigation, route }) {
                                     <Text style={styles.tirarTexto}>✕</Text>
                                 </TouchableOpacity>
                             </View>
+                            {linha.tipo?.tipo === 'fracionado' && linha.tipo.conteudo > 0 ? (
+                                <>
+                                    <Text style={styles.rotuloQtd}>Quantidade devolvida</Text>
+                                    <View style={styles.modosQtd}>
+                                        {[false, true].map((direta) => (
+                                            <TouchableOpacity
+                                                key={String(direta)}
+                                                style={[styles.modoQtd, Boolean(linha.quantidadeDireta) === direta && styles.modoQtdAtivo]}
+                                                onPress={() => {
+                                                    InactivityService.recordActivity();
+                                                    setLinhas((atuais) => atuais.map((atual) => (
+                                                        atual.chave === linha.chave
+                                                            ? { ...atual, quantidade: '', quantidadeDireta: direta }
+                                                            : atual
+                                                    )));
+                                                }}
+                                            >
+                                                <Text style={[styles.modoQtdTexto, Boolean(linha.quantidadeDireta) === direta && styles.modoQtdTextoAtivo]}>
+                                                    {direta ? `Informar em ${linha.tipo.unidade_curta}` : 'Frações da embalagem'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
+                                </>
+                            ) : null}
                             <View style={styles.qtdLinha}>
                                 <TouchableOpacity style={styles.passo} onPress={() => mudar(linha.chave, somar(linha.quantidade, -1))} disabled={!linha.tipo}>
                                     <Text style={styles.passoTexto}>−</Text>
@@ -188,7 +215,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
                                 <TouchableOpacity style={styles.passo} onPress={() => mudar(linha.chave, somar(linha.quantidade, 1))} disabled={!linha.tipo}>
                                     <Text style={styles.passoTexto}>+</Text>
                                 </TouchableOpacity>
-                                {linha.tipo ? <Text style={styles.unidade}>{unidadeDoCampo(linha.tipo)}</Text> : <ActivityIndicator size="small" color={heroPalette.primary} />}
+                                {linha.tipo ? <Text style={styles.unidade}>{unidadeDoCampo(linha.tipo, linha.quantidadeDireta)}</Text> : <ActivityIndicator size="small" color={heroPalette.primary} />}
                                 {linha.pendente > 0 && linha.tipo?.tipo !== 'fracionado' ? (
                                     <TouchableOpacity onPress={() => mudar(linha.chave, quantidadeInicial(linha, linha.tipo))} style={styles.tudo}>
                                         <Text style={styles.tudoTexto}>de {String(Number(linha.pendente.toFixed(3))).replace('.', ',')}</Text>
@@ -228,6 +255,12 @@ const styles = StyleSheet.create({
     texto: { flex: 1 },
     nome: { color: heroPalette.text, fontSize: 15, fontWeight: '800' },
     quem: { color: heroPalette.textMuted, fontSize: 12, marginTop: 2 },
+    rotuloQtd: { color: heroPalette.text, fontSize: 13, fontWeight: '700', marginTop: 10 },
+    modosQtd: { flexDirection: 'row', gap: 8, marginTop: 8 },
+    modoQtd: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: heroPalette.border },
+    modoQtdAtivo: { backgroundColor: heroPalette.primary, borderColor: heroPalette.primary },
+    modoQtdTexto: { color: heroPalette.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+    modoQtdTextoAtivo: { color: heroPalette.bg },
     tirar: { paddingHorizontal: 6, paddingVertical: 4 },
     tirarTexto: { color: heroPalette.textMuted, fontSize: 18, fontWeight: '800' },
     qtdLinha: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },

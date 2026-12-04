@@ -48,7 +48,8 @@ export function quantidadeInicial(grupo, tipo) {
 }
 
 // Unidade ao lado do campo: "un", "L", "latas"...
-export function unidadeDoCampo(tipo) {
+export function unidadeDoCampo(tipo, quantidadeDireta = false) {
+    if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0 && quantidadeDireta) return tipo.unidade_curta || '';
     if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0) return nomeEmbalagem(tipo.embalagem, 2);
     if (tipo?.tipo === 'fracionado') return tipo.unidade_curta || '';
     return 'un';

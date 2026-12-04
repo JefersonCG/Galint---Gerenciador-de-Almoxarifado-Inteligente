@@ -56,6 +56,7 @@ export default function DevolverScreen({ navigation, route }) {
         quantidadeFaladaDevolucao(tipoSemServidor(item), item, quantidadeFalada, modoFalado)
         || (tipoSemServidor(item).tipo === 'fracionado' ? '' : '1')
     ));
+    const [quantidadeDireta, setQuantidadeDireta] = useState(false);
     const [loading, setLoading] = useState(false);
     const [usuarios, setUsuarios] = useState([]);
     const [devolvedorBusca, setDevolvedorBusca] = useState('');
@@ -225,7 +226,7 @@ export default function DevolverScreen({ navigation, route }) {
             Alert.alert('Quantidade', falta === 'Quantidade inteira' ? 'Este item volta em quantidade inteira.' : 'Informe a quantidade devolvida.');
             return;
         }
-        const enviada = quantidadeBase(tipo, quantidadeNum);
+        const enviada = quantidadeBase(tipo, quantidadeNum, comEmbalagem && quantidadeDireta);
 
         if (!devolvedorSelecionado) {
             Alert.alert('Erro', 'Selecione quem está devolvendo.');
@@ -263,7 +264,7 @@ export default function DevolverScreen({ navigation, route }) {
                 : novoSaldoRaw;
             
             const novoSaldoFormatado = formatQuantityWithPackaging(novoSaldo, item);
-            const textoQuantidade = quantidadeTexto(tipo, quantidadeNum, item?.unidade);
+            const textoQuantidade = quantidadeTexto(tipo, quantidadeNum, item?.unidade, comEmbalagem && quantidadeDireta);
             const mensagem = returnMessage({
                 codigo: String(item?.codigo_barras || item?.id || ''),
                 descricao: item?.descricao || item?.nome || 'Item',
@@ -385,13 +386,39 @@ export default function DevolverScreen({ navigation, route }) {
 
                     <View style={styles.inputGroup}>
                         <Text style={styles.label}>
-                            {comEmbalagem
+                            {comEmbalagem && quantidadeDireta
+                                ? `Quantidade devolvida (${tipo.unidade_curta})`
+                                : comEmbalagem
                                 ? nomeEmbalagem(tipo.embalagem, 2).replace(/^./, (letra) => letra.toUpperCase())
                                 : isFracionado
                                     ? `Quantidade (${tipo.unidade_curta})`
                                     : 'Quantidade'}
                         </Text>
                         {comEmbalagem ? (
+                            <>
+                            <View style={styles.modoQuantidade}>
+                                <TouchableOpacity
+                                    style={[styles.modoBotao, !quantidadeDireta && styles.modoBotaoAtivo]}
+                                    onPress={() => {
+                                        Keyboard.dismiss();
+                                        setQuantidade('');
+                                        setQuantidadeDireta(false);
+                                    }}
+                                >
+                                    <Text style={[styles.modoTexto, !quantidadeDireta && styles.modoTextoAtivo]}>Fração da embalagem</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[styles.modoBotao, quantidadeDireta && styles.modoBotaoAtivo]}
+                                    onPress={() => {
+                                        Keyboard.dismiss();
+                                        setQuantidade('');
+                                        setQuantidadeDireta(true);
+                                    }}
+                                >
+                                    <Text style={[styles.modoTexto, quantidadeDireta && styles.modoTextoAtivo]}>Quantidade em {tipo.unidade_curta}</Text>
+                                </TouchableOpacity>
+                            </View>
+                            {!quantidadeDireta ? (
                             <View style={styles.chips}>
                                 {FRACOES.map((fracao) => {
                                     const ativo = Math.abs(quantidadeNum - fracao) < 1e-9;
@@ -409,6 +436,10 @@ export default function DevolverScreen({ navigation, route }) {
                                     );
                                 })}
                             </View>
+                            ) : (
+                                <Text style={styles.dicaQuantidade}>Informe quanto sobrou e será devolvido ao estoque.</Text>
+                            )}
+                            </>
                         ) : null}
                         <TextInput
                             style={styles.input}
@@ -418,7 +449,7 @@ export default function DevolverScreen({ navigation, route }) {
                             placeholderTextColor={heroPalette.textMuted}
                             keyboardType={tipo.decimal ? 'decimal-pad' : 'numeric'}
                         />
-                        {comEmbalagem && quantidadeNum > 0 ? (
+                        {comEmbalagem && !quantidadeDireta && quantidadeNum > 0 ? (
                             <Text style={styles.conta}>
                                 {`${fracaoTexto(quantidadeNum)} ${nomeEmbalagem(tipo.embalagem, quantidadeNum)} = ${fmt(quantidadeBase(tipo, quantidadeNum))} ${tipo.unidade_curta}`}
                             </Text>
@@ -533,6 +564,12 @@ const styles = StyleSheet.create({
     inputGroup: {
         marginBottom: 20,
     },
+    modoQuantidade: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+    modoBotao: { flex: 1, paddingVertical: 9, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1, borderColor: heroPalette.border, alignItems: 'center' },
+    modoBotaoAtivo: { backgroundColor: heroPalette.accent, borderColor: heroPalette.accent },
+    modoTexto: { color: heroPalette.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+    modoTextoAtivo: { color: heroPalette.bg },
+    dicaQuantidade: { color: heroPalette.textMuted, fontSize: 12, marginBottom: 8 },
     chips: { flexDirection: 'row', gap: 8, marginBottom: 10 },
     chip: {
         flex: 1,

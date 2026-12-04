@@ -53,10 +53,12 @@ export function parseQuantidade(texto, decimal) {
 }
 
 // Quantidade que vai ao servidor, na unidade de devolução (½ lata de 18 L = 9).
-export function quantidadeBase(tipo, quantidade) {
+export function quantidadeBase(tipo, quantidade, quantidadeDireta = false) {
     const q = Number(quantidade);
     if (!(q > 0)) return NaN;
-    if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0) return Number((q * tipo.conteudo).toFixed(3));
+    if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0 && !quantidadeDireta) {
+        return Number((q * tipo.conteudo).toFixed(3));
+    }
     return tipo?.decimal ? Number(q.toFixed(3)) : q;
 }
 
@@ -69,8 +71,11 @@ export function faltaNaQuantidade(tipo, quantidade) {
 }
 
 // Texto da quantidade para a janela de conclusão e o WhatsApp: "½ lata (9 L)", "2,5 L", "3 unidades".
-export function quantidadeTexto(tipo, quantidade, unidadeItem) {
+export function quantidadeTexto(tipo, quantidade, unidadeItem, quantidadeDireta = false) {
     const q = Number(quantidade);
+    if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0 && quantidadeDireta) {
+        return `${fmt(q)} ${tipo.unidade_curta} devolvidos`;
+    }
     if (tipo?.tipo === 'fracionado' && tipo.conteudo > 0) {
         return `${fracaoTexto(q)} ${nomeEmbalagem(tipo.embalagem, q)} (${fmt(quantidadeBase(tipo, q))} ${tipo.unidade_curta})`;
     }
