@@ -103,6 +103,7 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
     assert "FELIPE" in html
     assert ("Gerar PDF e excluir" in html) is pode_gerir
+    assert ('id="excluirForm" method="post"' in html) is pode_gerir
     assert ("Relatório retiradas/devoluções" in html) is pode_gerir
     assert ('id="employeeReportRangeModal"' in html) is pode_gerir
     assert ('name="data_inicio"' in html) is pode_gerir
@@ -455,6 +456,30 @@ def test_web_return_api_passes_selected_returner_and_rejects_spoofing(app, monke
 
 
 # ---------- exclusão ----------
+
+def test_employee_delete_route_returns_pdf_for_post(app, monkeypatch):
+    from flask_login import LoginManager
+    from types import SimpleNamespace
+
+    from galint_flask.views import tool_custody
+
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
+    monkeypatch.setattr(
+        "galint_flask.services.colaborador_exclusao.excluir_colaborador",
+        lambda matricula, *, por: SimpleNamespace(
+            pdf=b"%PDF-1.4\n", nome_arquivo=f"EXTRATO-{matricula}.pdf",
+        ),
+    )
+
+    response = app.test_client().post("/controle-ferramentas/funcionario/8442390562553/excluir")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+    assert response.data == b"%PDF-1.4\n"
+    assert "EXTRATO-8442390562553.pdf" in response.headers["Content-Disposition"]
+
 
 def _custodia_falsa(monkeypatch, ferramentas, chamadas, erro=None):
     from galint_flask.services.tool_custody_service import tool_custody_service

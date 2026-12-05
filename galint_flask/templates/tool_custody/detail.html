@@ -486,7 +486,7 @@
 {% if pode_gerir %}
 <div class="modal fade" id="excluirModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
-        <div class="modal-content gf">
+        <form class="modal-content gf" id="excluirForm" method="post" action="{{ url_for('tool_custody.employee_delete', matricula=e.matricula) }}">
             <div class="modal-header">
                 <div class="gf-title mb-0"><i class="bi bi-person-x me-1"></i>Excluir {{ e.nome }}</div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
@@ -501,9 +501,9 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="button" class="btn btn-danger" id="excluirConfirmar"><i class="bi bi-person-x me-1"></i>Gerar PDF e excluir</button>
+                <button type="submit" class="btn btn-danger" id="excluirConfirmar"><i class="bi bi-person-x me-1"></i>Gerar PDF e excluir</button>
             </div>
-        </div>
+        </form>
     </div>
 </div>
 {% endif %}
@@ -724,14 +724,16 @@
 
     {% if pode_gerir %}
     // ---------- excluir: baixa nas ferramentas, PDF e exclusão ----------
+    const excluirForm = document.getElementById('excluirForm');
     const excluirConfirmar = document.getElementById('excluirConfirmar');
     const excluirErro = document.getElementById('excluirErro');
-    excluirConfirmar.addEventListener('click', async () => {
+    excluirForm.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
         excluirConfirmar.disabled = true;
         excluirErro.classList.add('d-none');
         excluirConfirmar.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Gerando o PDF';
         try {
-            const resposta = await fetch(rotas.excluir, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/pdf, application/json' } });
+            const resposta = await fetch(excluirForm.action, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/pdf, application/json' } });
             const tipo = resposta.headers.get('Content-Type') || '';
             if (!resposta.ok || !tipo.includes('pdf')) {
                 const dados = await resposta.json().catch(() => ({}));
