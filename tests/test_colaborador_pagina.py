@@ -98,12 +98,17 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
             employee=_employee(), aba=aba, pode_gerir=pode_gerir, excluido_em=None, valor_em_posse=450.0,
             extrato=_extrato() if aba == "movimentos" else None, cadastro=cadastro if aba == "cadastro" else None,
             setores=["ZELADORIA"], telegram_ativo=False,
+            relatorio_inicio_padrao="2026-11-01", relatorio_fim_padrao="2026-11-30",
         )
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
     assert "FELIPE" in html
     assert ("Gerar PDF e excluir" in html) is pode_gerir
-    assert "Relatório retiradas/devoluções" not in html
-    assert 'id="reportRangeModal"' not in html
+    assert ("Relatório retiradas/devoluções" in html) is pode_gerir
+    assert ('id="employeeReportRangeModal"' in html) is pode_gerir
+    assert ('name="data_inicio"' in html) is pode_gerir
+    assert ('name="data_fim"' in html) is pode_gerir
+    if pode_gerir:
+        assert "O PDF inclui retiradas, devoluções e ocorrências deste colaborador" in html
     if aba == "ferramentas":
         assert 'data-acao="devolver"' in html and "Remover custódia" not in html and "P/ diária" not in html
         # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); Telegram em espera = sem alertar.
@@ -122,10 +127,12 @@ def test_excluded_page_has_no_actions():
         html = app.jinja_env.get_template("tool_custody/detail.html").render(
             employee=_employee(), aba="ferramentas", pode_gerir=True, excluido_em=datetime(2026, 12, 2, 10, 0),
             valor_em_posse=0.0, extrato=None, cadastro=None, setores=[], telegram_ativo=False,
+            relatorio_inicio_padrao="2026-12-01", relatorio_fim_padrao="2026-12-04",
         )
     assert chamados == []
     assert "Excluído em 02/12/2026 10:00" in html
     assert 'data-acao="devolver"' not in html and "Gerar PDF e excluir" not in html
+    assert "Relatório retiradas/devoluções" in html
 
 
 @pytest.mark.parametrize("pode_gerir", [True, False])
