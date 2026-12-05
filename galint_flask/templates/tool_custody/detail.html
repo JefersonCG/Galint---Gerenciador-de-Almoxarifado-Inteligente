@@ -43,7 +43,7 @@
         <span class="colab-foto colab-iniciais">{{ e.initials }}</span>
         {% endif %}
         <div>
-            <div class="colab-nome {{ 'colab-nome-excluido' if not ativo else '' }}">{% if not ativo %}<i class="bi bi-x-lg me-1" aria-hidden="true"></i>{% endif %}{{ e.nome }}</div>
+            <div class="colab-nome {{ 'colab-nome-excluido' if not ativo else '' }}">{% if not ativo %}X {% endif %}{{ e.nome }}</div>
             {% if not ativo %}<small class="colab-status-excluido">Ex-funcionário</small>{% endif %}
             <div class="gf-muted">{{ e.matricula }}{% if e.cargo != 'N/D' %} · {{ e.cargo }}{% endif %}{% if e.setor != 'N/D' %} · {{ e.setor }}{% endif %}</div>
         </div>
@@ -493,10 +493,26 @@
             </div>
             <div class="modal-body">
                 <ol class="mb-2 ps-3">
-                    {% if e.total_active %}<li>Devolve {{ e.total_active }} ferramenta{{ 's' if e.total_active != 1 else '' }} em posse ({{ valor_em_posse|currency_br }})</li>{% endif %}
+                    {% if e.total_active %}<li>Confira abaixo e marque somente as ferramentas que foram realmente devolvidas.</li>{% endif %}
                     <li>Baixa o extrato completo em PDF, com valores</li>
                     <li>Tira {{ e.nome }} do sistema e do app; o histórico fica</li>
                 </ol>
+                {% if e.active_tools %}
+                <div class="border rounded p-2 mb-2" aria-label="Ferramentas devolvidas">
+                    <div class="small fw-semibold mb-1">Marque as devolvidas ({{ e.total_active }} em posse)</div>
+                    <div class="small gf-muted mb-2">As que ficarem desmarcadas continuarão pendentes no histórico do ex-funcionário.</div>
+                    <div class="d-grid gap-1">
+                        {% for ferramenta in e.active_tools %}
+                        <label class="d-flex align-items-start gap-2 border-bottom pb-1">
+                            <input class="form-check-input mt-1" type="checkbox" name="ferramentas_devolvidas" value="{{ ferramenta.source|default('saida') }}:{{ ferramenta.saida_id }}">
+                            <span><strong>{{ ferramenta.descricao }}</strong> <span class="gf-muted">{{ ferramenta.codigo_item }} · Qtd. {{ ferramenta.quantidade }}</span></span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% else %}
+                <p class="gf-muted mb-2">Nenhuma ferramenta consta em posse deste colaborador.</p>
+                {% endif %}
                 <div class="gf-note danger d-none" id="excluirErro"></div>
             </div>
             <div class="modal-footer">
@@ -733,7 +749,12 @@
         excluirErro.classList.add('d-none');
         excluirConfirmar.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Gerando o PDF';
         try {
-            const resposta = await fetch(excluirForm.action, { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/pdf, application/json' } });
+            const resposta = await fetch(excluirForm.action, {
+                method: 'POST',
+                body: new FormData(excluirForm),
+                credentials: 'same-origin',
+                headers: { Accept: 'application/pdf, application/json' },
+            });
             const tipo = resposta.headers.get('Content-Type') || '';
             if (!resposta.ok || !tipo.includes('pdf')) {
                 const dados = await resposta.json().catch(() => ({}));

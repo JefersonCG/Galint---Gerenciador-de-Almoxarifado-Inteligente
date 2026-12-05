@@ -936,6 +936,7 @@ class ToolCustodyService:
                 InventarioEvento.tipo.in_([
                     "devolucao_ferramenta",
                     "devolucao_material",
+                    "devolucao_ferramenta_cancelada",
                     "quebra_ferramenta",
                     "reparo_ferramenta",
                 ]),
@@ -950,6 +951,7 @@ class ToolCustodyService:
             tipo_label = {
                 "devolucao_ferramenta": "Devolveu",
                 "devolucao_material": "Devolveu",
+                "devolucao_ferramenta_cancelada": "Devolução cancelada",
                 "quebra_ferramenta": "Quebrou/Danificou",
                 "reparo_ferramenta": "Enviou para Reparo",
             }.get(evento.tipo, "Ação")

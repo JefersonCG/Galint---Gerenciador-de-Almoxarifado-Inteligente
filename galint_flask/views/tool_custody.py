@@ -187,8 +187,25 @@ def employee_delete(matricula: str):
 
     if not getattr(current_user, "is_admin", False):
         return jsonify({"success": False, "message": "Só administradores excluem cadastros."}), 403
+    ferramentas_devolvidas: set[tuple[str, int]] = set()
+    for valor in request.form.getlist("ferramentas_devolvidas"):
+        try:
+            fonte, registro = valor.split(":", 1)
+            fonte = fonte.strip().lower()
+            if fonte not in {"saida", "retirada_ferramenta"}:
+                raise ValueError
+            ferramenta = (fonte, int(registro))
+            if ferramenta[1] <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify({"success": False, "message": "A seleção de ferramentas devolvidas é inválida."}), 400
+        ferramentas_devolvidas.add(ferramenta)
     try:
-        resultado = excluir_colaborador(matricula, por=current_user)
+        resultado = excluir_colaborador(
+            matricula,
+            por=current_user,
+            ferramentas_devolvidas=ferramentas_devolvidas,
+        )
     except ValueError as exc:
         return jsonify({"success": False, "message": str(exc)}), 400
     except Exception:

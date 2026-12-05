@@ -110,6 +110,8 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
     assert ('name="data_fim"' in html) is pode_gerir
     if pode_gerir:
         assert "O PDF inclui retiradas, devoluções e ocorrências deste colaborador" in html
+        assert "As que ficarem desmarcadas continuarão pendentes" in html
+        assert html.count('name="ferramentas_devolvidas"') == 2
     if aba == "ferramentas":
         assert 'data-acao="devolver"' in html and "Remover custódia" not in html and "P/ diária" not in html
         # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); Telegram em espera = sem alertar.
@@ -133,12 +135,12 @@ def test_excluded_page_has_no_actions():
     assert chamados == []
     assert "Excluído em 02/12/2026 10:00" in html
     assert "colab-nome-excluido" in html and "Ex-funcionário" in html
-    assert "bi-x-lg" in html
+    assert "X FELIPE" in html
     assert 'data-acao="devolver"' not in html and "Gerar PDF e excluir" not in html
     assert "Relatório retiradas/devoluções" in html
 
 
-def test_tools_page_lists_former_employee_separately_from_exit_search(app, monkeypatch):
+def test_tools_page_loads_former_employees_for_the_main_list_without_activating_them(app, monkeypatch):
     from flask_login import LoginManager
 
     from galint_flask.services import ferramentas_painel
@@ -167,11 +169,11 @@ def test_tools_page_lists_former_employee_separately_from_exit_search(app, monke
         lambda _template, **kwargs: contexto.update(kwargs) or "ok",
     )
 
-    response = app.test_client().get("/ferramentas/?aba=colaboradores&historico_busca=FELI")
+    response = app.test_client().get("/ferramentas/?aba=colaboradores&busca=FELI")
 
     assert response.status_code == 200
-    assert contexto["historico_busca"] == "FELI"
     assert [usuario.matricula for usuario in contexto["ex_colaboradores"]] == ["8442390562553"]
+    assert contexto["ex_ferramentas_por_matricula"] == {}
     assert Usuario.ativos().filter_by(matricula="8442390562553").first() is None
 
 
@@ -200,6 +202,36 @@ def test_main_tools_page_places_the_all_employee_report_in_the_tabs_header(pode_
         tabs = html.split('<nav class="gf-tabs"', 1)[1].split("</nav>", 1)[0]
         assert tabs.index("gf-tabs-end") < tabs.index("Relatório retiradas/devoluções")
         assert "todos os colaboradores" in html
+
+
+def test_main_tools_table_shows_former_employees_in_red_with_history_link():
+        app, chamados = _ambiente()
+        former_employee = SimpleNamespace(
+            matricula="8442390562553",
+            nome="FELIPE",
+            setor="ZELADORIA",
+            excluido_em=datetime(2026, 12, 2, 10, 0),
+        )
+        with app.test_request_context("/ferramentas/?aba=colaboradores"):
+            html = app.jinja_env.get_template("ferramentas/index.html").render(
+                aba="colaboradores",
+                pode_gerir=True,
+                resumo={
+                    "colaboradores": 0, "ferramentas": 0, "alertas": 0, "devolucoes_hoje": 0,
+                    "reparo_abertos": 0, "perdas": 0, "perdas_valor": 0,
+                },
+                filtros={"busca": "", "grupo": "todos", "custodia": "todos", "so_pendencias": False},
+                painel={"grupos": [], "linhas": [], "bolsas": 0, "valor_total": 0},
+                ex_colaboradores=[former_employee],
+                ex_ferramentas_por_matricula={"8442390562553": {"total_permanente": 1, "total_temporaria": 2}},
+                relatorio_inicio_padrao="2026-12-01",
+                relatorio_fim_padrao="2026-12-04",
+            )
+        assert chamados == []
+        assert "Ex-funcionários · histórico preservado" in html
+        assert "text-danger" in html and "Ex-funcionário" in html and "X FELIPE" in html
+        assert 'href="/tool_custody.employee_detail"' in html
+        assert "1 · 2" in html
 
 
 # ---------- extrato com valores ----------
@@ -266,6 +298,27 @@ def test_statement_has_every_step_once_with_values(app):
     assert t["sem_valor"] == 2  # a escada não tem preço
     pdf = colaborador_extrato.gerar_pdf(extrato, gerado_por="JEFERSON & CIA <ADM>")
     assert pdf.startswith(b"%PDF") and len(pdf) > 1500
+
+
+def test_cancelled_false_return_keeps_tool_in_former_employee_custody(app):
+    from galint_flask.services.balance_provider import balance_provider
+    from galint_flask.services.tool_custody_service import tool_custody_service
+
+    base = datetime(2026, 11, 10, 8, 0)
+    db.session.add(InventarioEvento(
+        codigo_item="F1",
+        matricula="8442390562553",
+        tipo="devolucao_ferramenta_cancelada",
+        quantidade=1,
+        descricao="Devolução cancelada: ferramenta não retornou.",
+        data_evento=base + timedelta(days=1),
+    ))
+    db.session.commit()
+
+    employee = tool_custody_service.get_employee_details("8442390562553")
+    assert any(tool["codigo_item"] == "F1" for tool in employee["active_tools"])
+    assert any(item["tipo"] == "Devolução cancelada" for item in employee["timeline"])
+    assert balance_provider.get_balance("F1").quantity_base == -1
 
 
 def test_former_employee_is_identified_in_individual_and_general_reports(app):
@@ -466,19 +519,48 @@ def test_employee_delete_route_returns_pdf_for_post(app, monkeypatch):
     app.register_blueprint(tool_custody.bp)
     login_manager = LoginManager(app)
     login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
-    monkeypatch.setattr(
-        "galint_flask.services.colaborador_exclusao.excluir_colaborador",
-        lambda matricula, *, por: SimpleNamespace(
-            pdf=b"%PDF-1.4\n", nome_arquivo=f"EXTRATO-{matricula}.pdf",
-        ),
-    )
+    chamadas = {}
 
-    response = app.test_client().post("/controle-ferramentas/funcionario/8442390562553/excluir")
+    def excluir_fake(matricula, *, por, ferramentas_devolvidas):
+        chamadas["matricula"] = matricula
+        chamadas["devolvidas"] = ferramentas_devolvidas
+        return SimpleNamespace(
+            pdf=b"%PDF-1.4\n", nome_arquivo=f"EXTRATO-{matricula}.pdf",
+        )
+
+    monkeypatch.setattr("galint_flask.services.colaborador_exclusao.excluir_colaborador", excluir_fake)
+
+    response = app.test_client().post(
+        "/controle-ferramentas/funcionario/8442390562553/excluir",
+        data={"ferramentas_devolvidas": ["saida:10", "retirada_ferramenta:11"]},
+    )
 
     assert response.status_code == 200
     assert response.mimetype == "application/pdf"
     assert response.data == b"%PDF-1.4\n"
     assert "EXTRATO-8442390562553.pdf" in response.headers["Content-Disposition"]
+    assert chamadas == {
+        "matricula": "8442390562553",
+        "devolvidas": {("saida", 10), ("retirada_ferramenta", 11)},
+    }
+
+
+def test_employee_delete_route_rejects_invalid_tool_selection(app):
+    from flask_login import LoginManager
+
+    from galint_flask.views import tool_custody
+
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
+
+    response = app.test_client().post(
+        "/controle-ferramentas/funcionario/8442390562553/excluir",
+        data={"ferramentas_devolvidas": "invalid"},
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
 
 
 def _custodia_falsa(monkeypatch, ferramentas, chamadas, erro=None):
@@ -497,10 +579,15 @@ def _custodia_falsa(monkeypatch, ferramentas, chamadas, erro=None):
 
 def test_delete_returns_tools_then_pdf_then_hides_the_person(app, monkeypatch):
     chamadas = []
-    _custodia_falsa(monkeypatch, [{"saida_id": 7, "source": "saida", "descricao": "FURADEIRA", "codigo_item": "F1"}], chamadas)
+    _custodia_falsa(monkeypatch, [
+        {"saida_id": 7, "source": "saida", "descricao": "FURADEIRA", "codigo_item": "F1"},
+        {"saida_id": 8, "source": "saida", "descricao": "ALICATE", "codigo_item": "F2"},
+    ], chamadas)
     admin = db.session.get(Usuario, "9840737226325")
 
-    resultado = colaborador_exclusao.excluir_colaborador("8442390562553", por=admin)
+    resultado = colaborador_exclusao.excluir_colaborador(
+        "8442390562553", por=admin, ferramentas_devolvidas={("saida", 7)},
+    )
 
     assert chamadas == [(7, "Devolução na exclusão do cadastro (JEFERSON DOS SANTOS)")]
     assert resultado.pdf.startswith(b"%PDF") and resultado.ferramentas_baixadas == 1
@@ -523,12 +610,44 @@ def test_delete_returns_tools_then_pdf_then_hides_the_person(app, monkeypatch):
         colaborador_exclusao.excluir_colaborador("8442390562553", por=admin)
 
 
+def test_delete_does_not_return_unchecked_tools(app, monkeypatch):
+    chamadas = []
+    _custodia_falsa(monkeypatch, [
+        {"saida_id": 7, "source": "saida", "descricao": "FURADEIRA", "codigo_item": "F1"},
+        {"saida_id": 8, "source": "retirada_ferramenta", "descricao": "ALICATE", "codigo_item": "F2"},
+    ], chamadas)
+    admin = db.session.get(Usuario, "9840737226325")
+
+    resultado = colaborador_exclusao.excluir_colaborador("8442390562553", por=admin)
+
+    assert chamadas == []
+    assert resultado.ferramentas_baixadas == 0
+    assert db.session.get(Usuario, "8442390562553").excluido
+
+
+def test_delete_rejects_a_selected_tool_not_in_current_custody(app, monkeypatch):
+    chamadas = []
+    _custodia_falsa(monkeypatch, [
+        {"saida_id": 7, "source": "saida", "descricao": "FURADEIRA", "codigo_item": "F1"},
+    ], chamadas)
+    admin = db.session.get(Usuario, "9840737226325")
+
+    with pytest.raises(ValueError, match="A lista de ferramentas mudou"):
+        colaborador_exclusao.excluir_colaborador(
+            "8442390562553", por=admin, ferramentas_devolvidas={("saida", 8)},
+        )
+    assert chamadas == []
+    assert not db.session.get(Usuario, "8442390562553").excluido
+
+
 def test_delete_stops_when_a_tool_cannot_be_returned(app, monkeypatch):
     _custodia_falsa(monkeypatch, [{"saida_id": 7, "source": "saida", "descricao": "FURADEIRA", "codigo_item": "F1"}], [],
                     erro="Ferramenta está marcada para reparo")
     admin = db.session.get(Usuario, "9840737226325")
     with pytest.raises(ValueError, match="FURADEIRA: Ferramenta está marcada para reparo"):
-        colaborador_exclusao.excluir_colaborador("8442390562553", por=admin)
+        colaborador_exclusao.excluir_colaborador(
+            "8442390562553", por=admin, ferramentas_devolvidas={("saida", 7)},
+        )
     assert not db.session.get(Usuario, "8442390562553").excluido
 
 

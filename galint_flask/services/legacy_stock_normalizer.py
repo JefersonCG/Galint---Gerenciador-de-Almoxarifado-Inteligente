@@ -581,6 +581,8 @@ def _normalize_exit_quantity(item: Item, exit_row: Saida) -> float:
 
 
 def _normalize_event_delta(item: Item, event: InventarioEvento, running_before: float) -> float:
+    if str(getattr(event, "tipo", "") or "").strip().lower() == "devolucao_ferramenta_cancelada":
+        return 0.0
     raw_quantity = float(event.quantidade or 0)
     descricao = (event.descricao or "").strip()
     if not descricao:

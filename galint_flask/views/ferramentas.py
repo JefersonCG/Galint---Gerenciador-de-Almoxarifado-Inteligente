@@ -46,10 +46,16 @@ def index():
         aba = "colaboradores"
 
     employees = tool_custody_service.get_all_employees_with_tools()
+    matriculas_ativas = {
+        matricula for (matricula,) in Usuario.ativos().with_entities(Usuario.matricula).all()
+    }
+    employees_ativos = [
+        employee for employee in employees if str(employee.get("matricula") or "") in matriculas_ativas
+    ]
     perdas = ferramentas_painel.perdas_e_quebras()
     contexto: dict = {
         "aba": aba,
-        "resumo": ferramentas_painel.resumo(employees, perdas=perdas),
+        "resumo": ferramentas_painel.resumo(employees_ativos, perdas=perdas),
         "pode_gerir": bool(getattr(current_user, "is_admin", False)),
         "relatorio_inicio_padrao": TimeService.now_local().date().replace(day=1).isoformat(),
         "relatorio_fim_padrao": TimeService.now_local().date().isoformat(),
@@ -63,22 +69,21 @@ def index():
             "so_pendencias": _sim(request.args.get("pendencias")),
         }
         contexto["filtros"] = filtros
-        contexto["painel"] = ferramentas_painel.colaboradores(**filtros, employees=employees)
-        historico_busca = (request.args.get("historico_busca") or "").strip()
+        contexto["painel"] = ferramentas_painel.colaboradores(**filtros, employees=employees_ativos)
+        busca_ex_colaboradores = filtros["busca"]
         ex_colaboradores_query = Usuario.query.filter(Usuario.excluido_em.isnot(None))
-        if historico_busca:
-            termo = f"%{historico_busca}%"
+        if busca_ex_colaboradores:
+            termo = f"%{busca_ex_colaboradores}%"
             ex_colaboradores_query = ex_colaboradores_query.filter(or_(
                 Usuario.nome.ilike(termo),
                 Usuario.matricula.ilike(termo),
                 Usuario.setor.ilike(termo),
             ))
-        contexto["historico_busca"] = historico_busca
-        contexto["ex_colaboradores"] = (
-            ex_colaboradores_query.order_by(Usuario.excluido_em.desc(), Usuario.nome)
-            .limit(100)
-            .all()
-        )
+        ex_colaboradores = ex_colaboradores_query.order_by(Usuario.excluido_em.desc(), Usuario.nome).all()
+        contexto["ex_colaboradores"] = ex_colaboradores
+        contexto["ex_ferramentas_por_matricula"] = {
+            str(emp.get("matricula")): emp for emp in employees if emp.get("matricula")
+        }
     elif aba == "reparo":
         filtros = {
             "busca": (request.args.get("busca") or "").strip(),

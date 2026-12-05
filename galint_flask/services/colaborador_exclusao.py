@@ -42,22 +42,33 @@ def _slug(texto: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", sem_acento).strip("-").upper() or "COLABORADOR"
 
 
-def _dar_baixa_nas_ferramentas(matricula: str, observacao: str) -> int:
+def _dar_baixa_nas_ferramentas(
+    matricula: str,
+    observacao: str,
+    ferramentas_devolvidas: set[tuple[str, int]],
+) -> int:
     from .ferramentas import ferramentas_service
     from .tool_custody_service import tool_custody_service
 
     detalhes = tool_custody_service.get_employee_details(matricula) or {}
+    ferramentas_ativas = {
+        (str(ferramenta.get("source") or "saida"), int(ferramenta["saida_id"])): ferramenta
+        for ferramenta in detalhes.get("active_tools") or []
+        if ferramenta.get("saida_id") not in (None, "")
+    }
+    inexistentes = ferramentas_devolvidas - ferramentas_ativas.keys()
+    if inexistentes:
+        raise ValueError("A lista de ferramentas mudou. Atualize a página e confira a custódia novamente.")
+
     baixadas = 0
     falhas: list[str] = []
-    for ferramenta in detalhes.get("active_tools") or []:
-        registro = ferramenta.get("saida_id")
-        if registro in (None, ""):
-            continue
+    for fonte, registro in ferramentas_devolvidas:
+        ferramenta = ferramentas_ativas[(fonte, registro)]
         try:
-            if str(ferramenta.get("source") or "saida") == "retirada_ferramenta":
-                ferramentas_service.devolver_ferramenta(int(registro), observacao)
+            if fonte == "retirada_ferramenta":
+                ferramentas_service.devolver_ferramenta(registro, observacao)
             else:
-                tool_custody_service.register_return(int(registro), observacao)
+                tool_custody_service.register_return(registro, observacao)
             baixadas += 1
         except ValueError as exc:
             if "já foi devolvida" in str(exc).lower():
@@ -72,7 +83,12 @@ def _dar_baixa_nas_ferramentas(matricula: str, observacao: str) -> int:
     return baixadas
 
 
-def excluir_colaborador(matricula: str, *, por: Usuario) -> ResultadoExclusao:
+def excluir_colaborador(
+    matricula: str,
+    *,
+    por: Usuario,
+    ferramentas_devolvidas: set[tuple[str, int]] | None = None,
+) -> ResultadoExclusao:
     usuario = db.session.get(Usuario, matricula)
     if usuario is None:
         raise ValueError("Colaborador não encontrado.")
@@ -82,7 +98,11 @@ def excluir_colaborador(matricula: str, *, por: Usuario) -> ResultadoExclusao:
         raise ValueError("Não dá para excluir o próprio cadastro.")
 
     agora = TimeService.now_db()
-    baixadas = _dar_baixa_nas_ferramentas(matricula, f"Devolução na exclusão do cadastro ({por.nome})")
+    baixadas = _dar_baixa_nas_ferramentas(
+        matricula,
+        f"Devolução na exclusão do cadastro ({por.nome})",
+        ferramentas_devolvidas or set(),
+    )
 
     extrato = montar_extrato(matricula)
     extrato.ex_funcionario = True

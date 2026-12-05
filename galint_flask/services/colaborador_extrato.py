@@ -41,6 +41,7 @@ PRECOS = (
 # tipo do evento -> (rótulo, sentido). Sentido: saida, devolucao, perda, reparo, ajuste.
 EVENTOS = {
     "devolucao_ferramenta": ("Devolução de ferramenta", "devolucao"),
+    "devolucao_ferramenta_cancelada": ("Devolução cancelada", "ajuste"),
     "devolucao_material": ("Devolução de material", "devolucao"),
     "quebra_ferramenta": ("Quebra ou perda", "perda"),
     "reparo_ferramenta": ("Enviada para reparo", "reparo"),
