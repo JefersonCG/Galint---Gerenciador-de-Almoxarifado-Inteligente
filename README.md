@@ -9,7 +9,7 @@ Hoje o sistema reúne quatro frentes principais no mesmo produto:
 - governança operacional com relatórios, alertas, auditoria e painéis analíticos
 - integrações auxiliares com Telegram, geração de PDFs/XLSX e aplicativo mobile
 
-> Última atualização documentada: [26/11/2026](#atualização-de-26112026). Ler NF com várias NFs por PDF, NF repetida, saída contada duas vezes, itens zerados, "Será que temos!?", rascunho automático e app 2.5.2.
+> Última atualização documentada: [02/12/2026](#atualização-de-02122026-lançamentos-e-dashboard-na-cor-do-menu): Lançamentos e Dashboard na cor do menu, relógio, saídas de hoje, ranking, custódia de altura igual e baixa mais rápida. Antes, [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280): Sobre enxuto, Assistente, Rede e Telegram fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
 
 ## Mapa detalhado do produto
 
@@ -733,6 +733,97 @@ Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
 
+## Atualização de 02/12/2026 (Lançamentos e Dashboard na cor do menu)
+
+Pedido do usuário com prints da página de Lançamentos e do Dashboard.
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Lançamentos | Formulário só aparece pronto (sem o menu de dentro piscando); sem molduras nem fundo nas laterais (`js/lancamentos-embutido.js` marca a página embutida no `<head>`); cartões na cor do menu lateral e campos num tom dela (`css/lancamentos.css`, nas 4 abas); aba escolhida na cor de destaque | religar |
+| Dashboard | Sem o título abaixo do topo; relógio num cartão transparente com o calendário do mês (ícone, assunto e cor de cada mês, lista única em `views/dashboard.py`); saem Registros de entradas e Alertas de estoque; entram Saídas de hoje (ao vivo, com ontem) e Quem mais retira material (ranking do mês sem ferramentas, passando 1º, 2º…; `services/dashboard_destaques.py`, rota `/painel/destaques`) | religar |
+| Dashboard | Cartões, Distribuição por categoria, Ferramentas em Custódia e o modal de baixa na cor do menu (`css/dashboard.css`); Distribuição por categoria atualiza sozinha a cada minuto (`dashboard/_categorias_palco.html`, rota `/painel/categorias`) | religar |
+| Ferramentas em Custódia | Cartões todos da mesma altura (galeria fixa com setas e pontinhos até 8, textos numa linha) | religar |
+| Baixa de ferramenta | Mais rápida: o push para os celulares sai em segundo plano (`GalintNotifyService._send_push_sem_esperar`); o modal fecha assim que a baixa dá certo | religar |
+
+**Pedidos anotados e ainda não feitos:**
+- menu lateral sem "Setor Almoxarifado"; botão ☰ que recolhe o menu para o topo; foto do usuário no topo com o menu do usuário;
+- Usuários no padrão novo (responsivo, pensando no app);
+- Estoque: avaliar e remover a Central de Operações; Projeção de compras, Editor de Etiquetas, Categorias e Grupos de itens no padrão da Documentos Fiscais; ícones e contador de Itens cadastrados; conferir contagem de embalagem × unidade;
+- Central Analítica e Financeiro no padrão novo, e **auditoria dos valores** (investido = atual + consumido; ex.: Material Elétrico com consumido de R$ 786.999,98 contra investido de R$ 142.140,94), alinhando XLS e PDF. Precisa do banco real (backup da outra máquina).
+
+Testes: `tests/test_dashboard_destaques.py`. Suíte em 02/12: 253 passed, 1 skipped; `test_pdf_with_several_nfs_becomes_one_reading_per_nf` continua falhando de vez em quando (igual ao código anterior).
+
+## Atualização de 01/12/2026 (páginas leves, Ferramentas numa página e app 2.8.0)
+
+Pedido do usuário: Sobre "o máximo lúcida e direta", Assistente fora do sistema, Rede e Telegram fora das configurações, Backup e ConversionEngine numa página com abas, Ferramentas (kits, auditoria e reparo) numa página só, tudo no design da página de Documentos Fiscais, leve e seguindo a Aparência; nos Avisos do app, compartilhar de novo a saída, retirada ou devolução e procurar pelo dia; e o app mudar de cor junto com o site.
+
+### Resumo
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Assistente | Saiu do menu e do `base.html` (o aviso que ele ligava nem existia mais) | religar |
+| Configurações | Rede e Telegram fora: rotas 404 e links somem (`modulos_em_espera.py`). O Telegram volta com `GALINT_TELEGRAM_ATIVO=true` | religar |
+| Backup e ConversionEngine | Uma entrada no menu, duas abas (`config/_abas_dados.html`), padrão claro (`galint-dados.css`); os `id` dos scripts são os mesmos | religar |
+| Sobre | De 1.170 linhas escuras para cinco abas curtas: O GALINT, Categorias, Projeção, Documentos, Documentação | religar |
+| Ferramentas | Uma página, `/ferramentas/`, com abas Colaboradores (Central de Kits + Auditar Ferramentas pela matrícula), Em reparo e Perdas e quebras (`services/ferramentas_painel.py`). Os endereços antigos levam para lá com os filtros; detalhes de kit, custódia e reparo continuam onde estavam | religar |
+| Documentação | `/documentacao/central-kits`, `/documentacao/percentual-movimentos` e a ajuda do ConversionEngine davam 404 desde 08/05 (arquivos foram para `docs/operacao/`) | religar |
+| Avisos (servidor) | `GET /api/mobile/notifications/inbox?data=AAAA-MM-DD` e `GET /api/mobile/notifications/inbox/<id>/compartilhar` (mensagem dos registros, com a hora do movimento) | religar |
+| App 2.8.0 (código 43) | Botão Compartilhar nos avisos de saída, retirada e devolução; Avisos por dia e busca; a cor acompanha a Aparência sem fechar o app | APK |
+
+**Peças novas de `galint-form.css`:** `gf-stats` (faixa de números), `gf-chip`, `gf-note`, `gf-panel-head`, `gf-toolbar`, `gf-details`.
+
+**Páginas que ainda ficaram escuras** (varredura com o Edge em 01/12, % da área de conteúdo com fundo escuro):
+- **Quase inteiras:** Documentação, Central de Operações, Painel Espelho, Central Analítica e relatórios, Usuários, Fornecedores, Guia de unidades dinâmicas, Resumo Mensal (início), Registro de Saída, Devolução e Saída fracionada (`/movimentos/*/page`), Categorias.
+- **Em parte:** Editor de Etiquetas, Financeiro e Consumo, Retirada de Ferramentas, Relatórios de Ferramentas, Laboratório de Lojas, `/backups/`.
+- **Detalhes com código (não varridos pela tela):** a custódia do colaborador (`tool_custody/detail.html`) é escura; kit e reparo têm pouco escuro.
+
+Testes: `tests/test_paginas_01122026.py` e `tests/test_avisos_compartilhar.py`. Suíte em 01/12: 251 passed, 1 skipped. O `test_pdf_with_several_nfs_becomes_one_reading_per_nf` falha de vez em quando também no código anterior (2 em 6 rodadas).
+
+## Atualização de 27/11/2026
+
+Tudo o que mudou neste dia no servidor e no app (galint-mobile 2.6.0 → 2.7.0). Cada linha traz o pedido ou o erro que originou a mudança. O detalhe do app está em `galint-mobile/CHANGELOG.md`. Valem as mesmas regras de 26/11: Python, rotas e banco só depois de religar; templates na hora.
+
+### Resumo
+
+| Área | O que mudou | Commit | Vale |
+| --- | --- | --- | --- |
+| Ler NF | Lê a NFC-e (cupom eletrônico da Obramax/BMB) e casa as linhas com o que já entrou com a mesma NF | 9ab5a2a0 | religar |
+| Estoque | CORRIGIR da saída em dobro: origem cabia em 20 caracteres e o modal mostrava "0 → 432" | 204d33af | religar |
+| App 2.6.0 | Retirada e pesquisa de material por voz (🎤): código ditado, "20 amperes", "fio de 2 e meio", abreviações | app 9fae526 | APK |
+| App 2.6.1 | Comandos de voz: "retirada lâmpada bolbo 9w kian 6 unidades" abre a Retirada com o item e a quantidade; toque no item dá Retirada, Devolução ou Alteração | app c81fef9 | APK |
+| App 2.6.2 | Quem retira e o local ditos no comando ("retirada por Gláucia de 5 papel toalhas para local das áreas comuns"); "5 pacotes ou 5 unidades?" | app 132b65d | APK |
+| Custódia | Comando "custódia" no app e rota `GET /api/mobile/custodia` (com quem está cada ferramenta, mesma conta da página Custódia) | 024e0d56, app 132b65d | religar + APK |
+| Devolução no app | Tela Devolução sem o painel da custódia do dia; "Concluir" volta para onde a devolução começou (abria a Devolução por cima da tela inicial) | app 132b65d | APK |
+| Devolução no app | Recusa diz o motivo: "Já devolvida: a última retirada (1 unidade, ISAQUE GABRIEL, 07/08/2026) voltou em 04/09/2026."; devolução por outra pessoa abate a retirada de quem retirou | 024e0d56 | religar |
+| Plantão | Usuários: "Plantão __ às __" (07:00–19:00 já ligado para quem tem "App só de retirada"); login do app só dentro do plantão; token vence no fim; todo pedido depois do fim é recusado | 5c4344ae | religar |
+| Login do app | Pelo nome, sem acento ("isaias" = ISAÍAS); nome → senha → digital para quem tem plantão; app sai sozinho às 19h | 5c4344ae, app 994b829 | religar + APK |
+| App 2.7.1 e 2.7.2 | 🎤 na câmera ("Mais um item" → Falar). A escuta própria da 2.7.1 (modal "Ouvindo…") foi rejeitada pelo usuário e a 2.7.2 voltou à janela do Google | app 5f8a479, b101e99 | APK |
+
+### Plantão e login pelo nome (5c4344ae, app 2.7.0)
+
+Pedido do usuário, para os celulares da supervisão e da zeladoria: "o login dele seja pelo primeiro nome… todos eles são plantonista 12 por 36, pegam de 07h às 19h; sempre que encerrar essa carga horária o sistema deslogará o usuário, para ninguém usar o usuário dele".
+
+**Onde fica cada parte:**
+- **Regra:** `galint_flask/services/plantao.py`.
+  - Há 30 min de folga antes do início.
+  - Plantão que vira a noite ("19:00" às "07:00") também vale.
+  - Campo vazio = sem plantão.
+- **Colunas:** `usuarios.plantao_inicio` / `plantao_fim`, criadas pelo `schema_compat` ao religar. Na criação, recebem 07:00–19:00 uma vez para RAPHAEL, ISAÍAS, FELIPE e ANDERSON.
+
+**O que acontece no login e no uso:**
+- **Login:** fora do plantão, `POST /api/mobile/login` responde "Fora do seu plantão (07h às 19h).".
+- **Dentro do plantão:**
+  - o token (JWT) e a sessão vencem no fim do plantão;
+  - o app recebe `plantao.ate` e sai sozinho nessa hora.
+- **Depois do fim:** `token_required` e `mobile_login_required` respondem "Plantão encerrado.", mesmo com o app aberto ou desatualizado.
+- **Nome no login:** primeiro o nome inteiro, depois o primeiro nome, depois o trecho, sem diferença de acento. Dois iguais (JÚLIO) pedem o nome completo.
+- **Digital (app 2.7.0), para quem tem plantão:**
+  - confirma a senha;
+  - sem leitor, entra direto;
+  - o cofre "Entrar com digital" é apagado, porque o celular é dividido.
+
+Testes: `tests/test_mobile_plantao_login.py`, `tests/test_mobile_custodia.py` e `tests/test_mobile_return_fraction.py`. Suíte em 27/11: 181 passed, 1 skipped.
+
 ## Atualização de 26/11/2026
 
 Tudo o que mudou neste dia no site, no servidor e no app (galint-mobile 2.4.1 → 2.5.2). Cada parte traz:
@@ -1091,5 +1182,4 @@ Existe uma observação prática importante neste workspace:
 ## Direção atual do produto
 
 GALINT hoje é uma plataforma operacional de almoxarifado com rastreabilidade real de entrada, fornecedor, documento e custódia. O foco deixou de ser apenas cadastrar saldo e passou a ser manter contexto, prova operacional e continuidade entre estoque, financeiro, auditoria e mobile.
-
 

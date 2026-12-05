@@ -111,8 +111,6 @@ def test_custodia_desconhecida_vira_todos(monkeypatch):
     _kits_falsos(monkeypatch, chamadas)
     ferramentas_painel.colaboradores(custodia="qualquer", employees=[])
     assert chamadas[0]["custody_filter"] == "todos"
-
-
 def test_nome_do_colaborador_abre_a_mesma_ficha_do_botao_de_custodia():
     template = Path(__file__).parents[1] / "galint_flask" / "templates" / "ferramentas" / "index.html"
     html = template.read_text(encoding="utf-8")

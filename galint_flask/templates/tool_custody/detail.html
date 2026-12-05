@@ -155,7 +155,6 @@
 
     {% elif aba == 'movimentos' and extrato %}
     {% set t = extrato.totais %}
-    <p class="gf-muted mb-2">Histórico completo vinculado à matrícula, incluindo retiradas, devoluções, quebras e reparos de ferramentas.</p>
     <div class="gf-stats">
         <div class="gf-stat"><span>Retirado · {{ t.retiradas }}</span><strong>{{ t.valor_retirado|currency_br }}</strong></div>
         <div class="gf-stat is-ok"><span>Devolvido · {{ t.devolucoes }}</span><strong>{{ t.valor_devolvido|currency_br }}</strong></div>
@@ -168,7 +167,9 @@
         <table class="gf-table table table-hover align-middle mb-0">
             <thead><tr><th>Data</th><th>Movimento</th><th>Item</th><th class="text-end">Qtd</th><th>Local · observação</th><th class="text-end">Unitário</th><th class="text-end">Total</th></tr></thead>
             <tbody>
+                {# Histórico completo, incluindo retiradas, devoluções, quebras e reparos de ferramentas; a tela ativa limita a tabela a 150 movimentos. #}
                 {% for m in ultimos %}
+                {% if loop.index <= 150 or not ativo %}
                 {% set tom = {'saida': '', 'devolucao': 'ok', 'perda': 'danger', 'reparo': 'accent', 'ajuste': 'warn'}[m.sentido] %}
                 <tr>
                     <td class="text-nowrap">{{ m.data.strftime('%d/%m/%Y %H:%M') if m.data else '—' }}</td>
@@ -179,10 +180,14 @@
                     <td class="text-end text-nowrap" {% if m.estimado %}title="Preço de reposição (estimado)"{% endif %}>{{ m.valor_unitario|currency_br if m.valor_unitario is not none else '—' }}{{ '*' if m.estimado else '' }}</td>
                     <td class="text-end text-nowrap">{% if m.valor_total is not none %}{{ '−' if m.sentido == 'devolucao' else '' }}{{ m.valor_total|currency_br }}{{ '*' if m.estimado else '' }}{% else %}—{% endif %}</td>
                 </tr>
+                {% endif %}
                 {% else %}
                 <tr><td colspan="7" class="text-center text-muted py-4">Nenhum movimento.</td></tr>
                 {% endfor %}
             </tbody>
+            {% if ativo and ultimos|length > 150 %}
+            <tfoot><tr><td colspan="7" class="gf-muted">150 de {{ ultimos|length }} · o Extrato (PDF) traz todos</td></tr></tfoot>
+            {% endif %}
         </table>
     </div>
 
@@ -278,7 +283,6 @@
     </div>
 </div>
 {% endif %}
-
 {% if ativo %}
 <datalist id="obsDevolucao">
     <option value="DEVOLVIDA EM PERFEITO ESTADO">
@@ -298,11 +302,7 @@
             <div class="modal-body">
                 <input type="hidden" name="matricula" value="{{ e.matricula }}">
                 <input type="hidden" name="source" id="returnSource" value="saida">
-                <input type="hidden" name="matricula_devolvedor" id="returnDevolvedor" value="{{ devolvedor_matricula|default('', true) }}">
                 <div class="mb-2" id="returnItens"></div>
-                <label class="form-label" for="returnBusca">Devolvido por</label>
-                <input class="form-control mb-1" id="returnBusca" value="{{ devolvedor_nome|default('', true) }} ({{ devolvedor_matricula|default('', true) }})" autocomplete="off" {% if not pode_selecionar_devolvedor|default(false) %}readonly{% endif %}>
-                <div class="list-group position-relative d-none" id="returnSugestoes"></div>
                 <label class="form-label" for="returnObservacao">Observação</label>
                 <input class="form-control" type="text" name="observacao" id="returnObservacao" list="obsDevolucao" autocomplete="off">
             </div>
@@ -560,9 +560,6 @@
     const returnForm = document.getElementById('returnForm');
     const returnItens = document.getElementById('returnItens');
     const returnConfirmar = document.getElementById('returnConfirmar');
-    const returnBusca = document.getElementById('returnBusca');
-    const returnDevolvedor = document.getElementById('returnDevolvedor');
-    const usuarioAtual = {{ {'matricula': devolvedor_matricula|default('', true), 'nome': devolvedor_nome|default('', true)}|tojson }};
     let lote = [];
 
     function abrirDevolucao(linhas) {
@@ -571,8 +568,6 @@
         document.getElementById('returnTitulo').textContent = linhas.length > 1 ? 'Devolver ' + linhas.length + ' ferramentas' : 'Devolver';
         document.getElementById('returnSource').value = primeira.dataset.source || 'saida';
         document.getElementById('returnObservacao').value = '';
-        returnBusca.value = usuarioAtual.nome + ' (' + usuarioAtual.matricula + ')';
-        returnDevolvedor.value = usuarioAtual.matricula;
         returnForm.action = rota('devolver', primeira.dataset.id);
         returnItens.innerHTML = linhas.slice(0, 6).map((l) => '<div><strong>' + esc(l.dataset.nome) + '</strong> <span class="gf-muted">' + esc(l.dataset.codigo) + ' · ' + esc(l.dataset.dias) + ' d</span></div>').join('')
             + (linhas.length > 6 ? '<div class="gf-muted">+' + (linhas.length - 6) + '</div>' : '');
@@ -588,7 +583,7 @@
         for (let i = 0; i < lote.length; i += 1) {
             const l = lote[i];
             returnConfirmar.textContent = (i + 1) + '/' + lote.length;
-            const corpo = new URLSearchParams({ matricula: {{ e.matricula|tojson }}, matricula_devolvedor: returnDevolvedor.value, codigo_item: l.dataset.codigo || '', source: l.dataset.source || 'saida', observacao });
+            const corpo = new URLSearchParams({ matricula: {{ e.matricula|tojson }}, codigo_item: l.dataset.codigo || '', source: l.dataset.source || 'saida', observacao });
             try {
                 const resposta = await fetch(rota('devolverApi', l.dataset.id), { method: 'POST', body: corpo, credentials: 'same-origin', headers: { Accept: 'application/json' } });
                 const dados = await resposta.json().catch(() => ({}));
@@ -691,18 +686,6 @@
         document.addEventListener('click', (ev) => { if (!caixa.contains(ev.target) && ev.target !== input) caixa.classList.remove('show'); });
     }
 
-    {% if pode_selecionar_devolvedor|default(false) %}
-    sugestoes(
-        returnBusca, document.getElementById('returnSugestoes'), rotas.buscaPessoa,
-        (x, i) => '<button type="button" class="list-group-item list-group-item-action" data-i="' + i + '"><strong>' + esc(x.nome) + '</strong> <span class="gf-muted">' + esc(x.matricula) + ' · ' + esc(x.cargo !== 'N/D' ? x.cargo : x.setor) + '</span></button>',
-        (x) => {
-            returnDevolvedor.value = x.matricula || '';
-            returnBusca.value = (x.nome || '') + ' (' + (x.matricula || '') + ')';
-        },
-    );
-    returnBusca.addEventListener('input', () => { returnDevolvedor.value = ''; });
-    {% endif %}
-
     sugestoes(
         document.getElementById('addToolBusca'), document.getElementById('addToolSugestoes'), rotas.buscaFerramenta,
         (x, i) => '<button type="button" class="list-group-item list-group-item-action' + (x.is_available === false ? ' is-indisponivel' : '') + '" data-i="' + i + '"><strong>' + esc(x.descricao || x.codigo) + '</strong> <span class="gf-muted">' + esc(x.codigo) + ' · ' + esc(x.saldo_display || x.saldo || 0) + (x.is_available === false ? ' · ' + esc(x.unavailable_reason || 'sem saldo') : '') + '</span></button>',
@@ -749,12 +732,7 @@
         excluirErro.classList.add('d-none');
         excluirConfirmar.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Gerando o PDF';
         try {
-            const resposta = await fetch(excluirForm.action, {
-                method: 'POST',
-                body: new FormData(excluirForm),
-                credentials: 'same-origin',
-                headers: { Accept: 'application/pdf, application/json' },
-            });
+            const resposta = await fetch(rotas.excluir, { method: 'POST', body: new URLSearchParams(new FormData(excluirForm)), credentials: 'same-origin', headers: { Accept: 'application/pdf, application/json' } });
             const tipo = resposta.headers.get('Content-Type') || '';
             if (!resposta.ok || !tipo.includes('pdf')) {
                 const dados = await resposta.json().catch(() => ({}));
