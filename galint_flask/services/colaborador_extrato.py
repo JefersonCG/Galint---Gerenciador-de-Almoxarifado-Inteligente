@@ -62,6 +62,7 @@ class Movimento:
     valor_total: float | None = None
     fonte_valor: str = "Sem valor"
     colaborador: str = ""
+    ex_funcionario: bool = False
 
     @property
     def quantidade_txt(self) -> str:
@@ -81,6 +82,7 @@ class Extrato:
     cargo: str
     setor: str
     movimentos: list[Movimento] = field(default_factory=list)
+    ex_funcionario: bool = False
 
     def _soma(self, sentido: str) -> float:
         return round(sum(m.valor_total or 0.0 for m in self.movimentos if m.sentido == sentido), 2)
@@ -161,6 +163,7 @@ def montar_extrato(matricula: str) -> Extrato | None:
         nome=usuario.nome or usuario.matricula,
         cargo=usuario.cargo or "",
         setor=usuario.setor or "",
+        ex_funcionario=bool(usuario.excluido),
     )
     movimentos = extrato.movimentos
 
@@ -264,6 +267,7 @@ def montar_extrato_geral(inicio: date, fim: date) -> Extrato:
         for movimento in individual.movimentos:
             if movimento.data and inicio_dt <= movimento.data < fim_exclusivo:
                 movimento.colaborador = identificacao
+                movimento.ex_funcionario = bool(usuario.excluido)
                 extrato.movimentos.append(movimento)
 
     extrato.movimentos.sort(key=lambda movimento: (movimento.data or datetime.min, movimento.colaborador))
@@ -312,7 +316,12 @@ def gerar_pdf(
         Spacer(1, 0.25 * cm),
         Paragraph(
             "<b>Todos os colaboradores</b>" if mostrar_colaborador else
-            f"<b>{escape(extrato.nome)}</b> · matrícula {escape(extrato.matricula)}"
+            (
+                f'<font color="#dc2626"><b>X {escape(extrato.nome)}</b></font>'
+                '<br/><font color="#dc2626" size="7">Ex-funcionário</font>'
+                if extrato.ex_funcionario else f"<b>{escape(extrato.nome)}</b>"
+            )
+            + (f" · matrícula {escape(extrato.matricula)}" if extrato.matricula else "")
             + (f" · {escape(extrato.cargo)}" if extrato.cargo else "")
             + (f" · {escape(extrato.setor)}" if extrato.setor else ""),
             normal,
@@ -363,7 +372,13 @@ def gerar_pdf(
         sinal = "-" if m.sentido == "devolucao" and m.valor_total else ""
         linha = [TimeService.format_local(m.data, "%d/%m/%Y %H:%M") if m.data else "—"]
         if mostrar_colaborador:
-            linha.append(Paragraph(escape(m.colaborador), corpo))
+            nome_colaborador = escape(m.colaborador)
+            if m.ex_funcionario:
+                nome_colaborador = (
+                    f'<font color="#dc2626"><b>X {nome_colaborador}</b></font>'
+                    '<br/><font color="#dc2626" size="6">Ex-funcionário</font>'
+                )
+            linha.append(Paragraph(nome_colaborador, corpo))
         linha += [
             Paragraph(escape(m.tipo), corpo),
             m.codigo,

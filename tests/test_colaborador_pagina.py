@@ -131,8 +131,47 @@ def test_excluded_page_has_no_actions():
         )
     assert chamados == []
     assert "Excluído em 02/12/2026 10:00" in html
+    assert "colab-nome-excluido" in html and "Ex-funcionário" in html
+    assert "bi-x-lg" in html
     assert 'data-acao="devolver"' not in html and "Gerar PDF e excluir" not in html
     assert "Relatório retiradas/devoluções" in html
+
+
+def test_tools_page_lists_former_employee_separately_from_exit_search(app, monkeypatch):
+    from flask_login import LoginManager
+
+    from galint_flask.services import ferramentas_painel
+    from galint_flask.services.tool_custody_service import tool_custody_service
+    from galint_flask.views import ferramentas as ferramentas_view
+
+    felipe = db.session.get(Usuario, "8442390562553")
+    felipe.excluido_em = datetime(2026, 12, 2, 10, 0)
+    db.session.commit()
+
+    app.register_blueprint(ferramentas_view.blueprint)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
+    monkeypatch.setattr(tool_custody_service, "get_all_employees_with_tools", lambda: [])
+    monkeypatch.setattr(ferramentas_painel, "perdas_e_quebras", lambda: [])
+    monkeypatch.setattr(ferramentas_painel, "resumo", lambda *_args, **_kwargs: {
+        "colaboradores": 0, "ferramentas": 0, "alertas": 0, "devolucoes_hoje": 0,
+        "reparo_abertos": 0, "perdas": 0, "perdas_valor": 0,
+    })
+    monkeypatch.setattr(ferramentas_painel, "colaboradores", lambda **_kwargs: {
+        "grupos": [], "linhas": [], "bolsas": 0, "valor_total": 0,
+    })
+    contexto = {}
+    monkeypatch.setattr(
+        "flask.render_template",
+        lambda _template, **kwargs: contexto.update(kwargs) or "ok",
+    )
+
+    response = app.test_client().get("/ferramentas/?aba=colaboradores&historico_busca=FELI")
+
+    assert response.status_code == 200
+    assert contexto["historico_busca"] == "FELI"
+    assert [usuario.matricula for usuario in contexto["ex_colaboradores"]] == ["8442390562553"]
+    assert Usuario.ativos().filter_by(matricula="8442390562553").first() is None
 
 
 @pytest.mark.parametrize("pode_gerir", [True, False])
@@ -226,6 +265,26 @@ def test_statement_has_every_step_once_with_values(app):
     assert t["sem_valor"] == 2  # a escada não tem preço
     pdf = colaborador_extrato.gerar_pdf(extrato, gerado_por="JEFERSON & CIA <ADM>")
     assert pdf.startswith(b"%PDF") and len(pdf) > 1500
+
+
+def test_former_employee_is_identified_in_individual_and_general_reports(app):
+    import pypdfium2 as pdfium
+
+    felipe = db.session.get(Usuario, "8442390562553")
+    felipe.excluido_em = datetime(2026, 12, 2, 10, 0)
+    db.session.commit()
+
+    individual = colaborador_extrato.montar_extrato(felipe.matricula)
+    assert individual.ex_funcionario is True
+    individual_pdf = colaborador_extrato.gerar_pdf(individual)
+    individual_text = "\n".join(page.get_textpage().get_text_range() for page in pdfium.PdfDocument(individual_pdf))
+    assert "X FELIPE" in individual_text and "Ex-funcionário" in individual_text
+
+    geral = colaborador_extrato.montar_extrato_geral(date(2026, 11, 10), date(2026, 11, 12))
+    assert geral.movimentos and all(m.ex_funcionario for m in geral.movimentos)
+    geral_pdf = colaborador_extrato.gerar_pdf(geral, mostrar_colaborador=True)
+    geral_text = "\n".join(page.get_textpage().get_text_range() for page in pdfium.PdfDocument(geral_pdf))
+    assert "X FELIPE" in geral_text and "Ex-funcionário" in geral_text
 
 
 def test_statement_pdf_uses_selected_date_interval(app, monkeypatch):

@@ -85,6 +85,7 @@ def excluir_colaborador(matricula: str, *, por: Usuario) -> ResultadoExclusao:
     baixadas = _dar_baixa_nas_ferramentas(matricula, f"Devolução na exclusão do cadastro ({por.nome})")
 
     extrato = montar_extrato(matricula)
+    extrato.ex_funcionario = True
     pdf = gerar_pdf(extrato, titulo="EXTRATO FINAL DO COLABORADOR (CADASTRO EXCLUÍDO)", gerado_por=por.nome)
     nome_arquivo = f"EXTRATO-{_slug(usuario.nome)}-{matricula}-{agora.strftime('%Y%m%d-%H%M')}.pdf"
 

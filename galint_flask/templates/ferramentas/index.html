@@ -147,6 +147,43 @@
         </table>
     </div>
 
+    <details class="gf-panel mt-3" {% if historico_busca %}open{% endif %}>
+        <summary class="fw-semibold" style="cursor: pointer">Histórico de ex-funcionários <span class="gf-chip">{{ ex_colaboradores|length }}{% if ex_colaboradores|length == 100 %}+{% endif %}</span></summary>
+        <form class="gf-toolbar mt-3 mb-2" method="get" action="{{ url_for('ferramentas.index') }}">
+            <input type="hidden" name="aba" value="colaboradores">
+            <label class="visually-hidden" for="ferr-historico-busca">Buscar ex-funcionário</label>
+            <input class="form-control" style="max-width: 24rem" id="ferr-historico-busca" type="search" name="historico_busca" value="{{ historico_busca }}" placeholder="Buscar ex-funcionário por nome ou matrícula">
+            <button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-search me-1"></i>Buscar histórico</button>
+            {% if historico_busca %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('ferramentas.index', aba='colaboradores') }}">Limpar busca</a>{% endif %}
+        </form>
+        {% if ex_colaboradores %}
+        <div class="table-responsive">
+            <table class="gf-table table table-hover align-middle mb-0">
+                <thead><tr><th>Ex-funcionário</th><th>Grupo</th><th>Excluído em</th><th></th></tr></thead>
+                <tbody>
+                    {% for colaborador in ex_colaboradores %}
+                    <tr>
+                        <td>
+                            <a class="ferr-colaborador-ficha text-decoration-none" href="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}" data-workspace-skip="1" title="Abrir ficha e histórico completo">
+                                <span class="fw-bold text-danger"><i class="bi bi-x-lg me-1" aria-hidden="true"></i>{{ colaborador.nome }}</span>
+                                <small class="d-block text-danger">Ex-funcionário</small>
+                            </a>
+                            <span class="gf-muted">{{ colaborador.matricula }}</span>
+                        </td>
+                        <td class="gf-muted">{{ colaborador.setor or '—' }}</td>
+                        <td class="gf-muted">{{ colaborador.excluido_em|datetime_br }}</td>
+                        <td class="text-end"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}" data-workspace-skip="1" title="Abrir histórico"><i class="bi bi-clock-history"></i></a></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="gf-muted mb-0 mt-2">{% if historico_busca %}Nenhum ex-funcionário encontrado nessa busca.{% else %}Nenhum ex-funcionário cadastrado.{% endif %}</p>
+        {% endif %}
+        {% if ex_colaboradores|length == 100 %}<small class="gf-muted d-block mt-2">Mostrando até 100 resultados; use a busca para localizar um cadastro específico.</small>{% endif %}
+    </details>
+
     {% elif aba == 'reparo' %}
     {% set f = filtros %}
     {% set rs = r.reparo %}

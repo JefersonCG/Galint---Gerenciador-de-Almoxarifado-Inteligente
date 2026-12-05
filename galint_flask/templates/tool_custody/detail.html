@@ -15,6 +15,8 @@
     .colab-foto { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: 0 0 44px; }
     .colab-iniciais { display: inline-flex; align-items: center; justify-content: center; background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; }
     .colab-nome { font-size: 1.1rem; font-weight: 700; line-height: 1.2; }
+    .colab-nome-excluido { color: #dc2626; }
+    .colab-status-excluido { display: block; color: #dc2626; font-size: 0.72rem; font-weight: 600; line-height: 1.2; }
     .colab-id .gf-tabs-end { margin-left: auto; display: flex; gap: 6px; }
     .colab-acoes { white-space: nowrap; text-align: right; }
     .colab-acoes .btn { padding: 2px 7px; }
@@ -41,7 +43,8 @@
         <span class="colab-foto colab-iniciais">{{ e.initials }}</span>
         {% endif %}
         <div>
-            <div class="colab-nome">{{ e.nome }}</div>
+            <div class="colab-nome {{ 'colab-nome-excluido' if not ativo else '' }}">{% if not ativo %}<i class="bi bi-x-lg me-1" aria-hidden="true"></i>{% endif %}{{ e.nome }}</div>
+            {% if not ativo %}<small class="colab-status-excluido">Ex-funcionário</small>{% endif %}
             <div class="gf-muted">{{ e.matricula }}{% if e.cargo != 'N/D' %} · {{ e.cargo }}{% endif %}{% if e.setor != 'N/D' %} · {{ e.setor }}{% endif %}</div>
         </div>
         {% if not ativo %}<span class="gf-chip danger">Excluído em {{ excluido_em.strftime('%d/%m/%Y %H:%M') }}</span>{% endif %}

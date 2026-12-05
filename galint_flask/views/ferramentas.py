@@ -13,7 +13,7 @@ from ..services.operation_visual_payload import operation_visual_payload_service
 from ..services.tool_custody_service import tool_custody_service
 from ..utils.time_service import TimeService
 from ..services.users import user_service
-from ..models import Item, RetiradaFerramenta
+from ..models import Item, RetiradaFerramenta, Usuario
 from ..extensions import db
 
 blueprint = Blueprint("ferramentas", __name__, url_prefix="/ferramentas")
@@ -64,6 +64,21 @@ def index():
         }
         contexto["filtros"] = filtros
         contexto["painel"] = ferramentas_painel.colaboradores(**filtros, employees=employees)
+        historico_busca = (request.args.get("historico_busca") or "").strip()
+        ex_colaboradores_query = Usuario.query.filter(Usuario.excluido_em.isnot(None))
+        if historico_busca:
+            termo = f"%{historico_busca}%"
+            ex_colaboradores_query = ex_colaboradores_query.filter(or_(
+                Usuario.nome.ilike(termo),
+                Usuario.matricula.ilike(termo),
+                Usuario.setor.ilike(termo),
+            ))
+        contexto["historico_busca"] = historico_busca
+        contexto["ex_colaboradores"] = (
+            ex_colaboradores_query.order_by(Usuario.excluido_em.desc(), Usuario.nome)
+            .limit(100)
+            .all()
+        )
     elif aba == "reparo":
         filtros = {
             "busca": (request.args.get("busca") or "").strip(),
