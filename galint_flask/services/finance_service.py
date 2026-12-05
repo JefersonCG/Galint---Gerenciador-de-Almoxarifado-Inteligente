@@ -359,19 +359,76 @@ def _coerce_float_or_none(value: object) -> float | None:
         return None
 
 
+def _normalize_packaging_unit_label(value: str | None) -> str:
+    normalized = (value or "").strip().lower()
+    return {
+        "latas": "lata",
+        "rolos": "rolo",
+        "pacotes": "pacote",
+        "caixas": "caixa",
+        "fardos": "fardo",
+        "bombonas": "bombona",
+        "sacos": "saco",
+        "baldes": "balde",
+        "litros": "litro",
+    }.get(normalized, normalized)
+
+
+def _resolve_financial_entry_quantity_unit(
+    entry: FinanceLedgerEntry,
+    *,
+    item: Item | None = None,
+) -> str:
+    item_model = item or getattr(entry, "item", None)
+    stored_unit = (getattr(entry, "unidade_quantidade", None) or "").strip().lower()
+    if item_model is None:
+        return stored_unit or "un"
+
+    inferred_unit = infer_document_quantity_unit_for_item(item_model)
+    packaging_unit = _normalize_packaging_unit_label(getattr(item_model, "tipo_embalagem_novo", None))
+    packaging_factor = float(resolve_packaging_factor(item_model) or 0.0)
+    if (
+        not packaging_unit
+        or _normalize_packaging_unit_label(inferred_unit) != packaging_unit
+        or packaging_factor <= 0.0
+        or abs(packaging_factor - 1.0) <= 1e-6
+        or ignore_packaging_metadata_for_stock(item_model)
+    ):
+        return stored_unit or inferred_unit
+
+    price_unit = _normalize_packaging_unit_label(getattr(entry, "unidade_preco", None))
+    current_unit = _normalize_packaging_unit_label(stored_unit)
+    if not price_unit or price_unit != packaging_unit or current_unit == packaging_unit:
+        return stored_unit or inferred_unit
+
+    quantity = _coerce_float_or_none(getattr(entry, "quantidade", None)) or 0.0
+    unit_price = _coerce_float_or_none(getattr(entry, "valor_unitario", None)) or 0.0
+    total = _coerce_float_or_none(getattr(entry, "valor_total", None)) or 0.0
+    stored_quantity_base = _coerce_float_or_none(getattr(entry, "quantidade_base", None))
+    if quantity <= 0 or unit_price <= 0 or total <= 0:
+        return stored_unit or inferred_unit
+    if abs(total - (quantity * unit_price)) > 0.01:
+        return stored_unit or inferred_unit
+    if stored_quantity_base not in (None, 0.0) and abs(stored_quantity_base - quantity) > 1e-6:
+        return stored_unit or inferred_unit
+
+    return inferred_unit
+
+
 def _resolve_financial_entry_metrics(entry: FinanceLedgerEntry) -> dict[str, float]:
     raw_quantity = _coerce_float_or_none(getattr(entry, "quantidade", None)) or 0.0
     stored_quantity_base = _coerce_float_or_none(getattr(entry, "quantidade_base", None))
     raw_unit_price = _coerce_float_or_none(getattr(entry, "valor_unitario", None))
     stored_unit_price_base = _coerce_float_or_none(getattr(entry, "valor_unitario_base", None))
     raw_total = _coerce_float_or_none(getattr(entry, "valor_total", None))
+    item_model = getattr(entry, "item", None)
 
     normalized_line = _normalize_financial_line(
-        getattr(entry, "item", None),
+        item_model,
         quantity=raw_quantity,
         valor_unitario=raw_unit_price,
         valor_total=raw_total,
-        quantity_unit=getattr(entry, "unidade_quantidade", None),
+        quantity_unit=_resolve_financial_entry_quantity_unit(entry, item=item_model),
         price_unit=getattr(entry, "unidade_preco", None),
     )
     normalized_quantity_base = _coerce_float_or_none(normalized_line.get("quantity_base"))

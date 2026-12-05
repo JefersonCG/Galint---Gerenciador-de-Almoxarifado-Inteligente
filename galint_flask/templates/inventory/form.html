@@ -2977,9 +2977,12 @@
                                         <input class="form-control{{ ' saldo-contavel' if pode_contar_estoque else '' }}" id="saldo_atual" name="saldo_atual" type="number" min="0" step="any"
                                             value="{{ saldo_base_valor }}" readonly{% if pode_contar_estoque %} title="Contagem física"{% endif %}>
                                         {% if pode_contar_estoque %}
-                                        <button class="btn btn-outline-primary" type="button" data-contar-saldo title="Contagem física" aria-label="Editar saldo pela contagem física"><i class="bi bi-pencil"></i></button>
+                                        <button class="btn btn-outline-primary" type="button" data-contar-saldo title="Contagem física" aria-label="Ajustar quantidade pela contagem física"><i class="bi bi-pencil"></i> Ajustar quantidade</button>
                                         {% endif %}
                                     </div>
+                                    <small class="form-text text-muted">
+                                        {% if pode_contar_estoque %}O ajuste é registrado pela contagem física auditada.{% else %}Ajuste de quantidade disponível para administradores e pessoas com permissão de estoque.{% endif %}
+                                    </small>
                                 </div>
 
                                 {% if tem_embalagem %}
@@ -3054,7 +3057,7 @@
                         <div class="d-flex flex-wrap gap-2 justify-content-end">
                             <button class="btn btn-secondary btn-sm" type="button" id="btn-finance-section-edit">
                                 <i class="bi bi-pencil-square me-1"></i>
-                                {% if finance_section_can_edit %}Seção liberada{% else %}Editar seção{% endif %}
+                                {% if finance_section_can_edit %}Valores liberados{% else %}Editar valores{% endif %}
                             </button>
                             <input type="hidden" id="finance_section_edit_enabled" name="finance_section_edit_enabled" value="{{ '1' if finance_section_can_edit else '0' }}">
                             {% if item.codigo and not finance_locked %}
@@ -6684,11 +6687,11 @@ Conversão: 1 saco = 20 quilos</div>
             if (!isExistingItem) {
                 financeSectionEditButton.style.display = 'none';
             } else if (financeSectionCanEdit) {
-                financeSectionEditButton.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Seção liberada';
+                financeSectionEditButton.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Valores liberados';
                 financeSectionEditButton.classList.remove('btn-secondary');
                 financeSectionEditButton.classList.add('btn-primary');
             } else {
-                financeSectionEditButton.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Editar seção';
+                financeSectionEditButton.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Editar valores';
                 financeSectionEditButton.classList.remove('btn-primary');
                 financeSectionEditButton.classList.add('btn-secondary');
             }

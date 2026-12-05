@@ -35,7 +35,12 @@ from ..services.category_catalog import (
 )
 from ..services.config_service import ConfigService
 from ..services import report_export_service
-from ..services.finance_service import _build_document_item_display_metadata, _resolve_internal_content_document_unit, finance_service
+from ..services.finance_service import (
+    _build_document_item_display_metadata,
+    _resolve_financial_entry_quantity_unit,
+    _resolve_internal_content_document_unit,
+    finance_service,
+)
 from ..services.inventory import (
     BASE_ITEM_UNIT_OPTIONS,
     OPERATIONAL_ACTIVITY_OPTIONS,
@@ -1146,6 +1151,11 @@ def _sync_finance_section_snapshot(
         )
         db.session.add(latest_entry)
 
+    snapshot_quantity_unit = (
+        _resolve_financial_entry_quantity_unit(latest_entry, item=item_model)
+        if item_model is not None
+        else (latest_entry.unidade_quantidade or "").strip().lower()
+    )
     latest_entry.fornecedor_id = int(finance_payload["supplier_id"]) if finance_payload.get("supplier_id") else None
     latest_entry.usuario_matricula = usuario_id
     latest_entry.categoria_nome = str(categoria or latest_entry.categoria_nome or "Sem categoria")
@@ -1157,7 +1167,6 @@ def _sync_finance_section_snapshot(
     normalized_snapshot = None
     quantidade_snapshot = float(latest_entry.quantidade or 0.0)
     if item_model is not None and quantidade_snapshot > 0:
-        snapshot_quantity_unit = (latest_entry.unidade_quantidade or "").strip().lower() or infer_document_quantity_unit_for_item(item_model)
         snapshot_price_unit = unidade_preco or infer_price_unit_for_item(item_model)
         try:
             normalized_snapshot = normalize_document_line(
