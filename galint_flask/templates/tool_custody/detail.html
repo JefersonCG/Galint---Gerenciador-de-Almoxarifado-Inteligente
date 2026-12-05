@@ -47,7 +47,6 @@
         {% if not ativo %}<span class="gf-chip danger">Excluído em {{ excluido_em.strftime('%d/%m/%Y %H:%M') }}</span>{% endif %}
         <div class="gf-tabs-end">
             {% if pode_gerir %}
-            <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#reportRangeModal" title="Configurar intervalo do relatório"><i class="bi bi-file-earmark-pdf me-1"></i>Relatório retiradas/devoluções</button>
             {% if ativo %}
             <button class="btn btn-outline-danger btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#excluirModal"><i class="bi bi-person-x me-1"></i>Excluir</button>
             {% endif %}
@@ -245,36 +244,6 @@
     </div>
     {% endif %}
 </div>
-
-{% if pode_gerir %}
-<div class="modal fade" id="reportRangeModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <form class="modal-content gf" method="get" action="{{ url_for('tool_custody.employee_statement_pdf', matricula=e.matricula) }}">
-            <div class="modal-header">
-                <div class="gf-title mb-0"><i class="bi bi-calendar-range me-1"></i>Período do relatório</div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-            </div>
-            <div class="modal-body">
-                <p class="gf-muted mb-3">Escolha as datas inicial e final para incluir retiradas, devoluções e ocorrências.</p>
-                <div class="row g-2">
-                    <div class="col-sm-6">
-                        <label class="form-label" for="reportDateStart">Data inicial</label>
-                        <input class="form-control" type="date" id="reportDateStart" name="data_inicio" value="{{ relatorio_inicio_padrao|default('', true) }}" required>
-                    </div>
-                    <div class="col-sm-6">
-                        <label class="form-label" for="reportDateEnd">Data final</label>
-                        <input class="form-control" type="date" id="reportDateEnd" name="data_fim" value="{{ relatorio_fim_padrao|default('', true) }}" required>
-                    </div>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório</button>
-            </div>
-        </form>
-    </div>
-</div>
-{% endif %}
 
 {% if ativo %}
 <datalist id="obsDevolucao">

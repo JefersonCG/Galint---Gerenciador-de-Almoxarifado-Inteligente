@@ -137,6 +137,48 @@ def employee_statement_pdf(matricula: str):
     return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome, max_age=0)
 
 
+@bp.route("/relatorio-geral.pdf")
+@login_required
+def all_employees_statement_pdf():
+    """Gera relatório do período para todos os colaboradores, incluindo ferramentas pendentes."""
+    from ..services.colaborador_extrato import gerar_pdf, montar_extrato_geral
+
+    if not getattr(current_user, "is_admin", False):
+        flash("Só administradores geram o relatório geral com valores.", "warning")
+        return redirect(url_for("ferramentas.index"))
+    inicio_texto = str(request.args.get("data_inicio") or "").strip()
+    fim_texto = str(request.args.get("data_fim") or "").strip()
+    try:
+        inicio = date.fromisoformat(inicio_texto)
+        fim = date.fromisoformat(fim_texto)
+    except ValueError:
+        flash("Informe uma data inicial e uma data final válidas para o relatório.", "warning")
+        return redirect(url_for("ferramentas.index"))
+    if inicio > fim:
+        flash("A data inicial do relatório não pode ser posterior à data final.", "warning")
+        return redirect(url_for("ferramentas.index"))
+
+    extrato = montar_extrato_geral(inicio, fim)
+    pendencias = [
+        {
+            **ferramenta,
+            "colaborador": f"{funcionario.get('nome') or funcionario.get('matricula')} ({funcionario.get('matricula')})",
+        }
+        for funcionario in tool_custody_service.get_all_employees_with_tools()
+        for ferramenta in funcionario.get("tools", [])
+    ]
+    periodo = f"{inicio.strftime('%d/%m/%Y')} a {fim.strftime('%d/%m/%Y')}"
+    pdf = gerar_pdf(
+        extrato,
+        titulo=f"RELATÓRIO GERAL DE FERRAMENTAS · {periodo}",
+        gerado_por=getattr(current_user, "nome", None),
+        mostrar_colaborador=True,
+        pendencias_abertas=pendencias,
+    )
+    nome = f"RELATORIO-GERAL-FERRAMENTAS-{inicio:%Y%m%d}-{fim:%Y%m%d}.pdf"
+    return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome, max_age=0)
+
+
 @bp.route("/funcionario/<matricula>/excluir", methods=["POST"])
 @login_required
 def employee_delete(matricula: str):

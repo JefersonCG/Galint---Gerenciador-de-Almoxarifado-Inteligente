@@ -11,6 +11,7 @@ from ..services import item_lookup_service
 from ..services.inventory import inventory_service
 from ..services.operation_visual_payload import operation_visual_payload_service
 from ..services.tool_custody_service import tool_custody_service
+from ..utils.time_service import TimeService
 from ..services.users import user_service
 from ..models import Item, RetiradaFerramenta
 from ..extensions import db
@@ -50,6 +51,8 @@ def index():
         "aba": aba,
         "resumo": ferramentas_painel.resumo(employees, perdas=perdas),
         "pode_gerir": bool(getattr(current_user, "is_admin", False)),
+        "relatorio_inicio_padrao": TimeService.now_local().date().replace(day=1).isoformat(),
+        "relatorio_fim_padrao": TimeService.now_local().date().isoformat(),
     }
 
     if aba == "colaboradores":

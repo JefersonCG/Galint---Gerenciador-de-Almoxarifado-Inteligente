@@ -5,7 +5,7 @@ melhor distribuir as funções e mesclar as redundantes"; nela, "o editor de cad
 um único lugar"; "fácil excluir do sistema", com "um pdf, completo de tudo que tirou devolveu ... monetizando cada
 passo" antes; escolhas: "some a pessoa, fica o histórico" e ferramenta em custódia "será dado baixa".
 """
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
 import jinja2
@@ -102,10 +102,8 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
     assert "FELIPE" in html
     assert ("Gerar PDF e excluir" in html) is pode_gerir
-    assert ("Relatório retiradas/devoluções" in html) is pode_gerir
-    assert ('id="reportRangeModal"' in html) is pode_gerir
-    assert ('name="data_inicio"' in html) is pode_gerir
-    assert ('name="data_fim"' in html) is pode_gerir
+    assert "Relatório retiradas/devoluções" not in html
+    assert 'id="reportRangeModal"' not in html
     if aba == "ferramentas":
         assert 'data-acao="devolver"' in html and "Remover custódia" not in html and "P/ diária" not in html
         # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); Telegram em espera = sem alertar.
@@ -128,6 +126,33 @@ def test_excluded_page_has_no_actions():
     assert chamados == []
     assert "Excluído em 02/12/2026 10:00" in html
     assert 'data-acao="devolver"' not in html and "Gerar PDF e excluir" not in html
+
+
+@pytest.mark.parametrize("pode_gerir", [True, False])
+def test_main_tools_page_places_the_all_employee_report_in_the_tabs_header(pode_gerir):
+    app, chamados = _ambiente()
+    with app.test_request_context("/ferramentas/?aba=colaboradores"):
+        html = app.jinja_env.get_template("ferramentas/index.html").render(
+            aba="colaboradores",
+            pode_gerir=pode_gerir,
+            resumo={
+                "colaboradores": 0, "ferramentas": 0, "alertas": 0, "devolucoes_hoje": 0,
+                "reparo_abertos": 0, "perdas": 0, "perdas_valor": 0,
+            },
+            filtros={"busca": "", "grupo": "todos", "custodia": "todos", "so_pendencias": False},
+            painel={"grupos": [], "linhas": []},
+            relatorio_inicio_padrao="2026-12-01",
+            relatorio_fim_padrao="2026-12-04",
+        )
+    assert chamados == []
+    assert ("Relatório retiradas/devoluções" in html) is pode_gerir
+    assert ('id="reportRangeModal"' in html) is pode_gerir
+    assert ('name="data_inicio"' in html) is pode_gerir
+    assert ('name="data_fim"' in html) is pode_gerir
+    if pode_gerir:
+        tabs = html.split('<nav class="gf-tabs"', 1)[1].split("</nav>", 1)[0]
+        assert tabs.index("gf-tabs-end") < tabs.index("Relatório retiradas/devoluções")
+        assert "todos os colaboradores" in html
 
 
 # ---------- extrato com valores ----------
@@ -222,6 +247,107 @@ def test_statement_pdf_uses_selected_date_interval(app, monkeypatch):
     assert captured["movimentos"] == [("Retirada de ferramenta", datetime(2026, 11, 11).date())]
     assert "11/11/2026 a 11/11/2026" in captured["titulo"]
     assert "RELATORIO-8442390562553-20261111-20261111.pdf" in response.headers["Content-Disposition"]
+
+
+def test_general_statement_includes_all_employees_events_and_pending_tools(app, monkeypatch):
+    from flask_login import LoginManager
+
+    from galint_flask.services import colaborador_extrato
+    from galint_flask.views import tool_custody
+
+    base = datetime(2026, 11, 10, 8, 0)
+    db.session.add_all([
+        Saida(codigo_item="F1", matricula="9840737226325", quantidade=1, data_saida=base + timedelta(days=1)),
+        InventarioEvento(
+            codigo_item="F1", matricula="9840737226325", tipo="quebra_ferramenta", quantidade=1,
+            data_evento=base + timedelta(days=1, hours=1), descricao="Quebra sob responsabilidade",
+        ),
+    ])
+    db.session.commit()
+
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "9840737226325"))
+    pending = [{
+        "matricula": "8442390562553",
+        "nome": "FELIPE",
+        "tools": [{
+            "codigo_item": "F2",
+            "descricao": "ESCADA",
+            "quantidade": 1,
+            "data_saida_formatada": "12/11/2026 08:00",
+            "days_in_use": 22,
+        }],
+    }]
+    monkeypatch.setattr(tool_custody.tool_custody_service, "get_all_employees_with_tools", lambda: pending)
+    captured = {}
+
+    def fake_pdf(extrato, **kwargs):
+        captured["movimentos"] = [(mov.tipo, mov.colaborador) for mov in extrato.movimentos]
+        captured["pendencias"] = kwargs["pendencias_abertas"]
+        captured["titulo"] = kwargs["titulo"]
+        captured["mostrar_colaborador"] = kwargs["mostrar_colaborador"]
+        return b"%PDF-1.4\n"
+
+    monkeypatch.setattr(colaborador_extrato, "gerar_pdf", fake_pdf)
+    response = app.test_client().get(
+        "/controle-ferramentas/relatorio-geral.pdf?data_inicio=2026-11-11&data_fim=2026-11-11"
+    )
+
+    assert response.status_code == 200 and response.mimetype == "application/pdf"
+    assert "Retirada de ferramenta" in [tipo for tipo, _colaborador in captured["movimentos"]]
+    assert "Quebra ou perda" in [tipo for tipo, _colaborador in captured["movimentos"]]
+    responsaveis = {pessoa for _tipo, pessoa in captured["movimentos"]}
+    assert responsaveis == {"JEFERSON DOS SANTOS (9840737226325)", "FELIPE (8442390562553)"}
+    assert captured["pendencias"][0]["colaborador"] == "FELIPE (8442390562553)"
+    assert captured["mostrar_colaborador"] is True
+    assert "11/11/2026 a 11/11/2026" in captured["titulo"]
+    assert "RELATORIO-GERAL-FERRAMENTAS-20261111-20261111.pdf" in response.headers["Content-Disposition"]
+
+
+def test_general_pdf_renders_pending_tools_section(app):
+    from galint_flask.services.colaborador_extrato import gerar_pdf, montar_extrato_geral
+
+    extrato = montar_extrato_geral(date(2026, 11, 10), date(2026, 11, 12))
+    pdf = gerar_pdf(
+        extrato,
+        mostrar_colaborador=True,
+        pendencias_abertas=[{
+            "colaborador": "FELIPE (8442390562553)",
+            "codigo_item": "F2",
+            "descricao": "ESCADA",
+            "quantidade": 1,
+            "data_saida_formatada": "12/11/2026 08:00",
+            "days_in_use": 22,
+        }],
+    )
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1500
+
+
+def test_non_admin_cannot_download_general_statement(app, monkeypatch):
+    from flask import Blueprint
+    from flask_login import LoginManager
+
+    from galint_flask.services import colaborador_extrato
+    from galint_flask.views import tool_custody
+
+    tools = Blueprint("ferramentas", __name__, url_prefix="/ferramentas")
+    tools.add_url_rule("/", "index", lambda: "tools")
+    app.register_blueprint(tools)
+    app.register_blueprint(tool_custody.bp)
+    login_manager = LoginManager(app)
+    login_manager.request_loader(lambda _request: db.session.get(Usuario, "8442390562553"))
+    monkeypatch.setattr(
+        colaborador_extrato, "montar_extrato_geral",
+        lambda *_args: pytest.fail("não-admin não pode montar nem baixar o relatório"),
+    )
+
+    response = app.test_client().get(
+        "/controle-ferramentas/relatorio-geral.pdf?data_inicio=2026-11-01&data_fim=2026-11-30"
+    )
+
+    assert response.status_code == 302
+    assert "/ferramentas/" in response.headers["Location"]
 
 
 def test_web_return_api_passes_selected_returner_and_rejects_spoofing(app, monkeypatch):

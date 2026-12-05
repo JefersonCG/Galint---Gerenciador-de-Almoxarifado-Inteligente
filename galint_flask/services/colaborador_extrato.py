@@ -17,10 +17,12 @@ compra, reposição na unidade base, reposição) × quantidade.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 from io import BytesIO
 from typing import Any
+
+from sqlalchemy import or_
 
 from ..extensions import db
 from ..models import InventarioEvento, Item, RetiradaFerramenta, Saida, Usuario
@@ -59,6 +61,7 @@ class Movimento:
     valor_unitario: float | None = None
     valor_total: float | None = None
     fonte_valor: str = "Sem valor"
+    colaborador: str = ""
 
     @property
     def quantidade_txt(self) -> str:
@@ -225,13 +228,62 @@ def montar_extrato(matricula: str) -> Extrato | None:
     return extrato
 
 
+def montar_extrato_geral(inicio: date, fim: date) -> Extrato:
+    """Consolida os movimentos de todos os colaboradores no período selecionado."""
+    extrato = Extrato(matricula="", nome="Todos os colaboradores", cargo="", setor="")
+    inicio_dt = datetime.combine(inicio, datetime.min.time())
+    fim_exclusivo = datetime.combine(fim + timedelta(days=1), datetime.min.time())
+    matriculas = {
+        matricula
+        for consulta in (
+            db.session.query(Saida.matricula).filter(
+                Saida.data_saida >= inicio_dt, Saida.data_saida < fim_exclusivo
+            ),
+            db.session.query(InventarioEvento.matricula).filter(
+                InventarioEvento.data_evento >= inicio_dt, InventarioEvento.data_evento < fim_exclusivo
+            ),
+            db.session.query(RetiradaFerramenta.matricula).filter(or_(
+                (RetiradaFerramenta.data_retirada >= inicio_dt) & (RetiradaFerramenta.data_retirada < fim_exclusivo),
+                (RetiradaFerramenta.data_devolucao >= inicio_dt) & (RetiradaFerramenta.data_devolucao < fim_exclusivo),
+            )),
+        )
+        for (matricula,) in consulta.distinct().all()
+        if matricula
+    }
+    usuarios = (
+        Usuario.query.filter(Usuario.matricula.in_(matriculas))
+        .order_by(Usuario.nome, Usuario.matricula)
+        .all()
+    ) if matriculas else []
+
+    for usuario in usuarios:
+        individual = montar_extrato(usuario.matricula)
+        if individual is None:
+            continue
+        identificacao = f"{usuario.nome or usuario.matricula} ({usuario.matricula})"
+        for movimento in individual.movimentos:
+            if movimento.data and inicio_dt <= movimento.data < fim_exclusivo:
+                movimento.colaborador = identificacao
+                extrato.movimentos.append(movimento)
+
+    extrato.movimentos.sort(key=lambda movimento: (movimento.data or datetime.min, movimento.colaborador))
+    return extrato
+
+
 def _qtd(valor: float) -> str:
     valor = float(valor or 0.0)
     texto = f"{valor:,.3f}".rstrip("0").rstrip(".") if valor % 1 else f"{int(valor):,}"
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def gerar_pdf(extrato: Extrato, *, titulo: str = "EXTRATO DO COLABORADOR", gerado_por: str | None = None) -> bytes:
+def gerar_pdf(
+    extrato: Extrato,
+    *,
+    titulo: str = "EXTRATO DO COLABORADOR",
+    gerado_por: str | None = None,
+    mostrar_colaborador: bool = False,
+    pendencias_abertas: list[dict[str, Any]] | None = None,
+) -> bytes:
     """PDF completo: totais em R$ e cada movimento com valor unitário e total."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
@@ -259,6 +311,7 @@ def gerar_pdf(extrato: Extrato, *, titulo: str = "EXTRATO DO COLABORADOR", gerad
         Paragraph(get_company_header_html(), centro),
         Spacer(1, 0.25 * cm),
         Paragraph(
+            "<b>Todos os colaboradores</b>" if mostrar_colaborador else
             f"<b>{escape(extrato.nome)}</b> · matrícula {escape(extrato.matricula)}"
             + (f" · {escape(extrato.cargo)}" if extrato.cargo else "")
             + (f" · {escape(extrato.setor)}" if extrato.setor else ""),
@@ -300,13 +353,18 @@ def gerar_pdf(extrato: Extrato, *, titulo: str = "EXTRATO DO COLABORADOR", gerad
         historia.append(Paragraph("* preço de reposição (pesquisa de mercado), sem NF de compra.", corpo))
     historia.append(Spacer(1, 0.35 * cm))
 
-    cabecalho = ["Data", "Movimento", "Código", "Descrição", "Qtd", "Local · observação", "Unitário", "Total"]
+    cabecalho = ["Data"]
+    if mostrar_colaborador:
+        cabecalho.append("Colaborador")
+    cabecalho += ["Movimento", "Código", "Descrição", "Qtd", "Local · observação", "Unitário", "Total"]
     linhas: list[list[Any]] = [cabecalho]
     for m in extrato.movimentos:
         extra = escape(" · ".join(p for p in (m.local, m.observacao) if p and p != "-"))
         sinal = "-" if m.sentido == "devolucao" and m.valor_total else ""
-        linhas.append([
-            TimeService.format_local(m.data, "%d/%m/%Y %H:%M") if m.data else "—",
+        linha = [TimeService.format_local(m.data, "%d/%m/%Y %H:%M") if m.data else "—"]
+        if mostrar_colaborador:
+            linha.append(Paragraph(escape(m.colaborador), corpo))
+        linha += [
             Paragraph(escape(m.tipo), corpo),
             m.codigo,
             Paragraph(escape(m.descricao), corpo),
@@ -314,29 +372,78 @@ def gerar_pdf(extrato: Extrato, *, titulo: str = "EXTRATO DO COLABORADOR", gerad
             Paragraph(extra, corpo),
             (moeda(m.valor_unitario) + ("*" if m.estimado else "")) if m.valor_unitario is not None else "—",
             (sinal + moeda(m.valor_total) + ("*" if m.estimado else "")) if m.valor_total is not None else "—",
-        ])
-    linhas.append(["", "", "", "", "", Paragraph("<b>Ficou com o colaborador</b> (retirado − devolvido)", corpo), "",
-                   moeda(t["valor_liquido"])])
+        ]
+        linhas.append(linha)
+    if mostrar_colaborador:
+        linhas.append(["", "", "", "", "", "", Paragraph("<b>Saldo líquido</b> (retirado − devolvido)", corpo), "",
+                       moeda(t["valor_liquido"])])
+    else:
+        linhas.append(["", "", "", "", "", Paragraph("<b>Ficou com o colaborador</b> (retirado − devolvido)", corpo), "",
+                       moeda(t["valor_liquido"])])
 
+    larguras = (
+        [2.2, 3.8, 2.5, 2.1, 5.2, 1.4, 4.7, 2.0, 2.2]
+        if mostrar_colaborador else [2.5, 3.2, 2.8, 6.8, 1.9, 5.8, 2.2, 2.4]
+    )
     tabela = Table(
         linhas,
-        colWidths=[2.5 * cm, 3.2 * cm, 2.8 * cm, 6.8 * cm, 1.9 * cm, 5.8 * cm, 2.2 * cm, 2.4 * cm],
+        colWidths=[largura * cm for largura in larguras],
         repeatRows=1,
     )
+    indice_qtd = 5 if mostrar_colaborador else 4
+    indice_valores = 7 if mostrar_colaborador else 6
     tabela.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1f2937")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 7.5),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("ALIGN", (4, 1), (4, -1), "RIGHT"),
-        ("ALIGN", (6, 0), (7, -1), "RIGHT"),
+        ("ALIGN", (indice_qtd, 1), (indice_qtd, -1), "RIGHT"),
+        ("ALIGN", (indice_valores, 0), (-1, -1), "RIGHT"),
         ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
         ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#f5f6f8")]),
-        ("FONTNAME", (7, -1), (7, -1), "Helvetica-Bold"),
+        ("FONTNAME", (-1, -1), (-1, -1), "Helvetica-Bold"),
         ("TOPPADDING", (0, 0), (-1, -1), 2),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
     ]))
     historia.append(tabela if extrato.movimentos else Paragraph("Nenhum movimento registrado.", normal))
+    if mostrar_colaborador:
+        pendencias = pendencias_abertas or []
+        historia += [
+            Spacer(1, 0.4 * cm),
+            Paragraph("Ferramentas não devolvidas (posição atual)", ParagraphStyle(
+                "pendenciasTitulo", parent=estilos["Heading2"], fontSize=11, spaceAfter=4,
+            )),
+        ]
+        if pendencias:
+            pendencia_linhas: list[list[Any]] = [["Colaborador", "Ferramenta", "Qtd", "Retirada em", "Dias em uso"]]
+            for pendencia in pendencias:
+                pendencia_linhas.append([
+                    Paragraph(escape(str(pendencia.get("colaborador") or "")), corpo),
+                    Paragraph(
+                        escape(f"{pendencia.get('codigo_item') or ''} · {pendencia.get('descricao') or ''}"),
+                        corpo,
+                    ),
+                    _qtd(pendencia.get("quantidade") or 0),
+                    str(pendencia.get("data_saida_formatada") or "—"),
+                    str(pendencia.get("days_in_use") or 0),
+                ])
+            pendencia_tabela = Table(
+                pendencia_linhas,
+                colWidths=[5.7 * cm, 10.1 * cm, 2.0 * cm, 4.3 * cm, 2.0 * cm],
+                repeatRows=1,
+            )
+            pendencia_tabela.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#7f1d1d")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f5f6f8")]),
+            ]))
+            historia.append(pendencia_tabela)
+        else:
+            historia.append(Paragraph("Nenhuma ferramenta pendente de devolução no momento.", normal))
     doc.build(historia)
     return buffer.getvalue()

@@ -14,6 +14,9 @@
 {% set r = resumo %}
 <div class="gf-page gf">
     {% set acoes %}
+        {% if pode_gerir %}
+        <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#reportRangeModal" title="Configurar intervalo do relatório"><i class="bi bi-file-earmark-pdf me-1"></i>Relatório retiradas/devoluções</button>
+        {% endif %}
         {% if aba == 'reparo' and endpoint_exists('reparo.enviar_para_reparo') %}
         <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#modalNovoReparo"><i class="bi bi-plus-lg me-1"></i>Novo reparo</button>
         {% elif aba == 'perdas' and endpoint_exists('tool_custody.lost_broken_report_xlsx') %}
@@ -38,6 +41,36 @@
         <a class="gf-stat {{ 'is-warn' if r.reparo_abertos else '' }}" href="{{ url_for('ferramentas.index', aba='reparo', abertos=1) }}"><span>Em reparo</span><strong>{{ r.reparo_abertos }}</strong></a>
         <a class="gf-stat {{ 'is-danger' if r.perdas else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><span>Perdas e quebras</span><strong>{{ r.perdas }}{% if r.perdas_valor %} · {{ r.perdas_valor|currency_br }}{% endif %}</strong></a>
     </div>
+
+    {% if pode_gerir %}
+    <div class="modal fade" id="reportRangeModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content gf" method="get" action="{{ url_for('tool_custody.all_employees_statement_pdf') }}">
+                <div class="modal-header">
+                    <div class="gf-title mb-0"><i class="bi bi-calendar-range me-1"></i>Período do relatório geral</div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="gf-muted mb-3">O PDF abrangerá todos os colaboradores, retiradas, devoluções, ferramentas não devolvidas e quebras/perdas sob responsabilidade no período.</p>
+                    <div class="row g-2">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="reportDateStart">Data inicial</label>
+                            <input class="form-control" type="date" id="reportDateStart" name="data_inicio" value="{{ relatorio_inicio_padrao|default('', true) }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="reportDateEnd">Data final</label>
+                            <input class="form-control" type="date" id="reportDateEnd" name="data_fim" value="{{ relatorio_fim_padrao|default('', true) }}" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {% endif %}
 
     {% if aba == 'colaboradores' %}
     {% set f = filtros %}
