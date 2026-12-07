@@ -81,6 +81,9 @@ function juntarNaFila(lista, linha, retirante, local) {
     return copia;
 }
 
+// Códigos com que o item pode chegar (base do celular: codigo_barras/id; API: codigo).
+const codigosDoItem = (item) => [item?.codigo_barras, item?.id, item?.codigo].filter(Boolean).map((c) => String(c).trim());
+
 export default function FilaSaidaScreen({ navigation, route }) {
     const user = route.params?.user || null;
     const scannedItem = route.params?.scannedItem || null;
@@ -121,6 +124,8 @@ export default function FilaSaidaScreen({ navigation, route }) {
     const [trocando, setTrocando] = useState(null);
     const [buscaTroca, setBuscaTroca] = useState('');
     const [sugestoes, setSugestoes] = useState([]);
+    // 2.9.7 (07/12/2026): ‹ › no card passam pelos itens da última busca, sem buscar de novo (pedido do usuário).
+    const [navegacao, setNavegacao] = useState(null); // { codigos: [...], indice }
 
     const localNorm = local.trim().toUpperCase();
     const estado = useRef({ pronto: false, grupos: [], atual: null });
@@ -253,6 +258,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
     // Item lido no leitor de código (Scanner com returnTo: 'FilaSaida') ou pedido no comando de voz.
     useEffect(() => {
         if (!scannedItem) return;
+        setNavegacao(null);
         escolherItem(scannedItem);
         aplicarFala(scannedItem, quantidadeFalada, modoFalado);
         navigation.setParams({ scannedItem: null, quantidadeFalada: null, modoFalado: null });
@@ -300,6 +306,30 @@ export default function FilaSaidaScreen({ navigation, route }) {
         falaPendente.current = null;
         if (fala) aplicarFala(found, fala.quantidade, fala.modo);
     }, [aplicarFala, buscando, codigoBusca, escolherItem]);
+
+    // Itens com saldo da mesma busca (até 50), na ordem da lista, para as setas do card.
+    const abrirDaBusca = useCallback((termo, codigo) => {
+        setNavegacao(null);
+        listarTodosItens()
+            .then((lista) => {
+                const codigos = buscarMaterial(lista, termo, { limite: 50 })
+                    .filter((entry) => Number(entry.quantidade ?? entry.saldo ?? 0) > 0)
+                    .map((entry) => String(entry.codigo_barras || entry.id));
+                const indice = codigos.indexOf(codigo);
+                setNavegacao(codigos.length > 1 && indice >= 0 ? { codigos, indice } : null);
+            })
+            .catch(() => setNavegacao(null));
+        buscarCodigo(codigo);
+    }, [buscarCodigo]);
+
+    const navegar = useCallback((passo) => {
+        if (!navegacao || buscando) return;
+        const indice = navegacao.indice + passo;
+        if (indice < 0 || indice >= navegacao.codigos.length) return;
+        InactivityService.recordActivity();
+        setNavegacao({ ...navegacao, indice });
+        buscarCodigo(navegacao.codigos[indice]);
+    }, [buscando, buscarCodigo, navegacao]);
 
     // 🎤 nesta tela: "lâmpada bolbo 9w kian 6 unidades" (com ou sem "retirada" na frente). Um item claramente à
     // frente abre direto com a quantidade; senão a lista aparece e a quantidade vai para o item tocado.
@@ -632,6 +662,17 @@ export default function FilaSaidaScreen({ navigation, route }) {
                 <Text style={styles.label}>Item</Text>
                 {atual ? (
                     <View style={styles.atual}>
+                        {navegacao && navegacao.codigos.length > 1 && codigosDoItem(itemAtual).includes(navegacao.codigos[navegacao.indice]) ? (
+                            <View style={styles.navegacao}>
+                                <TouchableOpacity style={[styles.fechar, navegacao.indice === 0 && styles.navOff]} onPress={() => navegar(-1)} disabled={buscando || navegacao.indice === 0} accessibilityLabel="Item anterior da busca">
+                                    <Text style={styles.navSeta}>‹</Text>
+                                </TouchableOpacity>
+                                {buscando ? <ActivityIndicator color={heroPalette.textSoft} /> : <Text style={styles.navConta}>{navegacao.indice + 1}/{navegacao.codigos.length}</Text>}
+                                <TouchableOpacity style={[styles.fechar, navegacao.indice === navegacao.codigos.length - 1 && styles.navOff]} onPress={() => navegar(1)} disabled={buscando || navegacao.indice === navegacao.codigos.length - 1} accessibilityLabel="Próximo item da busca">
+                                    <Text style={styles.navSeta}>›</Text>
+                                </TouchableOpacity>
+                            </View>
+                        ) : null}
                         <View style={styles.atualTopo}>
                             {fotoAtual ? (
                                 <Image source={{ uri: fotoAtual }} style={styles.foto} resizeMode="cover" />
@@ -743,8 +784,9 @@ export default function FilaSaidaScreen({ navigation, route }) {
                                                     Alert.alert('Estoque zerado', entry.descricao);
                                                     return;
                                                 }
+                                                const termo = codigoBusca.trim();
                                                 setCodigoBusca('');
-                                                buscarCodigo(String(entry.codigo_barras || entry.id));
+                                                abrirDaBusca(termo, String(entry.codigo_barras || entry.id));
                                             }}
                                             activeOpacity={0.8}
                                         >
@@ -901,6 +943,10 @@ const styles = StyleSheet.create({
     atualMeta: { color: heroPalette.textMuted, fontSize: 13, marginTop: 2 },
     fechar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: heroPalette.panelAlt },
     fecharTexto: { color: heroPalette.textSoft, fontSize: 16, fontWeight: '900' },
+    navegacao: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginBottom: 8 },
+    navSeta: { color: heroPalette.text, fontSize: 26, fontWeight: '900', lineHeight: 28 },
+    navConta: { color: heroPalette.textSoft, fontSize: 14, fontWeight: '800', minWidth: 44, textAlign: 'center' },
+    navOff: { opacity: 0.35 },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, backgroundColor: heroPalette.panelAlt, borderWidth: 1, borderColor: heroPalette.border },
     chipOn: { backgroundColor: heroPalette.primaryStrong, borderColor: heroPalette.primaryStrong },

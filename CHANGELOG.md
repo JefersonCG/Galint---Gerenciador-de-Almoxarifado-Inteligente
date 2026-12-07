@@ -2,6 +2,14 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.7] - 2026-12-07 (código 53)
+
+### Mudado
+- **Retirada: ‹ › no card do item passam pelos itens da mesma busca.** Pedido do usuário (print da Retirada com a seta
+  no canto do card): "quero que coloque uma seta de navegação do itens selecionados, ali eu passo todos os itens
+  relacionados do que pedi na pesquisa, assim facilita e agiliza a escolha do item que sairá". Entram os itens com
+  saldo da busca (até 50), na ordem da lista; "3/10" mostra onde se está. Leitor de código e voz não trazem as setas.
+
 ## [2.9.6] - 2026-12-07 (código 52)
 
 ### Mudado
