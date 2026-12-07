@@ -302,7 +302,13 @@
             <div class="modal-body">
                 <input type="hidden" name="matricula" value="{{ e.matricula }}">
                 <input type="hidden" name="source" id="returnSource" value="saida">
+                <input type="hidden" name="matricula_devolvedor" id="returnDevolvedorMatricula" value="{{ current_user.matricula }}">
                 <div class="mb-2" id="returnItens"></div>
+                <label class="form-label gf-req" for="returnDevolvedorBusca">Devolvido por</label>
+                <div class="position-relative mb-2">
+                    <input class="form-control" type="search" id="returnDevolvedorBusca" value="{{ current_user.nome }} ({{ current_user.matricula }})" autocomplete="off" required>
+                    <div class="list-group colab-sugestoes" id="returnDevolvedorSugestoes" role="listbox"></div>
+                </div>
                 <label class="form-label" for="returnObservacao">Observação</label>
                 <input class="form-control" type="text" name="observacao" id="returnObservacao" list="obsDevolucao" autocomplete="off">
             </div>
@@ -568,13 +574,21 @@
         document.getElementById('returnTitulo').textContent = linhas.length > 1 ? 'Devolver ' + linhas.length + ' ferramentas' : 'Devolver';
         document.getElementById('returnSource').value = primeira.dataset.source || 'saida';
         document.getElementById('returnObservacao').value = '';
+        document.getElementById('returnDevolvedorMatricula').value = {{ current_user.matricula|tojson }};
+        document.getElementById('returnDevolvedorBusca').value =
+            {{ (current_user.nome ~ ' (' ~ current_user.matricula ~ ')')|tojson }};
         returnForm.action = rota('devolver', primeira.dataset.id);
         returnItens.innerHTML = linhas.slice(0, 6).map((l) => '<div><strong>' + esc(l.dataset.nome) + '</strong> <span class="gf-muted">' + esc(l.dataset.codigo) + ' · ' + esc(l.dataset.dias) + ' d</span></div>').join('')
             + (linhas.length > 6 ? '<div class="gf-muted">+' + (linhas.length - 6) + '</div>' : '');
         modal('returnModal').show();
     }
 
-    returnForm.addEventListener('submit', async (evento) => {
+    if (returnForm) returnForm.addEventListener('submit', async (evento) => {
+        if (!document.getElementById('returnDevolvedorMatricula').value) {
+            evento.preventDefault();
+            document.getElementById('returnDevolvedorBusca').focus();
+            return;
+        }
         if (!lote.length) return;
         evento.preventDefault();
         returnConfirmar.disabled = true;
@@ -583,7 +597,13 @@
         for (let i = 0; i < lote.length; i += 1) {
             const l = lote[i];
             returnConfirmar.textContent = (i + 1) + '/' + lote.length;
-            const corpo = new URLSearchParams({ matricula: {{ e.matricula|tojson }}, codigo_item: l.dataset.codigo || '', source: l.dataset.source || 'saida', observacao });
+            const corpo = new URLSearchParams({
+                matricula: {{ e.matricula|tojson }},
+                matricula_devolvedor: document.getElementById('returnDevolvedorMatricula').value,
+                codigo_item: l.dataset.codigo || '',
+                source: l.dataset.source || 'saida',
+                observacao,
+            });
             try {
                 const resposta = await fetch(rota('devolverApi', l.dataset.id), { method: 'POST', body: corpo, credentials: 'same-origin', headers: { Accept: 'application/json' } });
                 const dados = await resposta.json().catch(() => ({}));
@@ -668,6 +688,7 @@
 
     // ---------- sugestões (8, sem rolagem) ----------
     function sugestoes(input, caixa, url, montar, escolher) {
+        if (!input || !caixa) return;
         let espera = null;
         input.addEventListener('input', () => {
             clearTimeout(espera);
@@ -695,7 +716,8 @@
             document.getElementById('addToolBusca').value = (x.descricao || '') + ' (' + (x.codigo || '') + ')';
         },
     );
-    document.getElementById('addToolForm').addEventListener('submit', () => {
+    const addToolForm = document.getElementById('addToolForm');
+    if (addToolForm) addToolForm.addEventListener('submit', () => {
         const codigo = document.getElementById('addToolCodigo');
         if (!codigo.value) {
             const texto = document.getElementById('addToolBusca').value.trim();
@@ -712,7 +734,19 @@
             document.getElementById('transferBusca').value = (x.nome || '') + ' (' + (x.matricula || '') + ')';
         },
     );
-    document.getElementById('transferForm').addEventListener('submit', () => {
+    const returnerSearch = document.getElementById('returnDevolvedorBusca');
+    const returnerCode = document.getElementById('returnDevolvedorMatricula');
+    sugestoes(
+        returnerSearch, document.getElementById('returnDevolvedorSugestoes'), rotas.buscaPessoa,
+        (x, i) => '<button type="button" class="list-group-item list-group-item-action" data-i="' + i + '"><strong>' + esc(x.nome) + '</strong> <span class="gf-muted">' + esc(x.matricula) + ' · ' + esc(x.cargo !== 'N/D' ? x.cargo : x.setor) + '</span></button>',
+        (x) => {
+            returnerCode.value = x.matricula || '';
+            returnerSearch.value = (x.nome || '') + ' (' + (x.matricula || '') + ')';
+        },
+    );
+    if (returnerSearch) returnerSearch.addEventListener('input', () => { returnerCode.value = ''; });
+    const transferForm = document.getElementById('transferForm');
+    if (transferForm) transferForm.addEventListener('submit', () => {
         const destino = document.getElementById('transferDestino');
         if (!destino.value) {
             const texto = document.getElementById('transferBusca').value.trim();

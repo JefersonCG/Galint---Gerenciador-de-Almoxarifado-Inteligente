@@ -14,6 +14,7 @@ from ..models import (
     Saida,
     TelegramConfig,
     TelegramUser,
+    Usuario,
 )
 from .galint_notify_service import GalintNotifyService
 from .operation_visual_payload import operation_visual_payload_service
@@ -443,6 +444,7 @@ class NotificationRouterService:
         if saida and saida.matricula:
             recipients.add(saida.matricula)
         recipients.update(NotificationRouterService._telegram_user_matriculas())
+        recipients.update(NotificationRouterService._gestores_matriculas())
         return sorted(recipients)
 
     @staticmethod
@@ -451,7 +453,29 @@ class NotificationRouterService:
         if event.matricula:
             recipients.add(event.matricula)
         recipients.update(NotificationRouterService._telegram_user_matriculas())
+        recipients.update(NotificationRouterService._gestores_matriculas())
         return sorted(recipients)
+
+    @staticmethod
+    def _gestores_matriculas() -> list[str]:
+        """Administradores que acompanham o almoxarifado: recebem no 🔔 as retiradas e devoluções de todos.
+
+        Erro que originou (06/12/2026): o aviso de retirada ia só para quem retirou e para os cadastros ativos do
+        Telegram, e o Telegram está em espera desde 01/12 (0 de 6 ativos). As 6 retiradas do dia foram só para RAPHAEL
+        e ANDERSON; o administrador não recebeu nenhuma e não tinha o cartão para mandar ao WhatsApp. Ficam de fora as
+        contas padrão/de teste e quem usa o app só para retirar (supervisores e zeladores), para não encher o 🔔 deles.
+        """
+        from .avisos_diarios import CONTAS_FORA
+
+        try:
+            usuarios = Usuario.ativos().filter(Usuario.is_admin == 1).all()
+        except Exception:
+            logger.exception("Não deu para ler os administradores para os avisos")
+            return []
+        return sorted(
+            u.matricula for u in usuarios
+            if u.matricula and u.matricula not in CONTAS_FORA and not int(getattr(u, "app_so_retirada", 0) or 0)
+        )
 
     @staticmethod
     def _resolve_item_recipients(item: Item | None) -> list[str]:

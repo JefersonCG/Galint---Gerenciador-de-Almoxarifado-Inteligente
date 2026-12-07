@@ -61,6 +61,7 @@ def stock_count_client():
             descricao="Material de teste",
             setor="Estoque",
             foto_path="uploads/itens/COUNT-001.jpg",
+            ean="7892183159001",
         ))
         db.session.commit()
         client = app.test_client()
@@ -335,3 +336,22 @@ def test_user_without_stock_permission_only_consults(stock_count_client, monkeyp
     assert adjustment.status_code == 403
     assert "Pode alterar o estoque" in adjustment.get_json()["message"]
     assert calls == []
+
+
+def test_stock_count_lookup_resolves_item_by_ean(stock_count_client, monkeypatch):
+    """A contagem acha o item também pelo EAN do fabricante (portado do e4dd8b37, 04/12/2026)."""
+    app, client = stock_count_client
+    monkeypatch.setattr(
+        inventory_views.stock_count_service,
+        "item_snapshot",
+        lambda item: {
+            "codigo": item.codigo_item, "descricao": item.descricao, "unidade": "Unidade", "saldo": -41,
+            "saldo_display": "-41 unidades", "input": {}, "pre_cadastro_pendente": False,
+        },
+    )
+
+    with app.app_context():
+        response = client.get("/itens/api/conferencia-estoque/item?codigo=7892183159001")
+
+    assert response.status_code == 200
+    assert response.get_json()["item"]["codigo"] == "COUNT-001"

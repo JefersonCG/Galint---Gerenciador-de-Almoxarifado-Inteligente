@@ -108,6 +108,136 @@ _WITHDRAWAL_REFERENCE_TYPES = frozenset({
 })
 
 
+def _sem_copias_do_backfill(movimentos: list[Any]) -> list[Any]:
+    """Movimentos de retirada sem as cópias que a reconstrução do razão gravou de saídas que já tinham registro próprio.
+
+    Achado de 07/12/2026, ao conferir a aba Fracionado (caso Álvaro, pedido do usuário: "temos divergências nos
+    valores ... se ele está errado os outros possivelmente estão"). A reconstrução do razão (metadata source
+    "ledger_backfill") copiou a tabela antiga de saídas sem reconhecer o registro que a retirada já tinha. A cópia fica
+    3 h antes ou depois (horário local x UTC) e aparece de dois jeitos: com o mesmo número de saída (1.797 saídas de
+    04/05 a 19/08/2026; em 455 delas a cópia nem converteu a embalagem: 1 lata de 3,6 L virou 1,0 L) ou, antes de maio,
+    só com a mesma quantidade no mesmo item (269 em março e abril). O Financeiro somava as duas.
+
+    Aqui só a leitura do Financeiro deixa de somar a cópia; o razão e o saldo não mudam (a correção do saldo é à mão,
+    item por item, em services/saida_dobrada.py, decisão de 26/11/2026). Cópia sem registro próprio (antes de 25/03,
+    quando só existia ela) continua valendo.
+    """
+    from .saida_dobrada import _fonte, _perto
+
+    proprios = [m for m in movimentos if _fonte(m) != "ledger_backfill"]
+    copias = [m for m in movimentos if _fonte(m) == "ledger_backfill"]
+    if not copias or not proprios:
+        return list(movimentos)
+    numeros = {(str(m.product_id), str(m.reference_id)) for m in proprios if m.reference_id}
+    por_item: dict[str, list[Any]] = defaultdict(list)
+    for movimento in proprios:
+        por_item[str(movimento.product_id)].append(movimento)
+    usados: set[int] = set()
+    resultado = list(proprios)
+    for copia in sorted(copias, key=lambda m: int(m.id or 0)):
+        if copia.reference_id and (str(copia.product_id), str(copia.reference_id)) in numeros:
+            continue
+        quantidade = float(copia.quantity_base or 0.0)
+        gemea = next(
+            (
+                original for original in por_item.get(str(copia.product_id), [])
+                if int(original.id or 0) not in usados
+                and abs(float(original.quantity_base or 0.0) - quantidade) <= 1e-4
+                and _perto(original.created_at, copia.created_at)
+            ),
+            None,
+        )
+        if gemea is not None:
+            usados.add(int(gemea.id or 0))
+            continue
+        resultado.append(copia)
+    return resultado
+
+
+def _conteudo_da_embalagem(item_model: Any) -> float:
+    """Quanto cabe numa embalagem do item (18 numa lata de 18 L, 25 num balde de 25 kg); 0 quando não se sabe."""
+    if item_model is None:
+        return 0.0
+    try:
+        medida = infer_packaging_measure(item_model)
+    except Exception:
+        return 0.0
+    if not medida:
+        return 0.0
+    try:
+        return float(medida[0] or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+_EMBALAGENS_CONHECIDAS = ("lata", "galão", "balde", "saco", "bombona", "barrica", "caixa", "pacote", "frasco", "rolo")
+
+
+def _nome_da_embalagem(item_model: Any) -> str:
+    """"lata", "balde", "saco"... pelo cadastro ou pela descrição; "embalagem" quando não diz."""
+    tipo = str(getattr(item_model, "tipo_embalagem", None) or "").strip().lower()
+    if tipo in _EMBALAGENS_CONHECIDAS:
+        return tipo
+    palavras = str(getattr(item_model, "descricao", None) or "").lower().split()
+    for nome in _EMBALAGENS_CONHECIDAS:
+        if nome in palavras:
+            return nome
+    return "embalagem"
+
+
+def _plural_pt(palavra: str) -> str:
+    if palavra.endswith("ão"):
+        return palavra[:-2] + "ões"
+    if palavra.endswith("m"):
+        return palavra[:-1] + "ns"
+    return palavra + "s"
+
+
+def _numero_curto(valor: float, casas: int = 2) -> str:
+    texto = f"{float(valor or 0.0):,.{casas}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return texto.rstrip("0").rstrip(",") if "," in texto else texto
+
+
+def _equivalencia_em_embalagens(quantidade: float, conteudo: float, nome: str, medida: str | None) -> str:
+    """"= 26 latas de 3,6 L" ou "≈ 9,1 latas de 18 L": o total do material contado em embalagens (07/12/2026).
+
+    Erro que originou: a primeira versão mostrava "50,80 embalagem inteira(s)" e "6,55 lata inteira(s); 45 L em
+    frações" (lata inteira com vírgula, confuso). O total em L/Kg já soma lata inteira e fração; aqui só se diz a
+    quantas embalagens ele equivale.
+    """
+    if not medida or conteudo <= 1 or quantidade <= 0:
+        return ""
+    vezes = quantidade / conteudo
+    exato = abs(vezes - round(vezes, 1)) < 0.005
+    numero = _numero_curto(vezes, 1)
+    nome = nome or "embalagem"
+    if numero != "1":
+        nome = _plural_pt(nome)
+    return f"{'=' if exato else '≈'} {numero} {nome} de {_numero_curto(conteudo)} {medida}"
+
+
+def _medida_fracionada(item_model: Any, unidade_item: str, litros: float, quilos: float) -> str | None:
+    """"L" ou "Kg" quando o material é medido em litro ou quilo (tinta, massa...); None para o resto.
+
+    Vale primeiro o cadastro do item: uma saída de cloro (quilo) anotada em litros não muda o material para litro.
+    """
+    try:
+        if float(getattr(item_model, "litros_por_embalagem", None) or 0.0) > 0:
+            return "L"
+    except (TypeError, ValueError):
+        pass
+    unidade = (unidade_item or "").strip().lower()
+    if unidade in {"l", "lt", "litro", "litros"}:
+        return "L"
+    if unidade in {"kg", "quilo", "quilos", "quilograma", "quilogramas"}:
+        return "Kg"
+    if litros > 0:
+        return "L"
+    if quilos > 0:
+        return "Kg"
+    return None
+
+
 def _format_compact_number(value: object) -> str | None:
     if value in (None, ""):
         return None
@@ -3433,6 +3563,98 @@ class FinanceService:
         return charts
 
     @staticmethod
+    def _consumo_fracionado_por_colaborador(linhas: list[dict[str, Any]]) -> dict[str, Any]:
+        """Aba Fracionado por colaborador (07/12/2026).
+
+        Erro que originou (pedido do usuário, 06/12/2026: "o Álvaro Bispo tem mais valores em retiradas, pois as tintas
+        esmalte cinza para as portas corta fogo ele usou todas"): a aba agrupava por LOCAL e mostrava só o último
+        colaborador do local, e só contava saída com litros/quilos anotados. As 26 latas de esmalte cinza do Álvaro
+        (R$ 2.975,70) saíram inteiras e não apareciam; o que aparecia ficava espalhado em 9 linhas de local. Agora:
+        uma linha por colaborador, com a lata/balde inteiro convertido em litros ou quilos, o detalhe por material
+        (quanto, onde e o valor) e "SEM COLABORADOR" quando a saída não tem matrícula. Valores = os mesmos do Consumo.
+        """
+        pessoas: dict[str, dict[str, Any]] = {}
+        for entry in linhas:
+            medida = entry.get("medida_fracionada")
+            if not medida:
+                continue
+            matricula = str(entry.get("matricula") or "").strip()
+            nome = str(entry.get("colaborador_nome") or "").strip()
+            if not matricula:
+                nome = "SEM COLABORADOR"
+            elif not nome or nome == "Não informado":
+                nome = matricula
+            pessoa = pessoas.setdefault(matricula, {
+                "matricula": matricula or None,
+                "nome": nome,
+                "cargo": "" if entry.get("cargo") in (None, "Sem cargo") else str(entry.get("cargo")),
+                "litros": 0.0,
+                "quilos": 0.0,
+                "valor": 0.0,
+                "saidas": 0,
+                "sem_preco": 0,
+                "materiais": {},
+            })
+            quantidade = float(entry.get("quantidade_base") or 0.0)
+            valor = float(entry.get("valor_total") or 0.0)
+            pessoa["litros" if medida == "L" else "quilos"] += quantidade
+            pessoa["valor"] += valor
+            pessoa["saidas"] += 1
+            if valor <= 0:
+                pessoa["sem_preco"] += 1
+            codigo = str(entry.get("codigo_item") or "")
+            material = pessoa["materiais"].setdefault(codigo, {
+                "codigo": codigo,
+                "descricao": entry.get("descricao_item") or codigo,
+                "medida": medida,
+                "quantidade": 0.0,
+                "embalagem_conteudo": float(entry.get("embalagem_conteudo") or 0.0),
+                "embalagem_nome": entry.get("embalagem_nome") or "embalagem",
+                "valor": 0.0,
+                "saidas": 0,
+                "sem_preco": 0,
+                "locais": defaultdict(float),
+            })
+            material["quantidade"] += quantidade
+            material["valor"] += valor
+            material["saidas"] += 1
+            if valor <= 0:
+                material["sem_preco"] += 1
+            material["locais"][str(entry.get("local") or "SEM LOCAL")] += quantidade
+
+        colaboradores: list[dict[str, Any]] = []
+        for pessoa in pessoas.values():
+            materiais = []
+            for material in pessoa["materiais"].values():
+                locais = sorted(material["locais"].items(), key=lambda par: (-par[1], par[0]))
+                materiais.append({
+                    **{k: v for k, v in material.items() if k != "locais"},
+                    "quantidade": round(material["quantidade"], 3),
+                    "equivalencia": _equivalencia_em_embalagens(material["quantidade"], material["embalagem_conteudo"],
+                                                                material["embalagem_nome"], material["medida"]),
+                    "valor": round(material["valor"], 2),
+                    "locais": [nome for nome, _ in locais],
+                })
+            materiais.sort(key=lambda m: (-m["valor"], -m["quantidade"], str(m["descricao"])))
+            colaboradores.append({
+                **{k: v for k, v in pessoa.items() if k != "materiais"},
+                "litros": round(pessoa["litros"], 3),
+                "quilos": round(pessoa["quilos"], 3),
+                "valor": round(pessoa["valor"], 2),
+                "materiais": materiais,
+            })
+        colaboradores.sort(key=lambda p: (p["matricula"] is None, -p["valor"], str(p["nome"])))
+        totais = {
+            "valor": round(sum(p["valor"] for p in colaboradores), 2),
+            "litros": round(sum(p["litros"] for p in colaboradores), 3),
+            "quilos": round(sum(p["quilos"] for p in colaboradores), 3),
+            "saidas": sum(p["saidas"] for p in colaboradores),
+            "sem_preco": sum(p["sem_preco"] for p in colaboradores),
+            "colaboradores": sum(1 for p in colaboradores if p["matricula"]),
+        }
+        return {"colaboradores": colaboradores, "totais": totais}
+
+    @staticmethod
     def get_stock_value_report(exercise_label: str | None = None, *, use_cache: bool = False) -> dict[str, Any]:
         from .inventory import inventory_service
 
@@ -3516,25 +3738,23 @@ class FinanceService:
             .all()
         )
         consumed_by_item: dict[str, float] = defaultdict(float)
-        movement_rows = (
-            db.session.query(
-                StockMovement.product_id,
-                func.coalesce(func.sum(func.abs(StockMovement.quantity_base)), 0.0),
-            )
+        # 07/12/2026: só retiradas (antes entrava também a exclusão de linha de NF) e sem as cópias do backfill.
+        movimentos_do_exercicio = _sem_copias_do_backfill(
+            StockMovement.query
             .filter(StockMovement.movement_type == "saida")
+            .filter(StockMovement.reference_type.in_(tuple(_WITHDRAWAL_REFERENCE_TYPES)))
             .filter(StockMovement.created_at >= exercise["start_dt"])
             .filter(StockMovement.created_at <= exercise["end_dt"])
-            .group_by(StockMovement.product_id)
             .all()
         )
-        for product_id, total_quantity in movement_rows:
-            if product_id:
-                consumed_by_item[str(product_id)] += float(total_quantity or 0.0)
+        for movement in movimentos_do_exercicio:
+            if movement.product_id:
+                consumed_by_item[str(movement.product_id)] += abs(float(movement.quantity_base or 0.0))
 
         movement_by_saida: dict[str, dict[str, Any]] = {}
         saida_ids = [str(saida.id_saida) for saida in saidas if getattr(saida, "id_saida", None) is not None]
         if saida_ids:
-            saida_movements = (
+            saida_movements = _sem_copias_do_backfill(
                 StockMovement.query
                 .filter(StockMovement.movement_type == "saida")
                 .filter(StockMovement.reference_type.in_(tuple(_WITHDRAWAL_REFERENCE_TYPES)))
@@ -3670,6 +3890,13 @@ class FinanceService:
         consumo_fracionado_por_local.sort(key=lambda r: (-float(r.get("total_valor") or 0.0), str(r.get("local") or "")))
 
         consumo_analitico_linhas: list[dict[str, Any]] = []
+        embalagem_por_item: dict[str, float] = {}
+        codigos_com_fracao = {
+            str(saida.codigo_item or "").strip()
+            for saida in saidas
+            if float(getattr(saida, "quantidade_retirada_em_litros", None) or 0.0) > 0
+            or float(getattr(saida, "quantidade_retirada_em_quilos", None) or 0.0) > 0
+        }
         for saida in saidas:
             code = str(saida.codigo_item or "").strip()
             if not code:
@@ -3758,9 +3985,23 @@ class FinanceService:
                 "tipo_consumo": "fracionado" if (retirada_l > 0 or retirada_kg > 0) else "padrao",
             }
             entry["quantidade_display"] = FinanceService._format_consumption_quantity_display(entry)
+            # Aba Fracionado (07/12/2026): material medido em litro ou quilo cuja embalagem dá para fracionar (lata,
+            # balde, galão, saco de mais de 1 L/kg) ou que teve saída fracionada no exercício; entra também a
+            # embalagem inteira. Frasco de 1 L nunca fracionado (limpeza, piscina) fica só no Consumo.
+            item_model = getattr(saida, "item", None)
+            if code not in embalagem_por_item:
+                embalagem_por_item[code] = _conteudo_da_embalagem(item_model)
+            por_embalagem = embalagem_por_item[code]
+            medida = _medida_fracionada(item_model, unidade_item, retirada_l, retirada_kg)
+            if medida and por_embalagem <= 1 and code not in codigos_com_fracao:
+                medida = None
+            entry["medida_fracionada"] = medida
+            entry["embalagem_conteudo"] = por_embalagem if medida and por_embalagem > 1 else 0.0
+            entry["embalagem_nome"] = _nome_da_embalagem(item_model)
             consumo_analitico_linhas.append(entry)
 
         consumo_analitico = FinanceService._aggregate_consumption_entries(consumo_analitico_linhas)
+        fracionado = FinanceService._consumo_fracionado_por_colaborador(consumo_analitico_linhas)
         for index, row in enumerate(consumo_analitico.get("categories") or []):
             visual = category_catalog_service.get_visual(row.get("categoria"), fallback_index=index)
             row["visual"] = visual
@@ -3889,6 +4130,8 @@ class FinanceService:
             "total_fracionado_litros": round(total_fracionado_litros, 3),
             "total_fracionado_quilos": round(total_fracionado_quilos, 3),
             "fracionado_linhas_ignoradas": int(fracionado_linhas_ignoradas),
+            "fracionado_colaboradores": fracionado["colaboradores"],
+            "fracionado_totais": fracionado["totais"],
             "consumo_analitico": consumo_analitico,
         }
         from .conferencia_valores import itens_com_discrepancia
@@ -4020,6 +4263,123 @@ class FinanceService:
         return BytesIO(consumption_report(panel=panel).render("pdf"))
 
     @staticmethod
+    def _fracionado_pdf_partes(summary: dict[str, Any], *, largura: float) -> list[Any]:
+        """Tabela do Fracionado para o PDF: uma linha por colaborador e, embaixo, o que ele levou (material, quanto,
+        onde e o valor). Mesmos números da aba (07/12/2026)."""
+        from reportlab.lib import colors
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import cm
+        from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
+
+        pessoas = summary.get("fracionado_colaboradores") or []
+        if not pessoas:
+            return []
+        totais = summary.get("fracionado_totais") or {}
+        base = getSampleStyleSheet()
+        titulo = ParagraphStyle("frTitulo", parent=base["Heading2"], spaceAfter=4)
+        celula = ParagraphStyle("frCelula", parent=base["Normal"], fontSize=8.5, leading=10.5)
+        detalhe = ParagraphStyle("frDetalhe", parent=celula, fontSize=7.8, leading=9.6, leftIndent=10,
+                                 textColor=colors.HexColor("#334155"))
+
+        def moeda(valor: float) -> str:
+            return f"R$ {float(valor or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+        def numero(valor: float) -> str:
+            texto = f"{float(valor or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            return texto[:-3] if texto.endswith(",00") else texto
+
+        def esc(texto: Any) -> str:
+            return str(texto or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+        partes: list[Any] = [Paragraph("CONSUMO FRACIONADO POR COLABORADOR (L / KG)", titulo)]
+        resumo = (
+            f"<b>{moeda(totais.get('valor'))}</b> · {numero(totais.get('litros'))} L · {numero(totais.get('quilos'))} kg · "
+            f"{int(totais.get('colaboradores') or 0)} colaboradores · {int(totais.get('saidas') or 0)} saídas"
+            + (f" · {int(totais.get('sem_preco'))} sem preço" if totais.get("sem_preco") else "")
+        )
+        partes.append(Paragraph(resumo, celula))
+        partes.append(Spacer(1, 0.2 * cm))
+
+        colunas = [largura * f for f in (0.50, 0.12, 0.12, 0.09, 0.17)]
+        dados: list[list[Any]] = [["COLABORADOR / MATERIAL", "LITROS", "KG", "SAÍDAS", "TOTAL"]]
+        estilo = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+            ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+        ]
+        for pessoa in pessoas:
+            linha = len(dados)
+            nome = esc(pessoa.get("nome"))
+            if pessoa.get("cargo"):
+                nome += f' <font size="7" color="#64748b">{esc(pessoa.get("cargo"))}</font>'
+            dados.append([
+                Paragraph(f"<b>{nome}</b>", celula),
+                numero(pessoa.get("litros")) if pessoa.get("litros") else "—",
+                numero(pessoa.get("quilos")) if pessoa.get("quilos") else "—",
+                str(int(pessoa.get("saidas") or 0)),
+                moeda(pessoa.get("valor")),
+            ])
+            estilo += [
+                ("BACKGROUND", (0, linha), (-1, linha), colors.HexColor("#f1f5f9")),
+                ("FONTNAME", (1, linha), (-1, linha), "Helvetica-Bold"),
+                ("FONTSIZE", (1, linha), (-1, linha), 8.5),
+            ]
+            for material in pessoa.get("materiais") or []:
+                locais = " · ".join(esc(x) for x in (material.get("locais") or [])[:3])
+                texto = esc(material.get("descricao"))
+                if material.get("equivalencia"):
+                    texto += f' <font color="#0f172a"><b>{esc(material.get("equivalencia"))}</b></font>'
+                if locais:
+                    texto += f'<br/><font color="#64748b">{locais}</font>'
+                quanto = numero(material.get("quantidade"))
+                valor = moeda(material.get("valor")) if material.get("valor") else "sem preço"
+                dados.append([
+                    Paragraph(texto, detalhe),
+                    quanto if material.get("medida") == "L" else "",
+                    quanto if material.get("medida") == "Kg" else "",
+                    str(int(material.get("saidas") or 0)),
+                    valor,
+                ])
+                estilo.append(("FONTSIZE", (1, len(dados) - 1), (-1, len(dados) - 1), 7.8))
+        tabela = Table(dados, colWidths=colunas, repeatRows=1)
+        tabela.setStyle(TableStyle(estilo))
+        partes += [tabela, Spacer(1, 0.35 * cm)]
+        return partes
+
+    @staticmethod
+    def build_fracionado_pdf(exercise_label: str | None = None) -> BytesIO:
+        """PDF só da aba Fracionado (07/12/2026), o mesmo que aparece na tela."""
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.lib.units import cm
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+        summary = FinanceService.get_stock_value_report(exercise_label)
+        exercise = summary["exercise"]
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=1.2 * cm, rightMargin=1.2 * cm, topMargin=1.2 * cm,
+                                bottomMargin=1.2 * cm, title=f"FRACIONADO {exercise['label']}")
+        styles = getSampleStyleSheet()
+        story: list[Any] = [
+            Paragraph(
+                f"Exercício {exercise['label']} · {exercise['start_date'].strftime('%d/%m/%Y')} a "
+                f"{exercise['end_date'].strftime('%d/%m/%Y')} · gerado em {TimeService.now_local().strftime('%d/%m/%Y %H:%M')}",
+                styles["Normal"],
+            ),
+            Spacer(1, 0.25 * cm),
+        ]
+        story.extend(FinanceService._fracionado_pdf_partes(summary, largura=A4[0] - 2.4 * cm))
+        doc.build(story)
+        buffer.seek(0)
+        return buffer
+
+    @staticmethod
     def build_stock_value_pdf(exercise_label: str | None = None) -> BytesIO:
         summary = FinanceService.get_stock_value_report(exercise_label)
         config = FinanceService.get_config()
@@ -4070,36 +4430,8 @@ class FinanceService:
         story.append(kpi_table)
         story.append(Spacer(1, 0.5 * cm))
 
-        # Consumo fracionado por local (quando existir)
-        fr_rows = summary.get("consumo_fracionado_por_local") or []
-        if fr_rows:
-            story.append(Paragraph("Consumo fracionado por local (L/Kg)", styles["Heading2"]))
-            story.append(Spacer(1, 0.2 * cm))
-            local_table_data: list[list[Any]] = [["Local", "Litros", "Kg", "Saídas", "Itens", "Total (R$)"]]
-            for row in fr_rows:
-                local_table_data.append([
-                    row.get("local") or "SEM LOCAL",
-                    f"{float(row.get('total_litros') or 0.0):g}",
-                    f"{float(row.get('total_quilos') or 0.0):g}",
-                    str(int(row.get("saidas") or 0)),
-                    str(int(row.get("itens") or 0)),
-                    f"R$ {float(row.get('total_valor') or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
-                ])
-
-            local_table = Table(local_table_data, repeatRows=1, colWidths=[7.5 * cm, 2.3 * cm, 2.3 * cm, 1.8 * cm, 1.6 * cm, 3.2 * cm])
-            local_table.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0f172a")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#cbd5e1")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("FONTSIZE", (0, 0), (-1, -1), 9),
-                ("ALIGN", (1, 1), (-1, -1), "RIGHT"),
-                ("ALIGN", (0, 0), (0, -1), "LEFT"),
-            ]))
-            story.append(local_table)
-            story.append(Spacer(1, 0.35 * cm))
+        # Consumo fracionado por colaborador (07/12/2026; antes era por local, com o último colaborador do local).
+        story.extend(FinanceService._fracionado_pdf_partes(summary, largura=landscape(A4)[0] - 2.4 * cm))
 
         header = ["Categoria", "Investido", "Consumido", "Atual compra", "Atual reposição", "Item mais usado", "Fornecedor destaque"]
         rows = [header]

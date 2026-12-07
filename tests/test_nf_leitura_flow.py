@@ -481,3 +481,19 @@ def test_purchase_with_another_total_is_not_suggested(client):
 
     _paper_cupom(100.0)
     assert load_result(_send_sample(client))["parecidas"] == []
+
+
+def test_missing_selected_item_explains_which_nf_line_and_how_to_fix(client):
+    """Item escolhido que saiu do cadastro: a mensagem diz a linha da NF e o que fazer (07/12/2026)."""
+    reading = _send_sample(client)
+    response = client.post(
+        f"/nf/leitura/{reading.id}/lancar",
+        data=_launch_form(reading, {"acao_2": "ITEM-REMOVIDO"}),
+    )
+
+    assert response.status_code == 302
+    message = next(message for message in _flashes(client) if "não existe mais no cadastro do GALINT" in message)
+    assert "Item 2 da NF" in message and "DISJUNTOR" in message
+    assert "código na NF: 7891234567895" in message and "ITEM-REMOVIDO" in message
+    assert "Item novo (pré-cadastro)" in message
+    assert NFLeitura.query.filter_by(id=reading.id).one().status == "lida"

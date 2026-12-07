@@ -14,7 +14,7 @@ from sqlalchemy.exc import CompileError
 from sqlalchemy.ext.compiler import compiles
 
 from galint_flask.extensions import db
-from galint_flask.models import Entrada, InventarioEvento, Item, Saida, Usuario
+from galint_flask.models import Entrada, InventarioEvento, Item, RetiradaFerramenta, Saida, Usuario
 from galint_flask.views import api_mobile
 
 TOKENS = {"felipe": "8442390562553", "augusto": "6293486074212"}
@@ -95,4 +95,87 @@ def test_app_so_retirada_cannot_return_in_someone_elses_name(client):
 def test_app_so_retirada_passes_the_permission_on_tool_return(client):
     # Sem custódia aberta a ferramenta não volta, mas a recusa já não é "Acesso negado".
     response = client.post("/api/mobile/devolver", headers=_auth("felipe"), json={"codigo": "TRENA", "quantidade": 1})
-    assert response.status_code != 403, response.get_json()
+    assert response.status_code == 400
+    assert "custódia diária em aberto" in response.get_json()["message"]
+
+
+@pytest.mark.parametrize("endpoint", ["/api/mobile/devolver", "/api/mobile/devolver_material"])
+def test_tool_return_by_a_different_employee_records_both_people(client, endpoint):
+    titular = "6293486074212"
+    db.session.add(RetiradaFerramenta(
+        codigo_item="TRENA",
+        matricula=titular,
+        quantidade=1,
+        status="em_uso",
+    ))
+    db.session.commit()
+
+    response = client.post(
+        endpoint,
+        headers=_auth("felipe"),
+        json={"codigo": "TRENA", "quantidade": 1, "matricula_devolvedor": "8442390562553"},
+    )
+
+    assert response.status_code == 201, response.get_json()
+    db.session.remove()
+    retirada = RetiradaFerramenta.query.filter_by(codigo_item="TRENA").one()
+    evento = InventarioEvento.query.filter_by(codigo_item="TRENA", tipo="devolucao_ferramenta").one()
+    assert retirada.status == "devolvida"
+    assert retirada.matricula == titular
+    assert "Retirado por: AUGUSTO CESAR" in retirada.observacao_devolucao
+    assert "Devolvido por: FELIPE" in retirada.observacao_devolucao
+    assert evento.matricula == "8442390562553"
+    assert "Retirado por: AUGUSTO CESAR" in evento.descricao
+    assert "Devolvido por: FELIPE" in evento.descricao
+    assert "responsabilidade" in response.get_json()["data"]
+
+
+def test_multiple_tool_return_also_allows_a_different_holder(client):
+    titular = "6293486074212"
+    db.session.add(RetiradaFerramenta(
+        codigo_item="TRENA",
+        matricula=titular,
+        quantidade=1,
+        status="em_uso",
+    ))
+    db.session.commit()
+
+    response = client.post(
+        "/api/mobile/devolver_multipla_ferramentas",
+        headers=_auth("felipe"),
+        json={
+            "matricula": "8442390562553",
+            "itens": [{"codigo": "TRENA", "quantidade": 1}],
+        },
+    )
+
+    assert response.status_code == 201, response.get_json()
+    db.session.remove()
+    retirada = RetiradaFerramenta.query.filter_by(codigo_item="TRENA").one()
+    evento = InventarioEvento.query.filter_by(codigo_item="TRENA", tipo="devolucao_ferramenta").one()
+    assert retirada.status == "devolvida"
+    assert retirada.matricula == titular
+    assert "Retirado por: AUGUSTO CESAR" in retirada.observacao_devolucao
+    assert "Devolvido por: FELIPE" in evento.descricao
+
+
+def test_tool_return_closes_the_returners_own_withdrawal_first(client):
+    """Duas trenas iguais na rua: quem devolve fecha a própria, não a mais antiga do colega (07/12/2026)."""
+    from datetime import datetime
+
+    for matricula, dia in (("6293486074212", 1), ("8442390562553", 7)):
+        retirada = RetiradaFerramenta(codigo_item="TRENA", matricula=matricula, quantidade=1, status="em_uso")
+        retirada.data_retirada = datetime(2026, 12, dia, 7, 0)
+        db.session.add(retirada)
+    db.session.commit()
+
+    response = client.post(
+        "/api/mobile/devolver",
+        headers=_auth("felipe"),
+        json={"codigo": "TRENA", "quantidade": 1, "matricula_devolvedor": "8442390562553"},
+    )
+
+    assert response.status_code == 201, response.get_json()
+    db.session.remove()
+    status = {r.matricula: r.status for r in RetiradaFerramenta.query.filter_by(codigo_item="TRENA").all()}
+    assert status == {"6293486074212": "em_uso", "8442390562553": "devolvida"}

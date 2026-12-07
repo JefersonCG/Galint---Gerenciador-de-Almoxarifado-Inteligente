@@ -23,6 +23,8 @@
 {% set total_fracionado_litros = total_fracionado_litros|default(0) %}
 {% set total_fracionado_quilos = total_fracionado_quilos|default(0) %}
 {% set fracionado_linhas_ignoradas = fracionado_linhas_ignoradas|default(0) %}
+{% set fracionado_colaboradores = fracionado_colaboradores|default(none) %}
+{% set fracionado_totais = fracionado_totais|default({}) %}
 {% set consumo_analitico = consumo_analitico|default({}) %}
 {% set finance_category_kpis = finance_category_kpis|default([]) %}
 {% set category_visual_catalog = category_visual_catalog|default([]) %}
@@ -47,6 +49,14 @@
     .fin-gf .fin-grade > .gf-panel { margin-top: 0 !important; }
     @media (max-width: 992px) { .fin-gf .fin-grade { grid-template-columns: 1fr; } }
     .fin-gf .fin-grade .gf-table td small { display: block; color: var(--gf-muted); font-size: 0.74rem; }
+    .fin-gf .fin-fr .fin-fr-pessoa { cursor: pointer; }
+    .fin-gf .fin-fr .fin-fr-pessoa.is-sem strong { color: var(--galint-warning, #f59e0b); }
+    .fin-gf .fin-fr .fin-fr-seta { display: inline-block; width: 1.1rem; font-size: 0.8rem; color: var(--gf-muted); transition: transform 0.15s; }
+    .fin-gf .fin-fr .fin-fr-pessoa[aria-expanded="true"] .fin-fr-seta { transform: rotate(90deg); }
+    .fin-gf .fin-fr .fin-fr-mat td { font-size: 0.82rem; padding-top: 0.3rem; padding-bottom: 0.3rem; background: rgba(148, 163, 184, 0.06); }
+    .fin-gf .fin-fr .fin-fr-mat td:first-child { padding-left: 2.1rem; }
+    .fin-gf .fin-fr .fin-fr-mat .gf-chip { margin-left: 0.35rem; font-size: 0.7rem; }
+    .fin-gf .fin-fr .fin-fr-mat small { display: block; color: var(--gf-muted); font-size: 0.72rem; }
     .fin-gf .fin-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
     .fin-modal-kpis { display: flex; flex-wrap: wrap; gap: 1px; background: var(--gf-panel-line); border: 1px solid var(--gf-panel-line); border-radius: 4px; overflow: hidden; margin-bottom: 10px; }
     .fin-modal-kpis > div { flex: 1 1 140px; padding: 6px 12px; background: var(--gf-panel); }
@@ -59,7 +69,7 @@
     .price-card .price-meta { font-size: 0.8rem; }
 </style>
 {% set fin_tabs = [('resumo', 'Resumo', 'bi-speedometer2'), ('consumo', 'Consumo', 'bi-geo-alt')] %}
-{% if consumo_fracionado_por_local %}{% set fin_tabs = fin_tabs + [('fracionado', 'Fracionado', 'bi-droplet-half')] %}{% endif %}
+{% if consumo_fracionado_por_local or fracionado_colaboradores %}{% set fin_tabs = fin_tabs + [('fracionado', 'Fracionado', 'bi-droplet-half')] %}{% endif %}
 {% if conferencia %}{% set fin_tabs = fin_tabs + [('conferencia', 'Conferência', 'bi-exclamation-diamond')] %}{% endif %}
 {% set fin_tab = request.args.get('aba') or 'resumo' %}
 {% if fin_tab == 'categorias' or fin_tab not in fin_tabs|map(attribute=0)|list %}{% set fin_tab = 'resumo' %}{% endif %}
@@ -174,8 +184,53 @@
         </div>
 
         {# ---------- Fracionado ---------- #}
-        {% if consumo_fracionado_por_local %}
+        {# 07/12/2026: por colaborador, com a lata/balde inteiro em litros ou quilos e o detalhe por material (toque na
+           linha). Antes era por local, com o último colaborador do local, e só a saída com litros anotados (caso Álvaro:
+           26 latas de esmalte cinza fora). Sem o servidor novo (antes de religar), fica a tabela antiga. #}
+        {% if consumo_fracionado_por_local or fracionado_colaboradores %}
         <div class="tab-pane fade{% if fin_tab == 'fracionado' %} show active{% endif %}" id="fin-fracionado" role="tabpanel">
+            {% if fracionado_colaboradores is not none %}
+            {% set ft = fracionado_totais %}
+            <div class="gf-stats">
+                <div class="gf-stat is-accent"><span>Valor{% if ft.sem_preco %} · {{ ft.sem_preco }} sem preço{% endif %}</span><strong>{{ brl(ft.valor or 0) }}</strong></div>
+                <div class="gf-stat"><span>Litros</span><strong>{{ (ft.litros or 0)|number_br(2, True) }}</strong></div>
+                <div class="gf-stat"><span>Quilos</span><strong>{{ (ft.quilos or 0)|number_br(2, True) }}</strong></div>
+                <div class="gf-stat"><span>Colaboradores · saídas</span><strong>{{ ft.colaboradores or 0 }} · {{ ft.saidas or 0 }}</strong></div>
+                {% if endpoint_exists('inventory.valor_estoque_fracionado_pdf') %}
+                <a class="gf-stat" href="{{ url_for('inventory.valor_estoque_fracionado_pdf', exercicio=exercise.label) }}"><span>Documento</span><strong><i class="bi bi-file-earmark-pdf me-1"></i>PDF</strong></a>
+                {% endif %}
+            </div>
+            <div class="gf-panel p-0">
+                <table class="gf-table table align-middle mb-0 fin-fr">
+                    <thead><tr><th>Colaborador</th><th class="text-end">Litros</th><th class="text-end">Kg</th><th class="text-end">Saídas</th><th class="text-end">Total</th></tr></thead>
+                    {% for p in fracionado_colaboradores %}
+                    {% set n = loop.index %}
+                    <tbody>
+                        <tr class="fin-fr-pessoa{% if not p.matricula %} is-sem{% endif %}" data-bs-toggle="collapse" data-bs-target=".fin-fr-{{ n }}" role="button" aria-expanded="false">
+                            <td><i class="bi bi-chevron-right fin-fr-seta"></i><strong>{{ p.nome }}</strong>{% if p.cargo %} <span class="gf-muted small">{{ p.cargo }}</span>{% endif %}</td>
+                            <td class="text-end">{{ (p.litros|number_br(2, True)) if p.litros else '—' }}</td>
+                            <td class="text-end">{{ (p.quilos|number_br(2, True)) if p.quilos else '—' }}</td>
+                            <td class="text-end">{{ p.saidas }}</td>
+                            <td class="text-end text-nowrap fw-semibold">{{ brl(p.valor) }}{% if p.sem_preco %} <span class="gf-chip warn" title="Saídas sem preço">{{ p.sem_preco }}</span>{% endif %}</td>
+                        </tr>
+                        {% for m in p.materiais %}
+                        <tr class="collapse fin-fr-{{ n }} fin-fr-mat">
+                            <td>
+                                {{ m.descricao }}
+                                {% if m.equivalencia %}<span class="gf-chip">{{ m.equivalencia }}</span>{% endif %}
+                                {% if m.locais %}<small>{{ m.locais[:3]|join(' · ') }}</small>{% endif %}
+                            </td>
+                            <td class="text-end">{{ (m.quantidade|number_br(2, True)) if m.medida == 'L' else '' }}</td>
+                            <td class="text-end">{{ (m.quantidade|number_br(2, True)) if m.medida == 'Kg' else '' }}</td>
+                            <td class="text-end">{{ m.saidas }}</td>
+                            <td class="text-end text-nowrap">{{ brl(m.valor) if m.valor else 'Sem preço' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    {% endfor %}
+                </table>
+            </div>
+            {% else %}
             <div class="gf-stats">
                 <div class="gf-stat is-accent"><span>Valor{% if fracionado_linhas_ignoradas %} · {{ fracionado_linhas_ignoradas }} sem preço{% endif %}</span><strong>{{ brl(total_fracionado_valor) }}</strong></div>
                 <div class="gf-stat"><span>Litros</span><strong>{{ total_fracionado_litros|number_br(2, True) }}</strong></div>
@@ -199,6 +254,7 @@
                     </tbody>
                 </table>
             </div>
+            {% endif %}
         </div>
         {% endif %}
 

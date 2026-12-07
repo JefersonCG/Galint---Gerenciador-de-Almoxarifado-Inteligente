@@ -15,6 +15,7 @@ from typing import Any
 import jwt
 from pathlib import Path
 from flask import Blueprint, current_app, g, jsonify, request, send_file
+from sqlalchemy import case as sa_case
 from sqlalchemy import func as sa_func
 from sqlalchemy.orm import selectinload
 
@@ -507,6 +508,54 @@ def _pode_devolver_pelo_app(user) -> bool:
     JARLENE, AUGUSTO CESAR e EDNILSOM. Em nome de outra pessoa continua só administrador/gerente.
     """
     return _is_admin_or_manager(user) or bool(getattr(user, "app_so_retirada", 0))
+
+
+def _retiradas_ativas_para_devolucao(
+    codigo_item: str, quantidade: int, preferir_matricula: str | None = None
+) -> list[RetiradaFerramenta]:
+    """Retiradas em aberto da ferramenta que a devolução encerra (04/12/2026: devolução por outra pessoa).
+
+    Antes só valia a retirada de quem devolvia; quem devolvia a ferramenta do colega recebia "não possui retirada em
+    custódia diária em aberto". Agora vale qualquer retirada em aberto, e a de quem devolve vem primeiro (07/12/2026):
+    com três trenas iguais na rua, a devolução não fecha a de outro colaborador por engano.
+    """
+    preferida = str(preferir_matricula or "").strip()
+    ordem = [RetiradaFerramenta.data_retirada, RetiradaFerramenta.id]
+    if preferida:
+        ordem.insert(0, sa_case((RetiradaFerramenta.matricula == preferida, 0), else_=1))
+    retiradas = (
+        RetiradaFerramenta.query.filter(
+            RetiradaFerramenta.codigo_item == codigo_item,
+            RetiradaFerramenta.status.in_(["em_uso", "atrasada"]),
+        )
+        .order_by(*ordem)
+        .limit(quantidade)
+        .all()
+    )
+    if len(retiradas) < quantidade:
+        raise ValueError("Devolução não permitida: esta ferramenta não possui retirada em custódia diária em aberto.")
+    return retiradas
+
+
+def _texto_responsabilidade_ferramenta(retirada: RetiradaFerramenta, devolvedor: Usuario) -> str:
+    """"Retirado por X | Devolvido por Y" só quando são pessoas diferentes (07/12/2026); a mesma pessoa não precisa."""
+    if str(retirada.matricula or "").strip() == str(devolvedor.matricula or "").strip():
+        return ""
+    titular = retirada.usuario.nome if retirada.usuario and retirada.usuario.nome else retirada.matricula
+    nome_devolvedor = devolvedor.nome or devolvedor.matricula
+    return f"Retirado por: {titular} | Devolvido por: {nome_devolvedor}"
+
+
+def _encerrar_retiradas_mobile(retiradas: list[tuple[int, str]]) -> None:
+    for retirada_id, responsabilidade in retiradas:
+        db.session.query(RetiradaFerramenta).filter_by(id=retirada_id).update(
+            {
+                "status": "devolvida",
+                "data_devolucao": TimeService.now_db(),
+                "observacao_devolucao": responsabilidade or None,
+            },
+            synchronize_session=False,
+        )
 
 
 def _can_operate_mobile_custody(user) -> bool:
@@ -1611,6 +1660,18 @@ def devolver_multipla_ferramentas_mobile(current_user: Usuario):
                 })
                 continue
 
+            try:
+                retiradas_ativas = _retiradas_ativas_para_devolucao(
+                    item.codigo_item, quantidade_int, preferir_matricula=retirante_user.matricula,
+                )
+            except ValueError as exc:
+                resultados.append({"index": idx, "codigo": codigo, "success": False, "message": str(exc)})
+                continue
+            retiradas_com_responsabilidade = [
+                (retirada.id, _texto_responsabilidade_ferramenta(retirada, retirante_user))
+                for retirada in retiradas_ativas
+            ]
+            responsabilidades = [texto for _, texto in retiradas_com_responsabilidade if texto]
             obs_final = (observacao_item or observacao_geral or "").strip() or None
 
             ledger_result = inventory_service.mirror_legacy_movement(
@@ -1629,33 +1690,20 @@ def devolver_multipla_ferramentas_mobile(current_user: Usuario):
                     "legacy_event_type": "devolucao_ferramenta",
                 },
             )
+            _encerrar_retiradas_mobile(retiradas_com_responsabilidade)
 
             evento = InventarioEvento(
                 codigo_item=item.codigo_item,
                 matricula=retirante_user.matricula,
                 quantidade=float(quantidade_int),
                 tipo="devolucao_ferramenta",
-                descricao=(
-                    obs_final
-                    or f"Devolução de Ferramenta (mobile múltipla): {item.descricao or 'Item'}"
-                ),
+                descricao=" | ".join(filter(None, [
+                    obs_final or f"Devolução de Ferramenta (mobile múltipla): {item.descricao or 'Item'}",
+                    "; ".join(responsabilidades),
+                ])),
                 data_evento=TimeService.now_db(),
             )
             db.session.add(evento)
-
-            # Atualizar status de retirada
-            try:
-                retiradas = RetiradaFerramenta.query.filter(
-                    RetiradaFerramenta.codigo_item == item.codigo_item,
-                    RetiradaFerramenta.matricula == retirante_user.matricula,
-                    RetiradaFerramenta.status == 'em_uso'
-                ).order_by(RetiradaFerramenta.data_retirada).limit(quantidade_int).all()
-
-                for retirada in retiradas:
-                    retirada.status = 'devolvida'
-                    retirada.data_devolucao = TimeService.now_db()
-            except Exception:
-                pass
 
             eventos_criados.append(evento)
             ledger_results.append((ledger_result, evento))
@@ -2344,27 +2392,18 @@ def devolver_ferramenta_mobile(current_user: Usuario):
             if not devolvedor_user:
                 return jsonify({"success": False, "message": "Usuário devolvedor não encontrado"}), 404
 
-        # Só permite devolução se houver retirada diária (RetiradaFerramenta) em aberto
-        retiradas_ativas = (
-            RetiradaFerramenta.query.filter(
-                RetiradaFerramenta.codigo_item == item.codigo_item,
-                RetiradaFerramenta.matricula == devolvedor_user.matricula,
-                RetiradaFerramenta.status.in_(['em_uso', 'atrasada']),
+        try:
+            retiradas_ativas = _retiradas_ativas_para_devolucao(
+                item.codigo_item, quantidade_int, preferir_matricula=devolvedor_user.matricula,
             )
-            .order_by(RetiradaFerramenta.data_retirada)
-            .limit(quantidade_int)
-            .all()
-        )
+        except ValueError as exc:
+            return jsonify({"success": False, "message": str(exc)}), 400
 
-        if len(retiradas_ativas) < quantidade_int:
-            return jsonify({
-                "success": False,
-                "message": "Devolução não permitida: esta ferramenta não possui retirada em custódia diária em aberto.",
-            }), 400
-
-        for retirada in retiradas_ativas:
-            retirada.status = 'devolvida'
-            retirada.data_devolucao = TimeService.now_db()
+        retiradas_com_responsabilidade = [
+            (retirada.id, _texto_responsabilidade_ferramenta(retirada, devolvedor_user))
+            for retirada in retiradas_ativas
+        ]
+        responsabilidades = [texto for _, texto in retiradas_com_responsabilidade if texto]
 
         # Registrar devolução como evento de inventário (evita tratar como adição/Entrada)
         ledger_result = inventory_service.mirror_legacy_movement(
@@ -2383,12 +2422,18 @@ def devolver_ferramenta_mobile(current_user: Usuario):
             },
         )
 
+        _encerrar_retiradas_mobile(retiradas_com_responsabilidade)
         evento = InventarioEvento(
             codigo_item=item.codigo_item,
             matricula=devolvedor_user.matricula,
             quantidade=float(quantidade_int),
             tipo="devolucao_ferramenta",
-            descricao=f"Devolução de Ferramenta (mobile): {item.descricao or 'Item'}",
+            descricao=(
+                " | ".join(filter(None, [
+                    f"Devolução de Ferramenta (mobile): {item.descricao or 'Item'}",
+                    "; ".join(responsabilidades),
+                ]))
+            ),
             data_evento=TimeService.now_db(),
         )
         db.session.add(evento)
@@ -2417,7 +2462,8 @@ def devolver_ferramenta_mobile(current_user: Usuario):
                     "codigo": item.codigo_item,
                     "descricao": item.descricao,
                     "saldo": novo_saldo,
-                }
+                },
+                "responsabilidade": "; ".join(responsabilidades),
             },
         }), 201
 
@@ -2600,26 +2646,18 @@ def devolver_material_mobile(current_user: Usuario):
         # Compatibilidade: se o app chamar /devolver_material para Ferramentas,
         # executar o fluxo correto (InventarioEvento + baixa de custódia), sem criar Entrada.
         if "ferrament" in categoria:
-            retiradas_ativas = (
-                RetiradaFerramenta.query.filter(
-                    RetiradaFerramenta.codigo_item == item.codigo_item,
-                    RetiradaFerramenta.matricula == devolvedor_user.matricula,
-                    RetiradaFerramenta.status == 'em_uso',
+            try:
+                retiradas_ativas = _retiradas_ativas_para_devolucao(
+                    item.codigo_item, quantidade_int, preferir_matricula=devolvedor_user.matricula,
                 )
-                .order_by(RetiradaFerramenta.data_retirada)
-                .limit(quantidade_int)
-                .all()
-            )
+            except ValueError as exc:
+                return jsonify({"success": False, "message": str(exc)}), 400
 
-            if len(retiradas_ativas) < quantidade_int:
-                return jsonify({
-                    "success": False,
-                    "message": "Devolução não permitida: esta ferramenta não possui retirada em custódia diária em aberto.",
-                }), 400
-
-            for retirada in retiradas_ativas:
-                retirada.status = 'devolvida'
-                retirada.data_devolucao = TimeService.now_db()
+            retiradas_com_responsabilidade = [
+                (retirada.id, _texto_responsabilidade_ferramenta(retirada, devolvedor_user))
+                for retirada in retiradas_ativas
+            ]
+            responsabilidades = [texto for _, texto in retiradas_com_responsabilidade if texto]
 
             ledger_result = inventory_service.mirror_legacy_movement(
                 product_id=item.codigo_item,
@@ -2637,12 +2675,18 @@ def devolver_material_mobile(current_user: Usuario):
                 },
             )
 
+            _encerrar_retiradas_mobile(retiradas_com_responsabilidade)
             evento = InventarioEvento(
                 codigo_item=item.codigo_item,
                 matricula=devolvedor_user.matricula,
                 quantidade=float(quantidade_int),
                 tipo="devolucao_ferramenta",
-                descricao=f"Devolução de Ferramenta (mobile via /devolver_material): {item.descricao or 'Item'}",
+                descricao=(
+                    " | ".join(filter(None, [
+                        f"Devolução de Ferramenta (mobile via /devolver_material): {item.descricao or 'Item'}",
+                        "; ".join(responsabilidades),
+                    ]))
+                ),
                 data_evento=TimeService.now_db(),
             )
             db.session.add(evento)
@@ -2670,7 +2714,8 @@ def devolver_material_mobile(current_user: Usuario):
                         "codigo": item.codigo_item,
                         "descricao": item.descricao,
                         "saldo": novo_saldo,
-                    }
+                    },
+                    "responsabilidade": "; ".join(responsabilidades),
                 },
             }), 201
 

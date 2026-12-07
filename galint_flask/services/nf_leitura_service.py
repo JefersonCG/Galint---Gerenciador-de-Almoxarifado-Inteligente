@@ -1046,7 +1046,18 @@ def lancar_leitura(reading: NFLeitura, header: dict[str, Any], lines: list[dict[
         if line.get("acao") != "novo":
             item_model = find_item_by_code_or_ean(line.get("codigo_item"))
             if item_model is None:
-                raise ValueError(f"Item {line['n']}: item do GALINT não encontrado.")
+                descricao_nf = str(line.get("descricao_nf") or line.get("descricao") or "").strip()
+                codigo_nf = str(line.get("codigo_fornecedor") or "").strip()
+                codigo_item = str(line.get("codigo_item") or "").strip()
+                identificacao = f' "{descricao_nf}"' if descricao_nf else ""
+                if codigo_nf:
+                    identificacao += f" (código na NF: {codigo_nf})"
+                selecionado = f" {codigo_item}" if codigo_item else ""
+                # 07/12/2026: antes só "item do GALINT não encontrado", sem dizer a linha da NF nem o que fazer.
+                raise ValueError(
+                    f"Item {line['n']} da NF{identificacao}: o item{selecionado} não existe mais no cadastro do GALINT. "
+                    "Escolha outro item ou “Item novo (pré-cadastro)”."
+                )
             line["codigo_item"] = str(item_model.codigo_item)
             movimento_id = line.get("movimento_existente")
             if movimento_id:

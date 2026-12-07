@@ -3203,12 +3203,19 @@
             return true;
         }
 
-        function openCustodyReturnModal(groupKey) {
+        // 07/12/2026 ("no card de custódia, o botão de baixar não está operacional"): o modal abria sem nada marcado e o
+        // "Baixar selecionada" ficava desativado até tocar na ferramenta, mesmo com uma só. Agora a ferramenta da foto
+        // tocada, ou a única do colaborador, já vem marcada; com várias, escolhe-se quais.
+        function openCustodyReturnModal(groupKey, toolKey = '') {
             const group = getCurrentGroupByKey(groupKey);
             if (!group || !custodyModalInstance) {
                 return;
             }
-            setSelectedKeys(group.key, []);
+            const orderedItems = getOrderedItems(group);
+            const marcadas = toolKey && orderedItems.some((item) => getItemKey(item) === toolKey)
+                ? [toolKey]
+                : (orderedItems.length === 1 ? [getItemKey(orderedItems[0])] : []);
+            setSelectedKeys(group.key, marcadas);
             renderCustodyModal(group.key);
             custodyModalInstance.show();
         }
@@ -3573,7 +3580,7 @@
 
                 wrapper.querySelectorAll('.js-custody-gallery-slide').forEach((slideButton) => {
                     slideButton.addEventListener('click', () => {
-                        openCustodyReturnModal(group.key);
+                        openCustodyReturnModal(group.key, slideButton.getAttribute('data-tool-key') || '');
                     });
                 });
 

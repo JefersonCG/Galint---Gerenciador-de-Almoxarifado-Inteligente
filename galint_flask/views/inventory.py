@@ -2246,7 +2246,10 @@ def stock_count_item_lookup():
     if not code:
         return jsonify({"success": False, "message": "Leia ou informe o código de barras."}), 400
 
-    item = db.session.get(Item, code)
+    # Código interno ou EAN do fabricante (07/12/2026). A consulta continua aberta a quem não altera o estoque.
+    from ..services.item_lookup_service import find_item_by_code_or_ean
+
+    item = find_item_by_code_or_ean(code)
     if item is None:
         return jsonify({"success": False, "message": "Item não encontrado."}), 404
 
@@ -2838,6 +2841,8 @@ def valor_estoque():
         total_fracionado_litros=report.get("total_fracionado_litros"),
         total_fracionado_quilos=report.get("total_fracionado_quilos"),
         fracionado_linhas_ignoradas=report.get("fracionado_linhas_ignoradas"),
+        fracionado_colaboradores=report.get("fracionado_colaboradores") or [],
+        fracionado_totais=report.get("fracionado_totais") or {},
         consumo_analitico=report.get("consumo_analitico") or {},
         consumo_dashboard_url=url_for("inventory.consumption_dashboard") if request else None,
         exercise=report["exercise"],
@@ -2854,6 +2859,18 @@ def valor_estoque_pdf():
     pdf_buffer = finance_service.build_stock_value_pdf(exercise_label)
     exercise = finance_service.resolve_exercise(exercise_label)
     filename = f"prestacao_contas_almoxarifado_{exercise['label'].replace('/', '_')}.pdf"
+    return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
+
+
+@blueprint.get("/valor-estoque/fracionado.pdf")
+@login_required
+def valor_estoque_fracionado_pdf():
+    """PDF da aba Fracionado do Financeiro: consumo em litro/quilo por colaborador (07/12/2026)."""
+    _require_admin()
+    exercise_label = (request.args.get("exercicio") or "").strip() or None
+    pdf_buffer = finance_service.build_fracionado_pdf(exercise_label)
+    exercise = finance_service.resolve_exercise(exercise_label)
+    filename = f"FRACIONADO-{exercise['label'].replace('/', '_')}.pdf"
     return send_file(pdf_buffer, mimetype="application/pdf", as_attachment=True, download_name=filename)
 
 
