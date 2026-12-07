@@ -2141,6 +2141,31 @@ def corrigir_saida_dobrada_api(codigo: str):
     return _json_no_store({"success": True, **resultado})
 
 
+@blueprint.get("/api/embalagens-conferir")
+@login_required
+def embalagens_conferir_api():
+    """Aba EMBALAGEM do modal Itens zerados (07/12/2026): unidade do estoque em desacordo com o cadastro."""
+    from ..services import embalagens_conferir
+
+    return _json_no_store({"success": True, "itens": embalagens_conferir.levantar(), "pode_corrigir": _is_admin(current_user)})
+
+
+@blueprint.post("/api/<path:codigo>/corrigir-unidade-base")
+@login_required
+def corrigir_unidade_base_api(codigo: str):
+    """Troca a base velha "unidade" pela medida do cadastro (TINTA PISO BRANCO: 36 UNIDADES → 36 L). Só administrador."""
+    from ..services import embalagens_conferir
+
+    if not _is_admin(current_user):
+        return _json_no_store({"success": False, "message": "Só o administrador corrige a unidade."}), 403
+    try:
+        resultado = embalagens_conferir.corrigir_base(codigo, por=getattr(current_user, "nome", None) or getattr(current_user, "id", None))
+    except ValueError as exc:
+        db.session.rollback()
+        return _json_no_store({"success": False, "message": str(exc)}), 400
+    return _json_no_store({"success": True, **resultado})
+
+
 def _stock_count_category_name(value: object) -> str:
     return normalize_inventory_category_name(value) or "Sem categoria"
 

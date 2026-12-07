@@ -772,6 +772,9 @@ class OperationVisualPayloadService:
             return "un" if short else ("unidade" if singular else "unidades")
         if normalized == "par":
             return "par" if singular else "pares"
+        # 07/12/2026: o cartão do WhatsApp mostrava "SALDO 2 PEÇA" (PONTEIRO SEXTAVADO, cadastro em "Peça").
+        if normalized in {"peça", "peca", "peças", "pecas", "pç", "pc"}:
+            return "pç" if short else ("peça" if singular else "peças")
 
         if normalized and is_packaging_unit_code(normalized):
             if item is not None and hasattr(item, "get_nome_embalagem"):

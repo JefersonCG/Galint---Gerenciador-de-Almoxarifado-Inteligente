@@ -110,6 +110,7 @@
                     <div class="btn-group btn-group-sm" role="group" aria-label="Lista">
                         <button type="button" class="btn btn-outline-danger active" data-zero-tab="zerados">ZERADOS <span data-zero-count="zerados"></span></button>
                         <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="dobradas">SAÍDA EM DOBRO <span data-zero-count="dobradas"></span></button>
+                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="embalagens">EMBALAGEM <span data-zero-count="embalagens"></span></button>
                     </div>
                     <input class="form-control form-control-sm flex-grow-1" type="search" id="zeroItemsSearch" placeholder="BUSCAR" autocomplete="off" style="max-width: 360px;">
                 </div>
@@ -9663,6 +9664,16 @@
                 } catch (error) {
                     state.data = { zerados: localZeros(), dobradas: [], pode_corrigir: false, pode_projetar: canEditItems, offline: true };
                 }
+                // Aba EMBALAGEM (07/12/2026): unidade do estoque em desacordo com o cadastro. Sem a rota (antes de
+                // religar o servidor), a aba fica escondida.
+                try {
+                    const response = await fetch('/itens/api/embalagens-conferir', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                    const payload = await readJsonResponse(response);
+                    state.data.embalagens = response.ok && payload?.success ? (payload.itens || []) : [];
+                    state.data.pode_corrigir_unidade = Boolean(payload?.pode_corrigir);
+                } catch (error) {
+                    state.data.embalagens = [];
+                }
                 statusEl.textContent = '';
                 state.loading = null;
                 return state.data;
@@ -9670,7 +9681,37 @@
             return state.loading;
         };
 
+        const embalagemHtml = (entry) => {
+            const saldo = Number(entry.saldo || 0);
+            const fator = Number(entry.fator || 0);
+            const emEmbalagem = fator > 0 && entry.embalagem ? ` = ${fmtNum(saldo / fator)} ${entry.embalagem}` : '';
+            const chips = (entry.motivos || []).map((m) => `<span class="zero-chip zero-chip--dobro">${escapeHtml(m.texto)}</span>`).join('');
+            const emb = entry.embalagem ? `<span class="zero-chip">${escapeHtml(entry.embalagem)}${fator > 0 ? ` ${escapeHtml(fmtNum(fator))}` : ''}</span>` : '';
+            let acao = '';
+            if (entry.acao === 'corrigir' && state.data?.pode_corrigir_unidade) {
+                acao = `<button type="button" class="btn btn-sm btn-danger" data-emb-fix="${escapeHtml(entry.codigo)}">CORRIGIR</button>`;
+            } else if (entry.acao === 'editar') {
+                acao = `<a class="btn btn-sm btn-outline-primary" href="/itens/${encodeURIComponent(entry.codigo)}/editar">EDITAR</a>`;
+            } else if (entry.acao === 'contar' && typeof window.galintTryOpenStockCountModal === 'function') {
+                acao = `<button type="button" class="btn btn-sm btn-outline-danger" data-emb-count="${escapeHtml(entry.codigo)}">CONTAR</button>`;
+            }
+            return `
+                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
+                    <div class="zero-thumb zero-thumb--empty"><i class="bi bi-box-seam"></i></div>
+                    <div class="min-w-0">
+                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
+                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
+                        <div>${emb}${chips}</div>
+                    </div>
+                    <div class="zero-actions">
+                        <span class="zero-saldo${saldo < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(`${fmtNum(saldo)} ${entry.unidade || ''}${emEmbalagem}`)}</span>
+                        ${acao}
+                    </div>
+                </div>`;
+        };
+
         const rowHtml = (entry) => {
+            if (state.tab === 'embalagens') return embalagemHtml(entry);
             const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
             const saldo = Number(entry.saldo || 0);
             const chips = (entry.entradas || []).map((e) =>
@@ -9709,7 +9750,7 @@
                 tab.classList.toggle('active', key === state.tab);
                 const count = tab.querySelector('[data-zero-count]');
                 if (count) count.textContent = total;
-                if (key === 'dobradas') tab.classList.toggle('d-none', !total);
+                if (key === 'dobradas' || key === 'embalagens') tab.classList.toggle('d-none', !total);
             });
             updateBadge((data.zerados || []).length);
             const term = normalize(searchEl?.value || '');
@@ -9751,6 +9792,33 @@
                 }
                 return;
             }
+            const contar = event.target.closest('[data-emb-count]');
+            if (contar) {
+                modal.hide();
+                window.galintTryOpenStockCountModal(contar.dataset.embCount, { voltarParaBusca: false });
+                return;
+            }
+            const embFix = event.target.closest('[data-emb-fix]');
+            if (embFix) {
+                const entry = (state.data?.embalagens || []).find((e) => String(e.codigo) === String(embFix.dataset.embFix));
+                if (!entry || !confirm(`${entry.descricao}\n\n${fmtNum(entry.saldo)} UNIDADE → ${fmtNum(entry.saldo)} ${entry.unidade}. CORRIGIR?`)) return;
+                embFix.disabled = true;
+                try {
+                    const response = await fetch(`/itens/api/${encodeURIComponent(embFix.dataset.embFix)}/corrigir-unidade-base`, {
+                        method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+                    });
+                    const payload = await readJsonResponse(response);
+                    if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
+                    state.data = null;
+                    await load();
+                    render();
+                    statusEl.textContent = `${String(entry.descricao || '').toUpperCase()}: ESTOQUE EM ${payload.unidade}`;
+                } catch (error) {
+                    embFix.disabled = false;
+                    statusEl.textContent = String(error?.message || error).toUpperCase();
+                }
+                return;
+            }
             const fix = event.target.closest('[data-zero-fix]');
             if (fix) {
                 const entry = findEntry(fix.dataset.zeroFix)[0];
@@ -9787,6 +9855,8 @@
             await load();
             render();
         });
+
+        window.addEventListener('galint:estoque-contado', () => { state.data = null; });
 
         window.openZeroItemsModal = (query = '') => {
             if (searchEl) searchEl.value = query;

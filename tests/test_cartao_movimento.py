@@ -1,7 +1,8 @@
 """Cartão em imagem da saída/retirada e da devolução para o WhatsApp (02/12/2026).
 
 Pedido do usuário: "o sistema geraria uma imagem igual a essa? tanto para retirada e devolução? ... é gerar uma imagem
-e não texto"; "coloca até 4 imagem; acima de 4 imagem deixa só o cartão, fica até mais leve".
+e não texto"; "coloca até 4 imagem; acima de 4 imagem deixa só o cartão, fica até mais leve". Desde 07/12/2026 todo
+item vai com a foto e o nome do colaborador sai sem a matrícula.
 """
 from io import BytesIO
 
@@ -68,15 +69,28 @@ def _imagem(dados):
     return Image.open(BytesIO(cartao_movimento.desenhar(dados))).convert("RGB")
 
 
-def test_up_to_four_items_have_photos_and_more_items_become_a_light_list(app):
+def _vermelhos(imagem, x0, x1, y0, y1):
+    return sum(1 for x in range(x0, x1, 6) for y in range(y0, min(y1, imagem.height), 6)
+               if imagem.getpixel((x, y))[0] > 180 and imagem.getpixel((x, y))[1] < 80)
+
+
+def test_every_item_has_its_photo_and_the_big_photo_goes_up_to_four(app):
+    """07/12/2026: "coloca as imagens de todos os itens, nessa imagem de retirada e devoluções"."""
     com_foto = _imagem(_saida(1))
     assert com_foto.format is None and com_foto.width == cartao_movimento.LARGURA
     # a foto vermelha do item P1 está dentro do quadro da foto (à esquerda, logo abaixo do colaborador e do local)
-    vermelhos = sum(1 for x in range(60, 230, 10) for y in range(300, 520, 10) if com_foto.getpixel((x, y))[0] > 180 and com_foto.getpixel((x, y))[1] < 80)
-    assert vermelhos > 10
-    quatro, cinco = _imagem(_saida(4)), _imagem(_saida(5))
-    assert quatro.height > cinco.height  # acima de 4: sem fotos, mais leve
-    assert cartao_movimento.MAX_FOTOS == 4
+    assert _vermelhos(com_foto, 60, 230, 300, 520) > 10
+    seis = _imagem(_saida(6))
+    assert _vermelhos(seis, 50, 50 + cartao_movimento.FOTO_LISTA, 300, 480) > 10  # 6 itens: a foto continua, menor
+    assert cartao_movimento.MAX_FOTOS == 4 and cartao_movimento.FOTO_LISTA < cartao_movimento.FOTO
+
+
+def test_collaborator_name_never_carries_the_registration_number():
+    """07/12/2026: "quando vai mais de 5 itens ela está acrescentando a matrícula na frente do nome do colaborador"."""
+    assert cartao_movimento._so_o_nome("LORRAN — 8865734284155") == "LORRAN"
+    assert cartao_movimento._so_o_nome('NALDO "KLES" - 0036162537665') == 'NALDO "KLES"'
+    assert cartao_movimento._so_o_nome("VICTOR CAUAN (2119407736820)") == "VICTOR CAUAN"
+    assert cartao_movimento._so_o_nome("BLOCO 3 - 1003") == "BLOCO 3 - 1003"  # número curto (apartamento) fica
 
 
 def test_title_color_by_kind(app):

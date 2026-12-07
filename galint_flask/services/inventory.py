@@ -56,6 +56,7 @@ from .legacy_stock_normalizer import (
     resolve_canonical_unit,
     resolve_packaging_factor,
     resolve_packaging_quantity_and_unit,
+    stale_generic_base_unit,
     uses_packaging_legacy_normalization,
 )
 from .operation_log_service import operation_log_service
@@ -982,7 +983,44 @@ def _resolve_advanced_dimension_for_unit(value: object) -> str:
     return _ADVANCED_DIMENSION_BY_CANONICAL_UNIT.get(canonical, "unit")
 
 
+def replace_stale_generic_base_unit(item: Item) -> str | None:
+    """Troca a base "unidade" que ficou velha pela medida do cadastro (legacy_stock_normalizer.stale_generic_base_unit).
+
+    A linha da base é renomeada (não nasce outra: o motor recusa duas bases) e as conversões passam a apontar para ela;
+    o razão não muda, porque já guardava a medida. Devolve a unidade nova, ou None quando não há o que trocar.
+    """
+    alvo = stale_generic_base_unit(item)
+    if not alvo:
+        return None
+    base = next(row for row in item.product_units if row.is_base and row.active)
+    chave_antiga = _normalize_unit_code_key(base.unit_code)
+    existente = next(
+        (row for row in item.product_units if row is not base and _normalize_unit_code_key(row.unit_code) == alvo),
+        None,
+    )
+    if existente is not None:
+        existente.is_base = True
+        existente.active = True
+        base.is_base = False
+        novo_codigo = existente.unit_code
+    else:
+        novo_codigo = _storage_unit_code_from_canonical(alvo, fallback=alvo)
+        base.unit_code = novo_codigo
+        base.unit_label = _BASE_ITEM_UNIT_LABEL_BY_CODE.get(alvo) or novo_codigo.capitalize()
+        base.dimension = _resolve_advanced_dimension_for_unit(alvo)
+    for conversao in item.product_unit_conversions:
+        if _normalize_unit_code_key(conversao.to_unit) == chave_antiga:
+            conversao.to_unit = novo_codigo
+        if _normalize_unit_code_key(conversao.from_unit) == chave_antiga:
+            conversao.from_unit = novo_codigo
+        if _normalize_unit_code_key(conversao.from_unit) == _normalize_unit_code_key(conversao.to_unit):
+            conversao.active = False
+    return alvo
+
+
 def _sync_packaging_conversion_graph(item: Item) -> None:
+    # 07/12/2026: antes de tudo, a base velha "unidade" de item medido em litro/quilo/metro (TINTA PISO BRANCO).
+    replace_stale_generic_base_unit(item)
     packaging_unit_raw = str(getattr(item, "tipo_embalagem_novo", None) or "").strip().lower()
     if not packaging_unit_raw or ignore_packaging_metadata_for_stock(item):
         return

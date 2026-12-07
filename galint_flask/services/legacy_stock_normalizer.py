@@ -232,7 +232,9 @@ def infer_packaging_measure(item: Item) -> tuple[float, str] | None:
                 return factor, normalized
 
     parsed_measure = _extract_measure_from_text(lookup_text)
-    if parsed_measure is not None:
+    # 07/12/2026: ferramenta sem embalagem não tem conteúdo. A "CAÇAMBA P/ TINTA 10L" (cadastro em Unidade) virava
+    # 10 litros por caçamba e a devolução de 1 caçamba entrou como 10 no razão.
+    if parsed_measure is not None and (tipo_emb or not _is_tool(item)):
         if _accept_text_measure(unit=parsed_measure[1], package_type=tipo_emb, lookup_text=lookup_text):
             return parsed_measure
         if not tipo_emb and _accept_untyped_text_measure(unit=parsed_measure[1], lookup_text=lookup_text):
@@ -264,6 +266,61 @@ def infer_packaging_measure(item: Item) -> tuple[float, str] | None:
     if mapped_unit and mapped_unit != "un":
         return 1.0, mapped_unit
 
+    return None
+
+
+def _is_tool(item: Item) -> bool:
+    return "ferrament" in _normalize_search_text(_read_field(item, "categoria", None))
+
+
+class _CadastroSemUnidadesConfiguradas:
+    """O item como está no cadastro, sem as unidades configuradas (product_units), que podem ter ficado velhas."""
+
+    __slots__ = ("_item",)
+
+    def __init__(self, item: Any) -> None:
+        self._item = item
+
+    def __getattr__(self, nome: str) -> Any:
+        if nome in {"product_units", "product_unit_conversions"}:
+            return []
+        return _read_field(self._item, nome, None)
+
+
+def stale_generic_base_unit(item: Item) -> str | None:
+    """Medida (l, kg, m) que deve substituir a base genérica "unidade" que ficou velha nas unidades configuradas.
+
+    Pedido do usuário (07/12/2026): "verifica porque a tinta está dando como rolo de um lado e litro do outro! ... veja
+    se há mais desses erros de embalagens". Erro que originou: o item nasceu em Unidade e depois ganhou embalagem com
+    litros (TINTA PISO BRANCO, lata de 18 L); a base configurada continuou "unidade" e a sincronização do cadastro
+    confiava nela. O razão já guardava litros (2 latas = 36), mas as telas mostravam 36 UNIDADES de um lado e litros
+    do outro. Só troca com prova no cadastro: litros por embalagem, a medida escrita na descrição ou a grandeza de
+    saco/balde/lata, e com o fator da embalagem conhecido (as quantidades já estão na medida).
+    """
+    base_rows = [
+        row for row in (_read_field(item, "product_units", []) or [])
+        if _read_field(row, "is_base", False) and _read_field(row, "active", False)
+    ]
+    if len(base_rows) != 1 or _normalize_simple_unit(_read_field(base_rows[0], "unit_code", None)) != "un":
+        return None
+    cadastro = _CadastroSemUnidadesConfiguradas(item)
+    alvo = _normalize_simple_unit(resolve_canonical_unit(cadastro))
+    if alvo not in {"l", "kg", "m"}:
+        return None
+    if float(resolve_packaging_factor(cadastro) or 0.0) <= 0:
+        return None
+    tipo_emb = (_read_field(item, "tipo_embalagem_novo", None) or "").strip().lower()
+    if alvo == "l" and _as_positive_float(_read_field(item, "litros_por_embalagem", None)) > 0:
+        return alvo
+    medida_texto = _extract_measure_from_text(_normalize_search_text(_read_field(item, "descricao", None)))
+    if medida_texto is not None and medida_texto[1] == alvo:
+        return alvo
+    if (
+        alvo in {"kg", "l"}
+        and tipo_emb in {"saco", "balde", "lata", "bombona"}
+        and _as_positive_float(_read_field(item, "grandeza_referencia", None)) > 0
+    ):
+        return alvo
     return None
 
 

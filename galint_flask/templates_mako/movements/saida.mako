@@ -676,6 +676,27 @@ ${parent.scripts()}
         }
     }
 
+    // 07/12/2026: o preço do PONTEIRO SEXTAVADO foi gravado com o item já na fila, e a fila seguiu sem valor (só relia
+    // ao recuperar o rascunho). Ao voltar para a aba e a cada 2 min com ela à vista, saldo e valor da fila são relidos;
+    // não relê com o cursor num campo da fila, para não atrapalhar quem digita.
+    let ultimaRevalidacaoFila = Date.now();
+    function revalidarFilaAberta() {
+        if (document.hidden || items.length === 0 || draftRestoreRunning) {
+            return;
+        }
+        if (Date.now() - ultimaRevalidacaoFila < 15000) {
+            return;
+        }
+        if (itemsContainer && itemsContainer.contains(document.activeElement)) {
+            return;
+        }
+        ultimaRevalidacaoFila = Date.now();
+        refreshRestoredDraftAvailability();
+    }
+    document.addEventListener('visibilitychange', revalidarFilaAberta);
+    window.addEventListener('focus', revalidarFilaAberta);
+    window.setInterval(revalidarFilaAberta, 120000);
+
     function discardDraftState() {
         items.length = 0;
         groups.length = 0;

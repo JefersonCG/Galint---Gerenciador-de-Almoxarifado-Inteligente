@@ -79,6 +79,11 @@ def employee_detail(matricula: str):
         tool["valor"] = round(unitario * float(tool.get("quantidade") or 1), 2) if unitario is not None else None
         valor_em_posse += tool["valor"] or 0.0
 
+    # 07/12/2026: saída de teste do script scripts/tests/test_ferramenta.py aparecia como custódia real (BOMBA SAPO).
+    from ..services import registros_de_teste
+    tem_teste = any(str(t.get("observacao") or "") == registros_de_teste.MARCADOR for t in employee["active_tools"])
+    registros_teste = registros_de_teste.resumo() if tem_teste and pode_gerir else None
+
     return render_template(
         "tool_custody/detail.html",
         employee=employee,
@@ -95,6 +100,8 @@ def employee_detail(matricula: str):
         devolvedor_matricula=current_user.matricula,
         devolvedor_nome=current_user.nome,
         pode_selecionar_devolvedor=pode_gerir,
+        marcador_teste=registros_de_teste.MARCADOR,
+        registros_teste=registros_teste,
     )
 
 
@@ -626,6 +633,36 @@ def delete_tool_record(saida_id: int):
     if matricula:
         return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
     return redirect(url_for("tool_custody.index"))
+
+
+@bp.route("/registros-de-teste/excluir", methods=["POST"])
+@login_required
+def excluir_registros_de_teste():
+    """Apaga as saídas de teste do script manual e as devoluções delas, acertando o razão (07/12/2026).
+
+    Pedido do usuário (card de custódia com a BOMBA SAPO no RONALDO): "ninguém retirou isso por essa semana".
+    """
+    from ..services import registros_de_teste
+
+    matricula = (request.form.get("matricula") or "").strip()
+    destino = url_for("tool_custody.employee_detail", matricula=matricula) if matricula else url_for("tool_custody.index")
+    if not getattr(current_user, "is_admin", False):
+        flash("Só administradores excluem registros de teste.", "danger")
+        return redirect(destino)
+    try:
+        feito = registros_de_teste.excluir(matricula=current_user.matricula)
+    except ValueError as exc:
+        flash(str(exc), "warning")
+        return redirect(destino)
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        flash(f"Erro ao excluir registros de teste: {exc}", "danger")
+        return redirect(destino)
+    saldo = " · ".join(
+        f"{linha['descricao']} {'+' if linha['ajuste'] > 0 else ''}{linha['ajuste']:g}" for linha in feito["itens"] if linha["ajuste"]
+    )
+    flash(f"{feito['saidas']} saídas de teste e {feito['devolucoes']} devoluções excluídas. Saldo: {saldo or 'sem ajuste'}.", "success")
+    return redirect(destino)
 
 
 @bp.route("/relatorios")

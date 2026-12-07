@@ -1032,8 +1032,17 @@ class ToolCustodyService:
 
         saida = Saida.query.get(retirada_id)
         if saida:
+            from .registros_de_teste import MARCADOR
+
+            if saida.observacao == MARCADOR:
+                # 07/12/2026: a "devolução" de uma saída de teste punha +1 no estoque (BOMBA SAPO chegou a 8).
+                raise ValueError("Saída de teste: exclua pela lixeira na página do colaborador.")
             observacao = _responsabilidade(saida.matricula, observacao)
-            matricula_evento = str(devolvedor_matricula or saida.matricula)
+            # 07/12/2026: o evento fica no TITULAR, como na devolução de material; quem devolveu vai na descrição
+            # ("Retirado por X | Devolvido por Y") e no razão. Gravado no devolvedor, a custódia do titular seguia
+            # aberta e cada novo "Baixar / devolver" punha +1 no saldo (BOMBA SAPO 400W do RONALDO chegou a 8).
+            matricula_ator = str(devolvedor_matricula or saida.matricula)
+            matricula_evento = str(saida.matricula or matricula_ator)
             categoria = (saida.item.categoria or "").lower() if saida.item else ""
             if "ferrament" not in categoria:
                 raise ValueError("Saída não é ferramenta")
@@ -1085,7 +1094,7 @@ class ToolCustodyService:
                     payload=MovimentoPayload(
                         codigo=saida.codigo_item or "",
                         quantidade=float(saida.quantidade or 1),
-                        matricula=matricula_evento,
+                        matricula=matricula_ator,
                         observacao=descricao_base,
                         is_devolucao=True,
                     ),
@@ -1129,7 +1138,7 @@ class ToolCustodyService:
                 payload=MovimentoPayload(
                     codigo=retirada.codigo_item or "",
                     quantidade=float(retirada.quantidade or 1),
-                    matricula=matricula_evento,
+                    matricula=matricula_ator,
                     observacao=observacao or f"Devolução de Ferramenta: {retirada.item.descricao if retirada.item else 'Item'}",
                     is_devolucao=True,
                 ),
@@ -1163,7 +1172,8 @@ class ToolCustodyService:
         if not retirada:
             raise ValueError("Retirada não encontrada")
         observacao = _responsabilidade(retirada.matricula, observacao)
-        matricula_evento = str(devolvedor_matricula or retirada.matricula)
+        matricula_ator = str(devolvedor_matricula or retirada.matricula)
+        matricula_evento = str(retirada.matricula or matricula_ator)  # titular, como acima
 
         if retirada.status == "devolvida":
             raise ValueError("Ferramenta já foi devolvida")
@@ -1194,7 +1204,7 @@ class ToolCustodyService:
             payload=MovimentoPayload(
                 codigo=retirada.codigo_item or "",
                 quantidade=float(retirada.quantidade or 1),
-                matricula=matricula_evento,
+                matricula=matricula_ator,
                 observacao=observacao or f"Devolução de Ferramenta: {retirada.item.descricao if retirada.item else 'Item'}",
                 is_devolucao=True,
             ),

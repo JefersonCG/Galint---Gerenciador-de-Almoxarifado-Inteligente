@@ -96,11 +96,12 @@
                 {% for tool in e.active_tools %}
                 {% set fonte = tool.source|default('saida') %}
                 {% set permanente = tool.tipo_custodia == 'permanente' %}
+                {% set de_teste = marcador_teste is defined and tool.observacao == marcador_teste %}
                 <tr class="{{ 'is-alerta' if tool.is_alert else '' }}"
                     data-id="{{ tool.saida_id }}" data-source="{{ fonte }}" data-nome="{{ tool.descricao }}" data-codigo="{{ tool.codigo_item }}"
                     data-tipo="{{ 'permanente' if permanente else 'temporaria' }}" data-local="{{ tool.local_servico or '' }}" data-qtd="{{ tool.quantidade }}" data-dias="{{ tool.days_in_use }}">
-                    <td>{% if ativo %}<input class="form-check-input colab-sel" type="checkbox" aria-label="Selecionar">{% endif %}</td>
-                    <td><strong>{{ tool.descricao }}</strong> <span class="gf-muted">{{ tool.codigo_item }}{% if tool.marca and tool.marca != 'N/D' %} · {{ tool.marca }}{% endif %}</span>{% if tool.observacao %}<div class="gf-muted text-truncate" style="max-width: 22rem" title="{{ tool.observacao }}">{{ tool.observacao }}</div>{% endif %}</td>
+                    <td>{% if ativo and not de_teste %}<input class="form-check-input colab-sel" type="checkbox" aria-label="Selecionar">{% endif %}</td>
+                    <td>{% if de_teste %}<span class="gf-chip danger me-1">TESTE</span>{% endif %}<strong>{{ tool.descricao }}</strong> <span class="gf-muted">{{ tool.codigo_item }}{% if tool.marca and tool.marca != 'N/D' %} · {{ tool.marca }}{% endif %}</span>{% if tool.observacao %}<div class="gf-muted text-truncate" style="max-width: 22rem" title="{{ tool.observacao }}">{{ tool.observacao }}</div>{% endif %}</td>
                     <td><span class="gf-chip {{ 'accent' if permanente else ('warn' if tool.is_alert else '') }}">{{ 'Permanente' if permanente else 'Diária' }}</span></td>
                     <td class="text-nowrap">{{ tool.data_saida_formatada }}</td>
                     <td class="text-end {{ 'text-danger fw-semibold' if tool.is_alert else '' }}">{{ tool.days_in_use }}</td>
@@ -108,7 +109,15 @@
                     <td class="gf-muted">{{ tool.local_servico or '—' }}</td>
                     <td class="text-end text-nowrap">{{ tool.valor|currency_br if tool.valor is not none else '—' }}</td>
                     <td class="colab-acoes">
-                        {% if ativo %}
+                        {% if de_teste and registros_teste and endpoint_exists('tool_custody.excluir_registros_de_teste') %}
+                        {% set msg_teste %}EXCLUIR {{ registros_teste.saidas }} SAÍDAS DE TESTE E {{ registros_teste.devolucoes }} DEVOLUÇÕES DELAS?{% for i in registros_teste.itens if i.ajuste %}
+{{ i.descricao }}: {{ '%+g'|format(i.ajuste) }}{% endfor %}{% endset %}
+                        <form method="post" action="{{ url_for('tool_custody.excluir_registros_de_teste') }}" class="d-inline"
+                              data-msg="{{ msg_teste }}" onsubmit="return confirm(this.dataset.msg);">
+                            <input type="hidden" name="matricula" value="{{ e.matricula }}">
+                            <button class="btn btn-danger btn-sm" type="submit" title="Excluir registros de teste"><i class="bi bi-trash3"></i></button>
+                        </form>
+                        {% elif ativo %}
                         <button class="btn btn-outline-success btn-sm" type="button" data-acao="devolver" title="Devolver"><i class="bi bi-arrow-return-left"></i></button>
                         {% if fonte != 'retirada_ferramenta' %}
                         <button class="btn btn-outline-primary btn-sm" type="button" data-acao="transferir" title="Transferir"><i class="bi bi-arrow-left-right"></i></button>
