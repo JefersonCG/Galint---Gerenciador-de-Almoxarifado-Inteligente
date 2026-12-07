@@ -2607,6 +2607,86 @@
     .supplier-gate-summary { padding: 0.5rem 0.75rem; margin-bottom: 0.6rem; }
     .button-group { margin-top: 0.75rem; padding: 0.75rem 0.9rem; }
     .autocomplete-panel, .supplier-gate-list { max-height: none; overflow: visible; }
+
+    /* Mesma cor do sidebar (03/12/2026). Pedido do usuário: "preciso que o Editar Itens fique na mesma cor
+       do sidebar". O card era azul-marinho fixo; o sidebar segue a Aparência (preto no tema salvo).
+       - O card usa o degradê do sidebar (--skin-menu-*; sem tema, as reservas do galint-skin.css).
+       - Dentro dele, abas, painéis, campos e selos perdem o azul próprio: viram véus claros ou escuros
+         sobre o card e acompanham qualquer cor de menu. O realce das abas e da foto usa o destaque.
+       - Menu claro (pastel, texto escuro no sidebar): os textos do card são claros, então um véu escuro
+         escurece o tom do menu; sem ele seria texto branco sobre pastel. O véu depende de rgb(from ...);
+         navegador que não conhece fica sem véu. */
+    .soft-depth-form {
+        --item-fundo-1: var(--skin-menu-1, #0f1725);
+        --item-fundo-2: var(--skin-menu-2, #111827);
+        --item-fundo-3: var(--skin-menu-3, var(--galint-neutro-900, #0f172a));
+        --item-linha: var(--skin-menu-line, rgba(148, 163, 184, 0.18));
+        --item-veu: transparent;
+    }
+    @supports (color: rgb(from red r g b)) {
+        .soft-depth-form {
+            --item-veu: rgb(from var(--skin-on-menu, #f8fafc) 0 0 0 / calc(clamp(0, (128 - r) / 64, 1) * 0.82));
+        }
+    }
+    .soft-depth-card {
+        background:
+            linear-gradient(var(--item-veu), var(--item-veu)),
+            linear-gradient(180deg, var(--item-fundo-1), var(--item-fundo-2) 58%, var(--item-fundo-3));
+    }
+    .soft-depth-card .tabs-nav { border-bottom-color: var(--item-linha); }
+    .soft-depth-card .tab-content.galint-folder-panel {
+        background: transparent !important;
+        border-color: var(--item-linha) !important;
+    }
+    .soft-depth-card .galint-folder-buttons > .tab-button {
+        background: rgba(255, 255, 255, 0.03) !important;
+        border-color: var(--item-linha) !important;
+    }
+    .soft-depth-card .galint-folder-buttons > .tab-button:hover {
+        background: var(--skin-accent-softer, rgba(37, 99, 235, 0.12)) !important;
+        border-color: var(--skin-accent-line, rgba(59, 130, 246, 0.35)) !important;
+    }
+    .soft-depth-card .galint-folder-buttons > .tab-button.active {
+        background: linear-gradient(180deg, var(--skin-accent-softer, rgba(37, 99, 235, 0.18)), transparent 60%) !important;
+        border-color: var(--item-linha) !important;
+        border-bottom-color: transparent !important;
+    }
+    .soft-depth-card .galint-folder-buttons > .tab-button.active::after {
+        background: linear-gradient(var(--item-veu), var(--item-veu)), var(--item-fundo-1) !important;
+    }
+    .soft-depth-card :is(.tab-studio-panel, .inventory-ops-card, .packaging-studio-panel, .classification-studio-panel) {
+        background: rgba(255, 255, 255, 0.035);
+        border-color: var(--item-linha);
+    }
+    .soft-depth-card :is(.inventory-ops-card.is-highlight, .packaging-studio-hero, .classification-studio-hero) {
+        background: radial-gradient(circle at top right, var(--skin-accent-softer, rgba(59, 130, 246, 0.18)), transparent 30%), rgba(255, 255, 255, 0.035);
+        border-color: var(--skin-accent-line, rgba(125, 211, 252, 0.24));
+    }
+    .soft-depth-card .identification-media-stage {
+        background: radial-gradient(circle at top right, var(--skin-accent-softer, rgba(59, 130, 246, 0.16)), transparent 28%), rgba(0, 0, 0, 0.25);
+        border-color: var(--item-linha);
+    }
+    .soft-depth-card .du-help-card {
+        background: rgba(0, 0, 0, 0.25);
+        border-color: var(--item-linha);
+    }
+    /* Campos: só a cor da regra geral (.form-control, .form-select); a mesma força dela, para que
+       desabilitado, somente leitura e datas continuem com o fundo próprio. */
+    :where(.soft-depth-card) :is(.form-control, .form-select) { background-color: rgba(0, 0, 0, 0.25); }
+    /* Escolha travada (Financeiro bloqueado) vinha cinza-claro do Bootstrap com texto branco; fica como o
+       campo de texto travado. */
+    .soft-depth-card .form-select:disabled { background-color: rgba(255, 255, 255, 0.06); color: var(--galint-neutro-400, #94a3b8); }
+    .soft-depth-card :is(.inventory-help-icon, .inventory-ops-chip, .identification-media-badge, .inventory-ops-note, .classification-category-summary),
+    .soft-depth-card .packaging-radio-card .form-check-label { background-color: rgba(0, 0, 0, 0.25); }
+    .soft-depth-card .button-group { border-top-color: var(--item-linha); }
+    .soft-depth-card :is(#advanced-unit-summary, #preview-embalagem) {
+        background: var(--skin-accent-softer, rgba(59, 130, 246, 0.22));
+        border-color: var(--skin-accent-line, rgba(125, 211, 252, 0.3));
+    }
+    .soft-depth-card .packaging-radio-card .form-check-input:checked + .form-check-label {
+        background: var(--skin-accent-soft, rgba(37, 99, 235, 0.4));
+        border-color: var(--skin-accent-line, rgba(125, 211, 252, 0.44));
+    }
 </style>
 {% endblock %}
 
