@@ -1,12 +1,13 @@
 {% extends "base.html" %}
-{# Ferramentas numa página só (01/12/2026): Central de Kits + Auditar Ferramentas (aba Colaboradores), Em reparo e
-   Perdas e quebras. Padrão claro de galint-form.css, no molde da Documentos Fiscais; as cores seguem a Aparência.
+{# Ferramentas numa página só (01/12/2026): Central de Kits + Auditar Ferramentas (aba Colaboradores), Em reparo,
+   Perdas e quebras e Custódia Diária (07/12/2026: quem está com ferramenta, histórico de cada um, valores por mês e o
+   PDF com fotos; dados em services/custodia_ferramentas.py). Padrão claro de galint-form.css, no molde da Documentos Fiscais; as cores seguem a Aparência.
    Dados em services/ferramentas_painel.py; as ações continuam nas rotas de cada parte. #}
 {% block title %}Ferramentas{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261207') }}">
 {% endblock %}
 
 {% block page_header %}{% endblock %}
@@ -30,6 +31,7 @@
         <a class="{{ 'active' if aba == 'colaboradores' else '' }}" href="{{ url_for('ferramentas.index', aba='colaboradores') }}"><i class="bi bi-people me-1"></i>Colaboradores</a>
         <a class="{{ 'active' if aba == 'reparo' else '' }}" href="{{ url_for('ferramentas.index', aba='reparo') }}"><i class="bi bi-wrench-adjustable me-1"></i>Em reparo{% if r.reparo_abertos %} <span class="gf-chip warn">{{ r.reparo_abertos }}</span>{% endif %}</a>
         <a class="{{ 'active' if aba == 'perdas' else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><i class="bi bi-exclamation-octagon me-1"></i>Perdas e quebras{% if r.perdas %} <span class="gf-chip">{{ r.perdas }}</span>{% endif %}</a>
+        <a class="{{ 'active' if aba == 'custodia' else '' }}" href="{{ url_for('ferramentas.index', aba='custodia') }}"><i class="bi bi-clipboard-check me-1"></i>Custódia Diária</a>
         <div class="gf-tabs-end">{{ acoes }}</div>
     </nav>
 
@@ -220,6 +222,122 @@
         </table>
     </div>
 
+    {% elif aba == 'custodia' %}
+    {% set f = filtros %}
+    {% set c = custodia %}
+    {% set t = c.totais %}
+    <form class="gf-panel gf-toolbar mb-2" method="get" action="{{ url_for('ferramentas.index') }}">
+        <input type="hidden" name="aba" value="custodia">
+        <div style="flex: 1 1 16rem">
+            <label class="form-label" for="cus-colaborador">Colaborador</label>
+            <select class="form-select" id="cus-colaborador" name="matricula">
+                <option value="">Todos</option>
+                {% for o in opcoes_colaborador %}<option value="{{ o.matricula }}" {{ 'selected' if f.matricula == o.matricula else '' }}>{{ ('X ' if o.ex else '') ~ o.nome }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="cus-situacao">Situação</label>
+            <select class="form-select" id="cus-situacao" name="situacao">
+                <option value="posse" {{ 'selected' if f.situacao == 'posse' else '' }}>Com ferramenta</option>
+                <option value="todos" {{ 'selected' if f.situacao == 'todos' else '' }}>Todos</option>
+            </select>
+        </div>
+        <div>
+            <label class="form-label" for="cus-de">De</label>
+            <input class="form-control" id="cus-de" type="date" name="de" value="{{ c.inicio.isoformat() }}" min="{{ c.primeira.isoformat() }}">
+        </div>
+        <div>
+            <label class="form-label" for="cus-ate">Até</label>
+            <input class="form-control" id="cus-ate" type="date" name="ate" value="{{ c.fim.isoformat() }}">
+        </div>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
+        {% if pode_gerir %}
+        <button class="btn btn-outline-primary" type="submit" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Relatório com fotos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+        {% endif %}
+    </form>
+
+    <div class="gf-panel p-0 mb-2">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>Colaborador</th><th class="text-center">Diárias</th><th class="text-center">Permanentes</th><th class="text-end">Mais antiga</th>
+                    <th class="text-center">Retiradas</th><th class="text-center">Devolvidas</th><th class="text-center">Perdidas</th><th class="text-center">Quebradas</th>
+                    <th class="text-end">Em posse</th><th class="text-end">Perdas</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for col in c.colaboradores %}
+                <tr class="{{ 'table-danger' if col.ex_funcionario else '' }}">
+                    <td>
+                        <a class="ferr-colaborador-ficha" href="{{ url_for('tool_custody.employee_detail', matricula=col.matricula) }}" data-workspace-skip="1">
+                            {% if col.ex_funcionario %}<strong class="text-danger">X {{ col.nome }}</strong> <small class="text-danger">Ex-funcionário</small>{% else %}<strong>{{ col.nome }}</strong>{% endif %}
+                            <span class="gf-muted">{{ col.matricula }}</span>
+                        </a>
+                    </td>
+                    <td class="text-center">{% if col.diarias %}<span class="gf-chip {{ 'danger' if col.atrasadas else 'warn' }}">{{ col.diarias }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                    <td class="text-center">{% if col.permanentes %}{{ col.permanentes }}{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ col.mais_antiga ~ ' d' if col.mais_antiga is not none else '—' }}</td>
+                    <td class="text-center">{{ col.retiradas }}</td>
+                    <td class="text-center">{{ col.devolvidas }}</td>
+                    <td class="text-center">{% if col.perdidas %}<span class="gf-chip danger">{{ col.perdidas }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                    <td class="text-center">{% if col.quebradas %}<span class="gf-chip danger">{{ col.quebradas }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ col.valor_em_posse|currency_br }}</td>
+                    <td class="text-end text-nowrap">{{ col.valor_perdido|currency_br if col.valor_perdido else '—' }}</td>
+                    <td class="text-end"><button class="btn btn-outline-secondary btn-sm" type="button" data-cus-abrir="cus-hist-{{ loop.index }}" aria-expanded="false" title="Histórico"><i class="bi bi-clock-history"></i></button></td>
+                </tr>
+                <tr id="cus-hist-{{ loop.index }}" class="ferr-cus-linha" hidden data-cus-url="{{ url_for('ferramentas.custodia_colaborador', matricula=col.matricula, de=c.inicio.isoformat(), ate=c.fim.isoformat()) }}">
+                    <td colspan="11" class="p-0"><div class="gf-muted small p-2">…</div></td>
+                </tr>
+                {% else %}
+                <tr><td colspan="11" class="text-center text-muted py-4">Ninguém neste filtro.</td></tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td class="gf-muted">{{ c.colaboradores|length }} colaboradores</td>
+                    <td class="text-center"><strong>{{ t.diarias.qtd }}</strong></td>
+                    <td class="text-center"><strong>{{ t.permanentes.qtd }}</strong></td>
+                    <td class="text-end">{% if t.atrasadas %}<span class="gf-chip danger">{{ t.atrasadas }} atrasada{{ 's' if t.atrasadas > 1 else '' }}</span>{% endif %}</td>
+                    <td class="text-center"><strong>{{ t.retiradas.qtd }}</strong></td>
+                    <td class="text-center"><strong>{{ t.devolvidas.qtd }}</strong></td>
+                    <td class="text-center"><strong>{{ t.perdidas.qtd }}</strong></td>
+                    <td class="text-center"><strong>{{ t.quebradas.qtd }}</strong></td>
+                    <td class="text-end text-nowrap"><strong>{{ (t.diarias.valor + t.permanentes.valor)|currency_br }}</strong></td>
+                    <td class="text-end text-nowrap"><strong>{{ (t.perdidas.valor + t.quebradas.valor)|currency_br }}</strong></td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table align-middle mb-0">
+            <thead>
+                <tr><th>Mês</th><th class="text-end">Retiradas</th><th class="text-end">Devolvidas</th><th class="text-end">Perdas e quebras</th><th class="text-end">Em posse no fim do mês</th></tr>
+            </thead>
+            <tbody>
+                {% for m in c.meses %}
+                <tr>
+                    <td class="text-nowrap"><strong>{{ m.rotulo }}</strong>{% if m.aberto %} <span class="gf-muted">até hoje</span>{% endif %}</td>
+                    <td class="text-end text-nowrap">{{ m.retiradas_qtd }} · {{ m.retiradas_valor|currency_br }}</td>
+                    <td class="text-end text-nowrap">{{ m.devolvidas_qtd }} · {{ m.devolvidas_valor|currency_br }}</td>
+                    <td class="text-end text-nowrap">{% if m.perdas_qtd %}<span class="text-danger">{{ m.perdas_qtd }} · {{ m.perdas_valor|currency_br }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
+                    <td class="text-end text-nowrap"><strong>{{ m.posse_qtd }} · {{ m.posse_valor|currency_br }}</strong></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td class="gf-muted">Total</td>
+                    <td class="text-end text-nowrap"><strong>{{ c.meses|sum(attribute='retiradas_qtd') }} · {{ c.meses|sum(attribute='retiradas_valor')|currency_br }}</strong></td>
+                    <td class="text-end text-nowrap"><strong>{{ c.meses|sum(attribute='devolvidas_qtd') }} · {{ c.meses|sum(attribute='devolvidas_valor')|currency_br }}</strong></td>
+                    <td class="text-end text-nowrap"><strong>{{ c.meses|sum(attribute='perdas_qtd') }} · {{ c.meses|sum(attribute='perdas_valor')|currency_br }}</strong></td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+
     {% else %}
     {% if endpoint_exists('tool_custody.generate_tool_report') %}
     <form class="gf-panel gf-toolbar mb-2" method="post" action="{{ url_for('tool_custody.generate_tool_report') }}">
@@ -315,6 +433,32 @@
 {{ super() }}
 {% if aba == 'colaboradores' %}
 {% include 'ferramentas/_kit_modal_script.html' %}
+{% elif aba == 'custodia' %}
+<script>
+// Custódia Diária: o histórico de cada colaborador vem do servidor só quando a linha abre.
+(function () {
+    document.querySelectorAll('[data-cus-abrir]').forEach((botao) => {
+        botao.addEventListener('click', async () => {
+            const linha = document.getElementById(botao.dataset.cusAbrir);
+            if (!linha) return;
+            linha.hidden = !linha.hidden;
+            botao.setAttribute('aria-expanded', String(!linha.hidden));
+            botao.classList.toggle('active', !linha.hidden);
+            if (linha.hidden || linha.dataset.carregado) return;
+            linha.dataset.carregado = '1';
+            const celula = linha.querySelector('td');
+            try {
+                const resposta = await fetch(linha.dataset.cusUrl, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+                if (!resposta.ok) throw new Error(String(resposta.status));
+                celula.innerHTML = await resposta.text();
+            } catch (erro) {
+                delete linha.dataset.carregado;
+                celula.innerHTML = '<div class="text-danger small p-2">Não deu para carregar. Feche e abra de novo.</div>';
+            }
+        });
+    });
+})();
+</script>
 {% elif aba == 'reparo' and endpoint_exists('reparo.autocomplete_itens') %}
 <script>
 // Novo reparo: sugestões de item enquanto digita; abre sozinho quando outra tela manda ?codigo_item=...

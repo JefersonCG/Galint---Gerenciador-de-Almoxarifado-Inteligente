@@ -1,0 +1,27 @@
+{# Histórico de um colaborador na aba Custódia Diária (07/12/2026): em posse primeiro, depois cada retirada com o
+   desfecho dela (devolvida, perdida, quebrada, reparo). Vem por /ferramentas/custodia/colaborador/<matricula>. #}
+{% set tons = {'devolvida': 'ok', 'perdida': 'danger', 'quebrada': 'danger', 'reparo': 'accent'} %}
+<table class="table table-sm align-middle mb-0 ferr-cus-hist">
+    <tbody>
+        {% for c in (colaborador.custodias if colaborador else []) %}
+        <tr>
+            <td style="width: 48px">{% if c.foto_path %}<img class="ferr-foto" src="{{ url_for('static', filename=c.foto_path) }}" alt="" loading="lazy">{% else %}<span class="ferr-foto ferr-foto-vazia"><i class="bi bi-image"></i></span>{% endif %}</td>
+            <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}{% if c.quantidade != 1 %} · {{ c.quantidade|int if c.quantidade == c.quantidade|int else c.quantidade }} un{% endif %}</span></td>
+            <td class="gf-muted text-nowrap">{{ c.tipo_label }}</td>
+            <td class="gf-muted">{{ c.local or '—' }}</td>
+            <td class="text-nowrap" title="Retirada">{{ c.retirada_em.strftime('%d/%m/%Y %H:%M') if c.retirada_em else '—' }}</td>
+            <td class="text-nowrap">
+                {% if c.em_posse %}
+                <span class="gf-chip {{ 'danger' if c.atrasada else ('accent' if c.tipo == 'permanente' else 'warn') }}">EM POSSE · {{ c.dias }} D</span>
+                {% else %}
+                <span class="gf-chip {{ tons.get(c.situacao, '') }}">{{ c.situacao_label }}</span>
+                {{ c.desfecho_em.strftime('%d/%m/%Y %H:%M') if c.desfecho_em else '' }}
+                {% endif %}
+            </td>
+            <td class="text-end text-nowrap">{{ (c.valor_total|currency_br) ~ ('*' if c.estimado else '') if c.valor_total is not none else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td class="text-center text-muted py-3">Nenhuma retirada no período.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>

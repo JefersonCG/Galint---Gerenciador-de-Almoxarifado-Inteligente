@@ -257,3 +257,24 @@
         justify-content: center;
     }
 }
+
+/* ---------- aba Custódia Diária (07/12/2026): histórico aberto na linha do colaborador ---------- */
+.ferr-cus-linha > td {
+    background: var(--gf-soft);
+}
+
+.ferr-cus-hist {
+    font-size: 0.82rem;
+    background: transparent;
+}
+
+.ferr-cus-hist td {
+    background: transparent;
+    padding-top: 3px;
+    padding-bottom: 3px;
+}
+
+.ferr-cus-hist .ferr-foto {
+    width: 34px;
+    height: 34px;
+}

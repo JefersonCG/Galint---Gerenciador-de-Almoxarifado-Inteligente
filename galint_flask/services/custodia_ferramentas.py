@@ -1,0 +1,719 @@
+"""Aba Custódia Diária da página de Ferramentas e o relatório dela com fotos (07/12/2026).
+
+Pedido do usuário (print das abas Colaboradores, Em reparo e Perdas e quebras com "Custódia Diária" escrito em vermelho
+ao lado): "preciso que crie essa aba de custódia diária de todos funcionários que estão com ferramentas em suas posses. e
+um histórico de todas as ferramentas que o mesmo retirou, e devolveu e não devolveu, as perdidas e quebradas. e que nessa
+aba gere um relatório de custódia diária, permanentes, devoluções e perdas, locais e datas.. nesse relatórios coloca as
+fotos das ferramentas. e coloque valores de tudo de cada mês redondo, isso durante todo o periodo de custódias".
+
+Uma linha (`Custodia`) por retirada de ferramenta, com o desfecho dela:
+- saída (`saidas`) de item da categoria Ferramentas: fecha com o primeiro destes, do mesmo item e da mesma pessoa, depois
+  dela: devolução, quebra/perda ou reparo (`inventario_eventos`), entrada antiga sem NF do app, ou retirada do módulo de
+  Ferramentas devolvida. É a regra da ficha (`_get_active_tools_for_employee`), então "em posse" bate com ela;
+- retirada pelo módulo de Ferramentas (`retiradas_ferramentas`) sem saída do mesmo item em até 5 minutos (metade delas
+  tem a saída gravada junto; a mesma regra do extrato): o desfecho é o status dela. Aberta conta como em posse, como na
+  custódia diária do Dashboard, a não ser que o mesmo item já esteja em posse pela saída ou que seja permanente (cópia
+  de saída permanente, como na ficha).
+Saída de teste (registros_de_teste.MARCADOR) não entra.
+
+Valor: o preço do extrato do colaborador (NF/compra; reposição marcada com *) × quantidade.
+Mês: o mês do calendário. "Em posse no fim do mês" soma o que saiu até o último dia do mês e não tinha voltado.
+Este módulo só lê o banco: seis consultas no total, sem consulta por linha.
+"""
+from __future__ import annotations
+
+import unicodedata
+from bisect import bisect_left
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from html import escape
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func
+
+from ..extensions import db
+from ..models import Entrada, InventarioEvento, Item, RetiradaFerramenta, Saida, Usuario
+from ..utils.formatters import format_currency_br
+from ..utils.time_service import TimeService
+from .colaborador_extrato import MESMO_MOVIMENTO, valor_unitario
+from .registros_de_teste import MARCADOR
+from .tool_custody_service import ToolCustodyService, _parse_loss_damage_description
+
+ATRASO_DIAS = 30  # diária aberta há mais de 30 dias = atrasada (mesma regra da ficha)
+TIPOS_QUE_FECHAM = ("devolucao_ferramenta", "devolucao_material", "quebra_ferramenta", "reparo_ferramenta")
+SITUACOES = {
+    "posse": "EM POSSE",
+    "devolvida": "DEVOLVIDA",
+    "perdida": "PERDIDA",
+    "quebrada": "QUEBRADA",
+    "reparo": "REPARO",
+}
+MESES = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
+
+
+@dataclass
+class Custodia:
+    origem: str  # saida | retirada_ferramenta
+    registro: int
+    matricula: str
+    colaborador: str
+    ex_funcionario: bool
+    codigo: str
+    descricao: str
+    marca: str
+    foto_path: str | None
+    quantidade: float
+    tipo: str  # diaria | permanente
+    local: str
+    retirada_em: datetime | None
+    situacao: str  # chave de SITUACOES
+    desfecho_em: datetime | None = None
+    desfecho_obs: str = ""
+    valor_unitario: float | None = None
+    fonte_valor: str = "Sem valor"
+    agora: datetime | None = None
+
+    @property
+    def valor_total(self) -> float | None:
+        if self.valor_unitario is None:
+            return None
+        return round(self.valor_unitario * abs(float(self.quantidade or 0.0)), 2)
+
+    @property
+    def estimado(self) -> bool:
+        return self.fonte_valor == "Reposição"
+
+    @property
+    def em_posse(self) -> bool:
+        return self.situacao == "posse"
+
+    @property
+    def dias(self) -> int:
+        fim = self.desfecho_em if not self.em_posse else (self.agora or TimeService.now_db())
+        if not self.retirada_em or not fim:
+            return 0
+        return max(0, (fim - self.retirada_em).days)
+
+    @property
+    def atrasada(self) -> bool:
+        return self.em_posse and self.tipo == "diaria" and self.dias > ATRASO_DIAS
+
+    @property
+    def situacao_label(self) -> str:
+        return SITUACOES.get(self.situacao, self.situacao.upper())
+
+    @property
+    def tipo_label(self) -> str:
+        return "PERMANENTE" if self.tipo == "permanente" else "DIÁRIA"
+
+
+@dataclass
+class Fechamento:
+    referencia: datetime  # data comparada com a retirada (como na ficha)
+    quando: datetime | None  # data do desfecho
+    situacao: str
+    observacao: str = ""
+
+
+@dataclass
+class Colaborador:
+    matricula: str
+    nome: str
+    ex_funcionario: bool
+    custodias: list[Custodia] = field(default_factory=list)
+
+    def _de(self, *situacoes: str) -> list[Custodia]:
+        return [c for c in self.custodias if c.situacao in situacoes]
+
+    @property
+    def em_posse(self) -> list[Custodia]:
+        return self._de("posse")
+
+    @property
+    def diarias(self) -> int:
+        return sum(1 for c in self.em_posse if c.tipo == "diaria")
+
+    @property
+    def permanentes(self) -> int:
+        return sum(1 for c in self.em_posse if c.tipo == "permanente")
+
+    @property
+    def atrasadas(self) -> int:
+        return sum(1 for c in self.em_posse if c.atrasada)
+
+    @property
+    def retiradas(self) -> int:
+        return len(self.custodias)
+
+    @property
+    def devolvidas(self) -> int:
+        return len(self._de("devolvida", "reparo"))
+
+    @property
+    def perdidas(self) -> int:
+        return len(self._de("perdida"))
+
+    @property
+    def quebradas(self) -> int:
+        return len(self._de("quebrada"))
+
+    @property
+    def valor_em_posse(self) -> float:
+        return round(sum(c.valor_total or 0.0 for c in self.em_posse), 2)
+
+    @property
+    def valor_perdido(self) -> float:
+        return round(sum(c.valor_total or 0.0 for c in self._de("perdida", "quebrada")), 2)
+
+    @property
+    def mais_antiga(self) -> int | None:
+        return max((c.dias for c in self.em_posse), default=None)
+
+
+def _norm(valor: Any) -> str:
+    texto = unicodedata.normalize("NFKD", str(valor or "").strip().lower())
+    return "".join(ch for ch in texto if not unicodedata.combining(ch))
+
+
+def _tipo_da_saida(saida: Saida) -> str:
+    permanente = ToolCustodyService.is_permanent_custody(
+        tipo_custodia_raw=getattr(saida, "tipo_custodia", None),
+        local_servico=saida.local_servico,
+        observacao=saida.observacao,
+    )
+    return "permanente" if permanente else "diaria"
+
+
+def _situacao_do_evento(evento: InventarioEvento) -> str:
+    tipo = str(evento.tipo or "")
+    if tipo == "reparo_ferramenta":
+        return "reparo"
+    if tipo == "quebra_ferramenta":
+        return "perdida" if _parse_loss_damage_description(evento.descricao).get("kind") == "perdida" else "quebrada"
+    return "devolvida"
+
+
+def _local(valor: Any) -> str:
+    texto = str(valor or "").strip()
+    return "" if texto in {"-", "Não informado"} else texto
+
+
+def carregar(agora: datetime | None = None) -> list[Custodia]:
+    """Todas as retiradas de ferramenta, com o desfecho de cada uma (mais antigas primeiro)."""
+    agora = agora or TimeService.now_db()
+    itens = {
+        item.codigo_item: item
+        for item in Item.query.filter(func.lower(Item.categoria).contains("ferrament")).all()
+    }
+    if not itens:
+        return []
+    codigos = list(itens)
+
+    saidas = [
+        saida for saida in Saida.query.filter(Saida.codigo_item.in_(codigos), Saida.matricula.isnot(None)).all()
+        if str(saida.observacao or "").strip() != MARCADOR
+    ]
+    retiradas = RetiradaFerramenta.query.filter(RetiradaFerramenta.codigo_item.in_(codigos)).all()
+    eventos = InventarioEvento.query.filter(
+        InventarioEvento.codigo_item.in_(codigos), InventarioEvento.tipo.in_(TIPOS_QUE_FECHAM),
+        InventarioEvento.matricula.isnot(None),
+    ).all()
+    entradas_sem_nf = Entrada.query.filter(
+        Entrada.codigo_item.in_(codigos), Entrada.nota_fiscal.is_(None), Entrada.matricula.isnot(None),
+    ).all()
+
+    matriculas = {s.matricula for s in saidas} | {r.matricula for r in retiradas}
+    usuarios = {u.matricula: u for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
+
+    fechamentos: dict[tuple[str, str], list[Fechamento]] = defaultdict(list)
+    for evento in eventos:
+        fechamentos[(evento.matricula, evento.codigo_item)].append(Fechamento(
+            evento.data_evento, evento.data_evento, _situacao_do_evento(evento), str(evento.descricao or ""),
+        ))
+    for entrada in entradas_sem_nf:
+        fechamentos[(entrada.matricula, entrada.codigo_item)].append(Fechamento(
+            entrada.data_entrada, entrada.data_entrada, "devolvida", "Devolução pelo app (entrada sem NF)",
+        ))
+    for retirada in retiradas:
+        if retirada.status in ("devolvida", "para_reparo") and retirada.data_retirada is not None:
+            fechamentos[(retirada.matricula, retirada.codigo_item)].append(Fechamento(
+                retirada.data_retirada, retirada.data_devolucao or retirada.data_retirada,
+                "reparo" if retirada.status == "para_reparo" else "devolvida",
+                str(retirada.observacao_devolucao or retirada.observacao_reparo or ""),
+            ))
+
+    def _base(matricula: str, item: Item, **campos: Any) -> Custodia:
+        usuario = usuarios.get(matricula)
+        unitario, fonte = valor_unitario(item)
+        return Custodia(
+            matricula=matricula,
+            colaborador=(usuario.nome if usuario else None) or matricula,
+            ex_funcionario=bool(usuario and usuario.excluido),
+            codigo=item.codigo_item,
+            descricao=item.descricao or item.codigo_item,
+            marca=str(item.marca or "").strip(),
+            foto_path=str(item.foto_path or "").strip() or None,
+            valor_unitario=unitario,
+            fonte_valor=fonte,
+            agora=agora,
+            **campos,
+        )
+
+    linhas: list[Custodia] = []
+    saidas_por_par: dict[tuple[str, str], list[datetime]] = defaultdict(list)
+    diarias_em_posse: set[tuple[str, str]] = set()
+    for saida in saidas:
+        par = (saida.matricula, saida.codigo_item)
+        saidas_por_par[par].append(saida.data_saida)
+        candidatos = [f for f in fechamentos.get(par, ()) if saida.data_saida and f.referencia >= saida.data_saida]
+        fecho = min(candidatos, key=lambda f: f.quando or f.referencia) if candidatos else None
+        tipo = _tipo_da_saida(saida)
+        if fecho is None and tipo == "diaria":
+            diarias_em_posse.add(par)
+        linhas.append(_base(
+            saida.matricula, itens[saida.codigo_item],
+            origem="saida", registro=saida.id_saida, quantidade=float(saida.quantidade or 0.0), tipo=tipo,
+            local=_local(saida.local_servico), retirada_em=saida.data_saida,
+            situacao=fecho.situacao if fecho else "posse",
+            desfecho_em=fecho.quando if fecho else None,
+            desfecho_obs=fecho.observacao if fecho else "",
+        ))
+    for datas in saidas_por_par.values():
+        datas.sort()
+
+    for retirada in retiradas:
+        par = (retirada.matricula, retirada.codigo_item)
+        datas = saidas_por_par.get(par, [])
+        if retirada.data_retirada is not None and datas:
+            i = bisect_left(datas, retirada.data_retirada - MESMO_MOVIMENTO)
+            if i < len(datas) and datas[i] <= retirada.data_retirada + MESMO_MOVIMENTO:
+                continue  # a mesma retirada gravada também como saída: vale a saída
+        permanente = ToolCustodyService.is_permanent_custody(
+            local_servico=retirada.local_servico, observacao=retirada.observacao,
+        )
+        if retirada.status in ("em_uso", "atrasada"):
+            if par in diarias_em_posse:
+                continue  # o Dashboard também mostra uma só
+            if permanente:
+                # As 11 abertas de 29/01/2026 ("FICOU SOB RESPONSABILIDADE") copiam saídas permanentes de dias antes
+                # (ARCO DE SERRA, ALICATES, ESPÁTULAS): a ficha também não as conta, senão a ferramenta valeria duas.
+                continue
+            situacao, quando = "posse", None
+        elif retirada.status == "para_reparo":
+            situacao, quando = "reparo", retirada.data_devolucao
+        else:
+            situacao, quando = "devolvida", retirada.data_devolucao
+        linhas.append(_base(
+            retirada.matricula, itens[retirada.codigo_item],
+            origem="retirada_ferramenta", registro=retirada.id, quantidade=float(retirada.quantidade or 0),
+            tipo="permanente" if permanente else "diaria", local=_local(retirada.local_servico),
+            retirada_em=retirada.data_retirada, situacao=situacao, desfecho_em=quando,
+            desfecho_obs=str(retirada.observacao_devolucao or retirada.observacao_reparo or ""),
+        ))
+
+    linhas.sort(key=lambda c: (c.retirada_em or datetime.min, c.registro))
+    return linhas
+
+
+def _inteiro_se_der(valor: float) -> float | int:
+    valor = round(float(valor or 0.0), 3)
+    return int(valor) if valor.is_integer() else valor
+
+
+def _mes(d: datetime | date) -> tuple[int, int]:
+    return d.year, d.month
+
+
+def _fim_do_mes(ano: int, mes: int) -> datetime:
+    proximo = date(ano + (mes == 12), 1 if mes == 12 else mes + 1, 1)
+    return datetime.combine(proximo, datetime.min.time())
+
+
+def _quando_fechou(c: Custodia) -> datetime | None:
+    """Data em que a ferramenta saiu da posse (None = ainda em posse). Sem data de devolução, vale a da retirada."""
+    if c.em_posse:
+        return None
+    return c.desfecho_em or c.retirada_em
+
+
+def valores_por_mes(custodias: list[Custodia], inicio: date, fim: date, agora: datetime | None = None) -> list[dict[str, Any]]:
+    """Um mês do calendário por linha, de `inicio` a `fim`: retirado, devolvido, perdido e em posse no fim do mês."""
+    agora = agora or TimeService.now_db()
+    meses: list[tuple[int, int]] = []
+    ano, mes = inicio.year, inicio.month
+    while (ano, mes) <= (fim.year, fim.month):
+        meses.append((ano, mes))
+        ano, mes = (ano + 1, 1) if mes == 12 else (ano, mes + 1)
+
+    linhas = []
+    for ano, mes in meses:
+        corte = min(_fim_do_mes(ano, mes), agora)
+        conta = {chave: [0.0, 0.0] for chave in ("retiradas", "devolvidas", "perdas", "posse")}
+
+        def _soma(chave: str, c: Custodia) -> None:
+            conta[chave][0] += abs(float(c.quantidade or 0.0))
+            conta[chave][1] += c.valor_total or 0.0
+
+        for c in custodias:
+            if c.retirada_em and _mes(c.retirada_em) == (ano, mes):
+                _soma("retiradas", c)
+            fechou = _quando_fechou(c)
+            if fechou and _mes(fechou) == (ano, mes):
+                _soma("perdas" if c.situacao in ("perdida", "quebrada") else "devolvidas", c)
+            if c.retirada_em and c.retirada_em < corte and (fechou is None or fechou >= corte):
+                _soma("posse", c)
+        linhas.append({
+            "ano": ano,
+            "mes": mes,
+            "rotulo": f"{MESES[mes - 1]}/{ano}",
+            "aberto": corte == agora,
+            **{f"{chave}_qtd": _inteiro_se_der(qtd) for chave, (qtd, _) in conta.items()},
+            **{f"{chave}_valor": round(valor, 2) for chave, (_, valor) in conta.items()},
+        })
+    return linhas
+
+
+def _no_periodo(c: Custodia, inicio_dt: datetime, fim_dt: datetime) -> bool:
+    """Entra no histórico do período: retirada ou desfecho no período, ou ainda em posse."""
+    if c.em_posse:
+        return bool(c.retirada_em and c.retirada_em < fim_dt)
+    for quando in (c.retirada_em, _quando_fechou(c)):
+        if quando and inicio_dt <= quando < fim_dt:
+            return True
+    return False
+
+
+def montar(
+    *, inicio: date | None = None, fim: date | None = None, matricula: str = "", busca: str = "",
+    so_com_ferramenta: bool = False, agora: datetime | None = None, custodias: list[Custodia] | None = None,
+) -> dict[str, Any]:
+    """Dados da aba e do PDF. Sem período, vale todo o período das custódias.
+
+    `so_com_ferramenta` só tira da lista quem não está com nada agora; totais, meses e seções contam todos do filtro.
+    """
+    agora = agora or TimeService.now_db()
+    todas = carregar(agora) if custodias is None else custodias
+    primeira = min((c.retirada_em for c in todas if c.retirada_em), default=agora)
+    periodo_inicio = inicio or primeira.date()
+    periodo_fim = fim or agora.date()
+    if periodo_inicio > periodo_fim:
+        periodo_inicio, periodo_fim = periodo_fim, periodo_inicio
+    inicio_dt = datetime.combine(periodo_inicio, datetime.min.time())
+    fim_dt = datetime.combine(periodo_fim + timedelta(days=1), datetime.min.time())
+
+    termo = _norm(busca)
+    do_filtro = [
+        c for c in todas
+        if (not matricula or c.matricula == matricula)
+        and (not termo or termo in _norm(c.colaborador) or termo in _norm(c.matricula))
+    ]
+    nas_linhas = [c for c in do_filtro if _no_periodo(c, inicio_dt, fim_dt)]
+
+    por_matricula: dict[str, Colaborador] = {}
+    for c in nas_linhas:
+        colaborador = por_matricula.get(c.matricula)
+        if colaborador is None:
+            colaborador = por_matricula[c.matricula] = Colaborador(c.matricula, c.colaborador, c.ex_funcionario)
+        colaborador.custodias.append(c)
+    colaboradores = list(por_matricula.values())
+    if so_com_ferramenta:
+        colaboradores = [col for col in colaboradores if col.em_posse]
+    colaboradores.sort(key=lambda col: (col.ex_funcionario, not col.em_posse, -col.atrasadas, _norm(col.nome)))
+    for col in colaboradores:
+        col.custodias.sort(key=lambda c: (not c.em_posse, -(c.retirada_em or datetime.min).timestamp()))
+
+    em_posse = [c for c in nas_linhas if c.em_posse]
+
+    def _fechou_no_periodo(c: Custodia) -> bool:
+        fechou = _quando_fechou(c)
+        return bool(fechou and inicio_dt <= fechou < fim_dt)
+
+    devolucoes = sorted(
+        (c for c in nas_linhas if c.situacao in ("devolvida", "reparo") and _fechou_no_periodo(c)),
+        key=lambda c: (_quando_fechou(c) or datetime.min), reverse=True,
+    )
+    perdas = sorted(
+        (c for c in nas_linhas if c.situacao in ("perdida", "quebrada") and _fechou_no_periodo(c)),
+        key=lambda c: (_quando_fechou(c) or datetime.min), reverse=True,
+    )
+    diarias = sorted((c for c in em_posse if c.tipo == "diaria"), key=lambda c: (-c.dias, _norm(c.colaborador)))
+    permanentes = sorted((c for c in em_posse if c.tipo == "permanente"), key=lambda c: (_norm(c.colaborador), -c.dias))
+
+    def _total(lista: list[Custodia]) -> dict[str, Any]:
+        return {"qtd": len(lista), "valor": round(sum(c.valor_total or 0.0 for c in lista), 2)}
+
+    return {
+        "inicio": periodo_inicio,
+        "fim": periodo_fim,
+        "primeira": primeira.date(),
+        "colaboradores": colaboradores,
+        # Os meses usam todas as retiradas do filtro, mesmo as de antes do período: a posse no fim do mês depende delas.
+        "meses": valores_por_mes(do_filtro, periodo_inicio, periodo_fim, agora),
+        "diarias": diarias,
+        "permanentes": permanentes,
+        "devolucoes": devolucoes,
+        "perdas": perdas,
+        "totais": {
+            "diarias": _total(diarias),
+            "permanentes": _total(permanentes),
+            "atrasadas": sum(1 for c in diarias if c.atrasada),
+            "retiradas": _total([c for c in nas_linhas if c.retirada_em and inicio_dt <= c.retirada_em < fim_dt]),
+            "devolvidas": _total(devolucoes),
+            "perdidas": _total([c for c in perdas if c.situacao == "perdida"]),
+            "quebradas": _total([c for c in perdas if c.situacao == "quebrada"]),
+            "sem_valor": sum(1 for c in nas_linhas if c.valor_unitario is None),
+        },
+    }
+
+
+def opcoes_de_colaborador(custodias: list[Custodia]) -> list[dict[str, Any]]:
+    """Quem já retirou ferramenta, para o filtro (ex-funcionário no fim)."""
+    vistos: dict[str, dict[str, Any]] = {}
+    for c in custodias:
+        vistos.setdefault(c.matricula, {"matricula": c.matricula, "nome": c.colaborador, "ex": c.ex_funcionario})
+    return sorted(vistos.values(), key=lambda o: (o["ex"], _norm(o["nome"])))
+
+
+# ---------------------------------------------------------------- PDF
+
+
+def _data(dt: datetime | None, formato: str = "%d/%m/%Y") -> str:
+    return TimeService.format_local(dt, formato) if dt else "—"
+
+
+def _qtd(valor: float) -> str:
+    valor = float(valor or 0.0)
+    texto = f"{valor:,.3f}".rstrip("0").rstrip(".") if valor % 1 else f"{int(valor):,}"
+    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _caminho_da_foto(foto_path: str | None, raiz_static: Path) -> Path | None:
+    foto = str(foto_path or "").strip().lstrip("/")
+    if foto.lower().startswith("static/"):
+        foto = foto[len("static/"):]
+    if not foto:
+        return None
+    caminho = (raiz_static / foto).resolve()
+    try:
+        caminho.relative_to(raiz_static.resolve())
+    except ValueError:
+        return None
+    return caminho if caminho.is_file() else None
+
+
+def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | None = None, filtro: str = "") -> bytes:
+    """PDF da aba: totais, valores por mês, custódia diária, permanentes, devoluções, perdas e quebras (com foto) e o
+    resumo por colaborador. A foto vai reduzida (uma vez por ferramenta) para o arquivo não ficar pesado."""
+    from PIL import Image as PILImage, ImageOps
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import cm
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    from ..utils.report_branding import get_company_header_html
+
+    periodo = f"{painel['inicio']:%d/%m/%Y} a {painel['fim']:%d/%m/%Y}"
+    titulo = f"RELATÓRIO DE CUSTÓDIA DE FERRAMENTAS · {periodo}"
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=landscape(A4), leftMargin=0.8 * cm, rightMargin=0.8 * cm, topMargin=0.8 * cm,
+        bottomMargin=0.8 * cm, title=titulo, author="GALINT",
+    )
+    estilos = getSampleStyleSheet()
+    corpo = ParagraphStyle("corpo", parent=estilos["BodyText"], fontSize=7.5, leading=9)
+    titulo_estilo = ParagraphStyle("titulo", parent=estilos["Title"], fontSize=15, spaceAfter=2)
+    secao = ParagraphStyle("secao", parent=estilos["Heading2"], fontSize=11, spaceBefore=8, spaceAfter=4)
+    centro = ParagraphStyle("centro", parent=estilos["Normal"], alignment=1, fontSize=8)
+    normal = ParagraphStyle("normal", parent=estilos["Normal"], fontSize=9, leading=11)
+    moeda = lambda v: format_currency_br(v, "—")  # noqa: E731
+    lado_foto = 1.0 * cm
+    fotos: dict[str, Any] = {}
+
+    def _foto(c: Custodia) -> Any:
+        if c.codigo not in fotos:
+            fotos[c.codigo] = None
+            caminho = _caminho_da_foto(c.foto_path, raiz_static)
+            if caminho is not None:
+                try:
+                    with PILImage.open(caminho) as original:
+                        miniatura = ImageOps.exif_transpose(original).convert("RGB")
+                    miniatura.thumbnail((110, 110))
+                    saida = BytesIO()
+                    miniatura.save(saida, format="JPEG", quality=72)
+                    fotos[c.codigo] = (saida.getvalue(), miniatura.width, miniatura.height)
+                except Exception:  # noqa: BLE001 - foto ilegível: a célula fica vazia
+                    fotos[c.codigo] = None
+        dados = fotos[c.codigo]
+        if dados is None:
+            return ""
+        jpeg, largura, altura = dados
+        escala = lado_foto / max(largura, altura)
+        # Cada célula lê os mesmos bytes; o reportlab grava a imagem uma vez só no arquivo (mesmo conteúdo).
+        return Image(BytesIO(jpeg), width=largura * escala, height=altura * escala)
+
+    def _valor(c: Custodia) -> str:
+        return (moeda(c.valor_total) + ("*" if c.estimado else "")) if c.valor_total is not None else "—"
+
+    def _nome(c: Custodia) -> Paragraph:
+        nome = escape(c.colaborador)
+        if c.ex_funcionario:
+            return Paragraph(f'<font color="#dc2626"><b>X {nome}</b></font><br/><font color="#dc2626" size="6">Ex-funcionário</font>', corpo)
+        return Paragraph(nome, corpo)
+
+    def _ferramenta(c: Custodia) -> Paragraph:
+        extra = " · ".join(p for p in (c.codigo, c.marca if c.marca and c.marca != "N/D" else "") if p)
+        quantidade = f" · {_qtd(c.quantidade)} un" if float(c.quantidade or 0) != 1 else ""
+        return Paragraph(f"<b>{escape(c.descricao)}</b><br/><font size='6.5' color='#4b5563'>{escape(extra)}{quantidade}</font>", corpo)
+
+    def _tabela(cabecalho: list[str], linhas: list[list[Any]], larguras: list[float], cor: str, total: list[Any] | None = None) -> Table:
+        dados = [cabecalho, *linhas] + ([total] if total else [])
+        tabela = Table(dados, colWidths=[l * cm for l in larguras], repeatRows=1)
+        estilo = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(cor)),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1 if not total else -2), [colors.white, colors.HexColor("#f5f6f8")]),
+            ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
+            ("TOPPADDING", (0, 0), (-1, -1), 2),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ]
+        if total:
+            estilo += [("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"), ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#f3f4f6"))]
+        tabela.setStyle(TableStyle(estilo))
+        return tabela
+
+    t = painel["totais"]
+    historia: list[Any] = [
+        Paragraph(titulo, titulo_estilo),
+        Paragraph(get_company_header_html(), centro),
+        Spacer(1, 0.2 * cm),
+        Paragraph(
+            f"Gerado em {TimeService.now_local().strftime('%d/%m/%Y %H:%M')}"
+            + (f" por {escape(gerado_por)}" if gerado_por else "")
+            + (f" · {escape(filtro)}" if filtro else " · todos os colaboradores"),
+            normal,
+        ),
+        Spacer(1, 0.25 * cm),
+    ]
+    resumo = Table(
+        [
+            ["Custódia diária", "Permanentes", "Atrasadas", "Devoluções", "Perdidas", "Quebradas"],
+            [
+                f"{t['diarias']['qtd']} · {moeda(t['diarias']['valor'])}",
+                f"{t['permanentes']['qtd']} · {moeda(t['permanentes']['valor'])}",
+                str(t["atrasadas"]),
+                f"{t['devolvidas']['qtd']} · {moeda(t['devolvidas']['valor'])}",
+                f"{t['perdidas']['qtd']} · {moeda(t['perdidas']['valor'])}",
+                f"{t['quebradas']['qtd']} · {moeda(t['quebradas']['valor'])}",
+            ],
+        ],
+        colWidths=[4.6 * cm] * 6,
+    )
+    resumo.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#4b5563")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
+        ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e5e7eb")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+    ]))
+    historia.append(resumo)
+
+    # Valores por mês (o mês corrente vai até hoje).
+    meses = painel["meses"]
+    linhas_mes = [
+        [
+            m["rotulo"] + (" (até hoje)" if m["aberto"] else ""),
+            f"{_qtd(m['retiradas_qtd'])} · {moeda(m['retiradas_valor'])}",
+            f"{_qtd(m['devolvidas_qtd'])} · {moeda(m['devolvidas_valor'])}",
+            f"{_qtd(m['perdas_qtd'])} · {moeda(m['perdas_valor'])}",
+            f"{_qtd(m['posse_qtd'])} · {moeda(m['posse_valor'])}",
+        ]
+        for m in meses
+    ]
+    soma = lambda chave: sum(m[chave] for m in meses)  # noqa: E731
+    total_mes = [
+        "Total",
+        f"{_qtd(soma('retiradas_qtd'))} · {moeda(soma('retiradas_valor'))}",
+        f"{_qtd(soma('devolvidas_qtd'))} · {moeda(soma('devolvidas_valor'))}",
+        f"{_qtd(soma('perdas_qtd'))} · {moeda(soma('perdas_valor'))}",
+        "",
+    ]
+    historia += [
+        Paragraph("Valores por mês", secao),
+        _tabela(["Mês", "Retiradas", "Devolvidas", "Perdas e quebras", "Em posse no fim do mês"], linhas_mes,
+                [4.0, 5.6, 5.6, 5.6, 5.6], "#1f2937", total_mes),
+    ]
+
+    def _secao_posse(rotulo: str, lista: list[Custodia], cor: str) -> None:
+        historia.append(Paragraph(f"{rotulo} · {len(lista)} · {moeda(sum(c.valor_total or 0 for c in lista))}", secao))
+        if not lista:
+            historia.append(Paragraph("Nenhuma.", normal))
+            return
+        linhas = [
+            [_foto(c), _ferramenta(c), _nome(c), Paragraph(escape(c.local or "—"), corpo), _data(c.retirada_em, "%d/%m/%Y %H:%M"),
+             (f"{c.dias} d" + (" · ATRASADA" if c.atrasada else "")), _valor(c)]
+            for c in lista
+        ]
+        historia.append(_tabela(["Foto", "Ferramenta", "Colaborador", "Local", "Retirada em", "Dias", "Valor"], linhas,
+                                [1.6, 7.0, 5.0, 5.2, 2.9, 2.5, 2.4], cor))
+
+    _secao_posse("Custódia diária (em posse)", painel["diarias"], "#7f1d1d")
+    _secao_posse("Permanentes (em posse)", painel["permanentes"], "#1e3a8a")
+
+    def _secao_fechadas(rotulo: str, lista: list[Custodia], cor: str, coluna: str, extra: str) -> None:
+        historia.append(Paragraph(f"{rotulo} · {len(lista)} · {moeda(sum(c.valor_total or 0 for c in lista))}", secao))
+        if not lista:
+            historia.append(Paragraph("Nenhuma no período.", normal))
+            return
+        linhas = []
+        for c in lista:
+            if c.situacao in ("perdida", "quebrada"):
+                motivo = _parse_loss_damage_description(c.desfecho_obs).get("motivo") if c.desfecho_obs else None
+                complemento = c.situacao_label + (f" · {motivo}" if motivo else "")
+            else:
+                complemento = f"{c.dias} d" + (" · REPARO" if c.situacao == "reparo" else "")
+            linhas.append([
+                _foto(c), _ferramenta(c), _nome(c), Paragraph(escape(c.local or "—"), corpo),
+                _data(c.retirada_em, "%d/%m/%Y %H:%M"), _data(_quando_fechou(c), "%d/%m/%Y %H:%M"),
+                Paragraph(escape(complemento), corpo), _valor(c),
+            ])
+        historia.append(_tabela(["Foto", "Ferramenta", "Colaborador", "Local", "Retirada", coluna, extra, "Valor"], linhas,
+                                [1.6, 6.2, 4.4, 4.2, 2.6, 2.6, 2.6, 2.4], cor))
+
+    _secao_fechadas("Devoluções no período", painel["devolucoes"], "#065f46", "Devolução", "Dias")
+    _secao_fechadas("Perdas e quebras no período", painel["perdas"], "#9a3412", "Data", "Motivo")
+
+    colaboradores = painel["colaboradores"]
+    linhas_col = []
+    for col in colaboradores:
+        nome = escape(col.nome)
+        celula = (
+            Paragraph(f'<font color="#dc2626"><b>X {nome}</b></font> <font color="#dc2626" size="6">Ex-funcionário</font>', corpo)
+            if col.ex_funcionario else Paragraph(f"<b>{nome}</b> <font size='6.5' color='#4b5563'>{escape(col.matricula)}</font>", corpo)
+        )
+        linhas_col.append([
+            celula, str(col.retiradas), str(col.devolvidas), f"{col.diarias} · {col.permanentes}",
+            str(col.perdidas), str(col.quebradas), moeda(col.valor_em_posse), moeda(col.valor_perdido),
+        ])
+    historia += [
+        Paragraph(f"Por colaborador · {len(colaboradores)}", secao),
+        _tabela(["Colaborador", "Retiradas", "Devolvidas", "Em posse (diária/perm.)", "Perdidas", "Quebradas",
+                 "Valor em posse", "Valor perdido"], linhas_col, [8.0, 2.2, 2.2, 4.0, 2.0, 2.0, 3.4, 3.4], "#1f2937")
+        if linhas_col else Paragraph("Nenhum colaborador no período.", normal),
+    ]
+    if t["sem_valor"]:
+        historia.append(Paragraph(f"{t['sem_valor']} retiradas de ferramenta sem preço no cadastro (valor —). "
+                                  "* preço de reposição (pesquisa de mercado), sem NF de compra.", corpo))
+    else:
+        historia.append(Paragraph("* preço de reposição (pesquisa de mercado), sem NF de compra.", corpo))
+    doc.build(historia)
+    return buffer.getvalue()

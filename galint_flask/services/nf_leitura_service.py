@@ -240,6 +240,41 @@ def _supplier_by_cnpj(cnpj: str | None) -> FinanceSupplier | None:
     return None
 
 
+_NOMES_CONSULTADOS: dict[str, str] = {}
+
+
+def nome_do_fornecedor(cnpj: str | None) -> str | None:
+    """Nome do fornecedor para o campo da conferência (07/12/2026).
+
+    Pedido do usuário (print da conferência da NF 6758, com o CNPJ 45659211000179 e o Fornecedor vazio): "aqui o sistema
+    poderia buscar automatico o fornecedor do material com a api de busca". O campo só vinha preenchido quando o CNPJ já
+    estava no cadastro; o fornecedor novo só era consultado ao lançar (_resolve_supplier_for_document).
+    Ordem: cadastro de fornecedores; senão a mesma consulta pública de CNPJ do cadastro e do lançamento (BrasilAPI, com o
+    CNPJ.ws de reserva), guardada em memória para não repetir. Sem resposta, None (o campo fica para digitar).
+    """
+    digits = re.sub(r"\D", "", cnpj or "")
+    if len(digits) != 14:
+        return None
+    supplier = _supplier_by_cnpj(digits)
+    if supplier is not None:
+        return (supplier.razao_social or supplier.nome_fantasia or "").strip() or None
+    if digits in _NOMES_CONSULTADOS:
+        return _NOMES_CONSULTADOS[digits]
+    from .finance_service import finance_service
+
+    try:
+        dados = finance_service.fetch_supplier_by_cnpj(digits)
+    except Exception:  # noqa: BLE001 - sem internet ou CNPJ não achado: o campo fica para digitar
+        logger.info("Ler NF: CNPJ %s sem resposta da consulta pública", digits, exc_info=True)
+        return None
+    nome = str(dados.get("razao_social") or dados.get("nome_fantasia") or "").strip().upper() or None
+    if nome:
+        if len(_NOMES_CONSULTADOS) >= 500:
+            _NOMES_CONSULTADOS.clear()
+        _NOMES_CONSULTADOS[digits] = nome
+    return nome
+
+
 def _existing_document(header: dict[str, Any], supplier: FinanceSupplier | None) -> DocumentoEntradaEstoque | None:
     key = re.sub(r"\D", "", header.get("chave") or "")
     if len(key) == 44:

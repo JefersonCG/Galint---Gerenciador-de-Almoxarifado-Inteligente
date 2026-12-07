@@ -158,6 +158,17 @@ def conferir(reading_id: int):
     )
 
 
+@blueprint.get("/cnpj/<cnpj>")
+@login_required
+def fornecedor_do_cnpj(cnpj: str):
+    """Nome do fornecedor pelo CNPJ, para a conferência preencher o campo sozinha (07/12/2026)."""
+    _require_admin()
+    nome = service.nome_do_fornecedor(cnpj)
+    if not nome:
+        return jsonify({"success": False}), 404
+    return jsonify({"success": True, "nome": nome})
+
+
 @blueprint.post("/<int:reading_id>/lancar")
 @login_required
 def lancar(reading_id: int):

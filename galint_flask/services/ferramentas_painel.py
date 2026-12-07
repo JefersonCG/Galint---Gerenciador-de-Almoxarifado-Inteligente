@@ -22,7 +22,7 @@ from .central_kits_service import central_kits_service
 from .reparo_service import reparo_service
 from .tool_custody_service import tool_custody_service
 
-ABAS = ("colaboradores", "reparo", "perdas")
+ABAS = ("colaboradores", "reparo", "perdas", "custodia")  # custodia: services/custodia_ferramentas.py (07/12/2026)
 CUSTODIAS = ("todos", "permanente", "diaria")
 
 

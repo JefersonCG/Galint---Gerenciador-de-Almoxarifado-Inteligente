@@ -1,7 +1,11 @@
 """Rotas para gerenciamento de ferramentas."""
 from __future__ import annotations
 
-from flask import Blueprint, flash, jsonify, redirect, request, url_for
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+
+from flask import Blueprint, current_app, flash, jsonify, redirect, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 
@@ -27,6 +31,23 @@ def _require_admin() -> None:
 
 def _sim(valor: str | None) -> bool:
     return str(valor or "").strip().lower() in {"1", "true", "sim", "on"}
+
+
+def _filtros_custodia() -> dict:
+    """Filtros da aba Custódia Diária (a mesma leitura vale para a aba, o histórico da linha e o PDF)."""
+    def _data(nome: str) -> date | None:
+        try:
+            return date.fromisoformat(str(request.args.get(nome) or "").strip())
+        except ValueError:
+            return None
+
+    situacao = (request.args.get("situacao") or "posse").strip().lower()
+    return {
+        "matricula": (request.args.get("matricula") or "").strip(),
+        "situacao": situacao if situacao in ("posse", "todos") else "posse",
+        "inicio": _data("de"),
+        "fim": _data("ate"),
+    }
 
 
 @blueprint.get("/")
@@ -94,6 +115,17 @@ def index():
         contexto["reparos"] = ferramentas_painel.reparos(**filtros)
         # Outras telas abrem o "novo reparo" já com o item (?codigo_item=...), como na lista antiga.
         contexto["novo_reparo_codigo"] = (request.args.get("codigo_item") or "").strip()
+    elif aba == "custodia":
+        from ..services import custodia_ferramentas
+
+        filtros = _filtros_custodia()
+        todas = custodia_ferramentas.carregar()
+        contexto["filtros"] = filtros
+        contexto["opcoes_colaborador"] = custodia_ferramentas.opcoes_de_colaborador(todas)
+        contexto["custodia"] = custodia_ferramentas.montar(
+            inicio=filtros["inicio"], fim=filtros["fim"], matricula=filtros["matricula"],
+            so_com_ferramenta=filtros["situacao"] == "posse" and not filtros["matricula"], custodias=todas,
+        )
     else:
         for row in perdas:
             foto_path = row.get("foto_path")
@@ -101,6 +133,44 @@ def index():
         contexto["perdas"] = perdas
 
     return render_template("ferramentas/index.html", **contexto)
+
+
+@blueprint.get("/custodia/colaborador/<matricula>")
+@login_required
+def custodia_colaborador(matricula: str):
+    """Histórico de um colaborador na aba Custódia Diária: abre ao clicar na linha (a página não carrega tudo)."""
+    from flask import render_template
+
+    from ..services import custodia_ferramentas
+
+    filtros = _filtros_custodia()
+    painel = custodia_ferramentas.montar(inicio=filtros["inicio"], fim=filtros["fim"], matricula=matricula)
+    colaborador = painel["colaboradores"][0] if painel["colaboradores"] else None
+    return render_template("ferramentas/_custodia_historico.html", colaborador=colaborador)
+
+
+@blueprint.get("/custodia.pdf")
+@login_required
+def custodia_pdf():
+    """Relatório da aba Custódia Diária com fotos: custódia diária, permanentes, devoluções, perdas e quebras, valores
+    por mês e o resumo por colaborador. Sempre com todos do período (o filtro "Com ferramenta" é só da tela)."""
+    from ..services import custodia_ferramentas
+
+    if not bool(getattr(current_user, "is_admin", False)):
+        flash("Só administradores geram o relatório com valores.", "warning")
+        return redirect(url_for("ferramentas.index", aba="custodia"))
+    filtros = _filtros_custodia()
+    painel = custodia_ferramentas.montar(inicio=filtros["inicio"], fim=filtros["fim"], matricula=filtros["matricula"])
+    filtro = ""
+    if filtros["matricula"]:
+        usuario = db.session.get(Usuario, filtros["matricula"])
+        filtro = f"{usuario.nome if usuario else filtros['matricula']} ({filtros['matricula']})"
+    raiz_static = Path(current_app.static_folder or (Path(current_app.root_path) / "static"))
+    pdf = custodia_ferramentas.gerar_pdf(painel, raiz_static=raiz_static, gerado_por=getattr(current_user, "nome", None), filtro=filtro)
+    nome = f"CUSTODIA-FERRAMENTAS-{painel['inicio']:%Y%m%d}-{painel['fim']:%Y%m%d}"
+    if filtros["matricula"]:
+        nome += f"-{filtros['matricula']}"
+    return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome + ".pdf", max_age=0)
 
 
 @blueprint.get("/retirar")

@@ -301,6 +301,20 @@ class ToolCustodyService:
             .all()
         )
 
+        # A mesma retirada gravada também como saída (até 5 minutos, metade delas): vale a saída. Antes a devolução
+        # pelo app fechava a saída e a cópia da retirada seguia "em uso" na ficha e aqui (PONTEIRO SEXTAVADO do VICTOR,
+        # devolvido às 10:21 de 07/12/2026), e um "Baixar / devolver" nela poria +1 no estoque.
+        saidas_dos_pares: dict[tuple[str, str], list[datetime]] = {}
+        if retiradas_abertas:
+            matriculas_abertas = {str(usuario.matricula) for _, _, usuario in retiradas_abertas}
+            codigos_abertos = {str(item.codigo_item) for _, item, _ in retiradas_abertas}
+            for matricula_saida, codigo_saida, data_saida in (
+                db.session.query(Saida.matricula, Saida.codigo_item, Saida.data_saida)
+                .filter(Saida.matricula.in_(matriculas_abertas), Saida.codigo_item.in_(codigos_abertos))
+                .all()
+            ):
+                saidas_dos_pares.setdefault((str(matricula_saida), str(codigo_saida)), []).append(data_saida)
+
         for retirada, item, usuario in retiradas_abertas:
             matricula_full = usuario.matricula or ""
             matricula_short = (
@@ -310,6 +324,11 @@ class ToolCustodyService:
             )
             key = (str(matricula_full), str(item.codigo_item))
             if key in pares_ja_no_feed:
+                continue
+            if retirada.data_retirada is not None and any(
+                data_saida is not None and abs(data_saida - retirada.data_retirada) <= timedelta(minutes=5)
+                for data_saida in saidas_dos_pares.get(key, ())
+            ):
                 continue
 
             try:

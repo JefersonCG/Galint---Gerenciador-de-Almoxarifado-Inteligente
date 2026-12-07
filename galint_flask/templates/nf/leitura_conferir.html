@@ -411,6 +411,43 @@
     });
 })();
 </script>
+<script>
+// Fornecedor pelo CNPJ (07/12/2026): com o campo vazio e o CNPJ com 14 dígitos, o nome vem do cadastro ou da consulta
+// de CNPJ. O que for digitado no campo não é trocado; um nome posto aqui é trocado se o CNPJ mudar.
+(function () {
+    const nome = document.getElementById('nfFornecedor');
+    const cnpj = document.getElementById('nfCnpj');
+    if (!nome || !cnpj) return;
+    const url = {{ url_for('nf_leitura.fornecedor_do_cnpj', cnpj='__CNPJ__')|tojson }};
+    let posto = '';
+    let consultado = '';
+    async function buscar() {
+        const digitos = cnpj.value.replace(/\D/g, '');
+        const atual = nome.value.trim();
+        if (digitos.length !== 14 || digitos === consultado || (atual && atual !== posto)) return;
+        consultado = digitos;
+        const marcador = nome.placeholder;
+        nome.placeholder = 'BUSCANDO…';
+        try {
+            const resposta = await fetch(url.replace('__CNPJ__', digitos), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const dados = resposta.ok ? await resposta.json() : null;
+            const agora = nome.value.trim();
+            if (dados && dados.nome && (!agora || agora === posto)) {
+                nome.value = dados.nome;
+                posto = dados.nome;
+                nome.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        } catch (erro) {
+            consultado = '';
+        } finally {
+            nome.placeholder = marcador;
+        }
+    }
+    cnpj.addEventListener('input', buscar);
+    cnpj.addEventListener('change', buscar);
+    buscar();
+})();
+</script>
 <script src="{{ url_for('static', filename='js/rascunho-form.js', v='20261130a') }}"></script>
 <script>
 // Rascunho automático da conferência (26/11/2026): a escolha de cada linha volta se a página fechar.
