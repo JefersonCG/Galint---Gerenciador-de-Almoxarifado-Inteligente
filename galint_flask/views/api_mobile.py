@@ -44,6 +44,7 @@ from ..services.inventory import (
     normalize_base_item_unit,
     normalize_operational_activity,
     normalize_operational_text,
+    resolve_item_display_unit_label,
 )
 from ..services.legacy_stock_normalizer import resolve_canonical_unit
 from ..services.operation_visual_payload import operation_visual_payload_service
@@ -3116,7 +3117,9 @@ def _serialize_mobile_stock_item(item: Item) -> dict[str, Any]:
         "localizacao": item.localizacao,
         "marca": item.marca,
         "quantidade": round(float(item.get_saldo_fisico_total() or 0), 6),
-        "unidade": item.unidade,
+        # 07/12/2026: a unidade em que o saldo é contado, como o site mostra ("Metro" no rolo, não "Rolo"/"Unidade").
+        "unidade": resolve_item_display_unit_label(item),
+        "unidade_cadastro": item.unidade,
         "saldo_display": item.get_saldo_fisico_display(),
         "estoque_minimo": item.estoque_minimo,
         "tipo_embalagem_novo": item.tipo_embalagem_novo,
@@ -3333,7 +3336,8 @@ def _serialize_mobile_document_item(item: Item) -> dict[str, Any]:
         "descricao": item.descricao,
         "categoria": item.categoria,
         "marca": item.marca,
-        "unidade": item.unidade,
+        "unidade": resolve_item_display_unit_label(item),
+        "unidade_cadastro": item.unidade,
         "saldo": round(float(item.get_saldo_fisico_total() or 0.0), 6),
         "saldo_display": item.get_saldo_fisico_display(),
         "tipo_embalagem_novo": item.tipo_embalagem_novo,
@@ -4264,7 +4268,9 @@ def listar_estoque():
 # O app guarda o estoque inteiro no celular e, a cada 15 s, pergunta "o que mudou?". Sem
 # mudança, a resposta custa 7 consultas de máximo/contagem (milissegundos). Com mudança, só os
 # itens tocados descem. O cursor é opaco para o app: marcadores do banco em base64.
-_STOCK_CURSOR_VERSION = 1
+# 2 (07/12/2026): a "unidade" de cada item passou a ser a do saldo (Metro no rolo); a versão nova faz cada celular
+# baixar a base inteira uma vez, senão os itens já guardados seguiriam com "Rolo"/"Unidade".
+_STOCK_CURSOR_VERSION = 2
 # Margem contra corridas de commit (um id menor gravado depois de um maior, um updated_at
 # anterior ao último visto): reenviar alguns itens a mais não faz mal, perder um faz.
 _STOCK_CURSOR_ID_OVERLAP = 5

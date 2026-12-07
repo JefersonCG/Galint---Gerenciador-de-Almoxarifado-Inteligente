@@ -121,3 +121,30 @@ def corrigir_base(codigo: str, *, por: str | None) -> dict[str, Any]:
     db.session.commit()
     inventory_service.invalidate_realtime_views()
     return {"codigo": codigo, "descricao": item.descricao, "unidade": _rotulo(alvo)}
+
+
+def corrigir_todos(*, por: str | None) -> list[dict[str, Any]]:
+    """CORRIGIR TODOS: a base velha de todos os itens marcados com CORRIGIR, num commit só (07/12/2026).
+
+    Pedido do usuário (MANGUEIRA LED ROLO C/100M em "Rolo" e "Unidade"): "corrija todos". Os itens de EDITAR e CONTAR
+    ficam: precisam do cadastro ou da contagem.
+    """
+    from .inventory import _sync_packaging_conversion_graph, inventory_service, replace_stale_generic_base_unit
+
+    itens = Item.query.options(selectinload(Item.product_units)).order_by(Item.descricao).all()
+    agora = TimeService.now_db()
+    corrigidos = []
+    for item in itens:
+        alvo = replace_stale_generic_base_unit(item)
+        if not alvo:
+            continue
+        _sync_packaging_conversion_graph(item)
+        item.ultima_edicao_em = agora
+        if por:
+            item.ultima_edicao_por = str(por)[:100]
+        corrigidos.append({"codigo": item.codigo_item, "descricao": item.descricao, "unidade": _rotulo(alvo)})
+    if not corrigidos:
+        raise ValueError("Não há unidade para corrigir.")
+    db.session.commit()
+    inventory_service.invalidate_realtime_views()
+    return corrigidos

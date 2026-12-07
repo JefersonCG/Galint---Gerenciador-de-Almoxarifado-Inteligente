@@ -127,3 +127,45 @@ def test_lista_e_correcao_da_base(app):
     assert TINTA not in {linha["codigo"] for linha in embalagens_conferir.levantar()}
     with pytest.raises(ValueError, match="já está de acordo"):
         embalagens_conferir.corrigir_base(TINTA, por="JEFERSON DOS SANTOS")
+
+
+def test_unidade_mostrada_e_a_do_saldo_no_app_e_no_site():
+    """"se é ROLO o outro tem que ser Metro e não Unidade" (print da Retirada do app, 07/12/2026)."""
+    from galint_flask.services.inventory import resolve_item_display_unit_label
+
+    fita = _item(descricao="FITA ISOLANTE SCOTCH 20M", unidade="Rolo", tipo_embalagem_novo="rolo", unidades_por_embalagem=20,
+                 product_units=[_unidade("metro", True), _unidade("rolo")])
+    assert resolve_item_display_unit_label(fita) == "Metro"
+    mangueira = _item(descricao="MANGUEIRA LED 220V BR MORNO ROLO C/100M", unidade="Unidade", tipo_embalagem_novo="rolo",
+                      unidades_por_embalagem=100, product_units=[_unidade("unidade", True), _unidade("rolo")])
+    assert resolve_item_display_unit_label(mangueira) == "Metro"  # a base velha ainda não corrigida
+    cimento = _item(descricao="CIMENTO CPII 50KG", unidade="Saco", tipo_embalagem_novo="saco", unidades_por_embalagem=50,
+                    grandeza_referencia=50)
+    assert resolve_item_display_unit_label(cimento) == "Quilo"
+    alicate = _item(descricao="ALICATE UNIVERSAL 8''", categoria="Ferramentas", unidade="Peça")
+    assert resolve_item_display_unit_label(alicate) == "Peça"  # peça continua peça
+
+
+def test_app_recebe_a_unidade_do_saldo_e_ferramenta_fica_em_unidade(app):
+    from galint_flask.services.inventory import inventory_service
+    from galint_flask.views import api_mobile
+
+    tinta = db.session.get(Item, TINTA)
+    dados = api_mobile._serialize_mobile_stock_item(tinta)
+    assert (dados["unidade"], dados["unidade_cadastro"]) == ("Litro", "Litro")
+    assert tinta.get_unidade_interna_display() == "L"  # "Total: 36L", não "36un", antes do CORRIGIR
+    rejunte = api_mobile._serialize_mobile_stock_item(db.session.get(Item, "REJ"))
+    assert rejunte["unidade_cadastro"] == "Quilo"
+    cacamba = db.session.get(Item, "0284")
+    assert inventory_service.get_material_return_unit_options(item=cacamba)[0]["unit_code"] == "unidade"  # não "litro"
+    assert api_mobile._decode_stock_cursor(api_mobile._encode_stock_cursor({"ver": 1, "n": 3})) is None  # celular baixa tudo
+
+
+def test_corrigir_todos(app):
+    from galint_flask.services import embalagens_conferir
+
+    corrigidos = embalagens_conferir.corrigir_todos(por="JEFERSON DOS SANTOS")
+    assert [(c["codigo"], c["unidade"]) for c in corrigidos] == [(TINTA, "LITRO")]
+    assert float(db.session.get(StockBalance, TINTA).quantity_base) == 36
+    with pytest.raises(ValueError, match="Não há unidade"):
+        embalagens_conferir.corrigir_todos(por="JEFERSON DOS SANTOS")

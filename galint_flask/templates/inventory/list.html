@@ -113,6 +113,7 @@
                         <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="embalagens">EMBALAGEM <span data-zero-count="embalagens"></span></button>
                     </div>
                     <input class="form-control form-control-sm flex-grow-1" type="search" id="zeroItemsSearch" placeholder="BUSCAR" autocomplete="off" style="max-width: 360px;">
+                    <button type="button" class="btn btn-sm btn-danger d-none" id="zeroEmbFixAll">CORRIGIR TODOS <span></span></button>
                 </div>
                 <div id="zeroItemsStatus" class="small text-muted"></div>
                 <div id="zeroItemsList"></div>
@@ -9232,7 +9233,7 @@
                             </div>
                             <div class="item-detail">
                                 <i class="bi bi-box-seam"></i>
-                                <span class="item-detail-value">${escapeHtml(item?.unidade || '—')}</span>
+                                <span class="item-detail-value">${escapeHtml(item?.unidade_base || item?.unidade || '—')}</span>
                             </div>
                             <div class="item-detail">
                                 <i class="bi bi-stack"></i>
@@ -9627,6 +9628,7 @@
         const listEl = document.getElementById('zeroItemsList');
         const statusEl = document.getElementById('zeroItemsStatus');
         const searchEl = document.getElementById('zeroItemsSearch');
+        const fixAllEl = document.getElementById('zeroEmbFixAll');
         const badgeEl = document.getElementById('zeroItemsBadge');
         if (!modalEl || !listEl) return;
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -9753,6 +9755,11 @@
                 if (key === 'dobradas' || key === 'embalagens') tab.classList.toggle('d-none', !total);
             });
             updateBadge((data.zerados || []).length);
+            if (fixAllEl) {
+                const corrigiveis = state.tab === 'embalagens' && data.pode_corrigir_unidade ? (data.embalagens || []).filter((e) => e.acao === 'corrigir').length : 0;
+                fixAllEl.classList.toggle('d-none', corrigiveis < 2);
+                fixAllEl.querySelector('span').textContent = corrigiveis;
+            }
             const term = normalize(searchEl?.value || '');
             const rows = (data[state.tab] || []).filter((entry) => !term || matchesQuery(entry, term));
             listEl.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<div class="text-muted small py-3">NENHUM ITEM.</div>';
@@ -9762,6 +9769,28 @@
         };
 
         const findEntry = (codigo) => [...(state.data?.zerados || []), ...(state.data?.dobradas || [])].filter((e) => String(e.codigo) === String(codigo));
+
+        // CORRIGIR TODOS da aba EMBALAGEM (07/12/2026): "corrija todos".
+        fixAllEl?.addEventListener('click', async () => {
+            const lista = (state.data?.embalagens || []).filter((e) => e.acao === 'corrigir');
+            if (!lista.length || !confirm(`${lista.map((e) => `${e.descricao}: ${fmtNum(e.saldo)} ${e.unidade}`).join('\n')}\n\nCORRIGIR ${lista.length} ITENS?`)) return;
+            fixAllEl.disabled = true;
+            try {
+                const response = await fetch('/itens/api/embalagens-conferir/corrigir-todos', {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' },
+                });
+                const payload = await readJsonResponse(response);
+                if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
+                state.data = null;
+                await load();
+                render();
+                statusEl.textContent = `${(payload.corrigidos || []).length} ITENS CORRIGIDOS`;
+            } catch (error) {
+                statusEl.textContent = String(error?.message || error).toUpperCase();
+            } finally {
+                fixAllEl.disabled = false;
+            }
+        });
 
         listEl.addEventListener('click', async (event) => {
             const open = event.target.closest('[data-zero-open]');

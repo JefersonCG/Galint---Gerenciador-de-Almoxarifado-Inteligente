@@ -187,7 +187,12 @@ def resolve_item_base_unit_label(item_like: Any, *, fallback: str = "Unidade") -
     else:
         probe = item_like
 
-    canonical_unit = _BASE_ITEM_UNIT_LABEL_BY_CODE.get((resolve_canonical_unit(probe) or "").strip().lower())
+    # 07/12/2026: a base velha "unidade" de item medido em metro/litro/quilo (MANGUEIRA LED ROLO C/100M) já mostra a medida.
+    try:
+        alvo = stale_generic_base_unit(probe)
+    except Exception:
+        alvo = None
+    canonical_unit = _BASE_ITEM_UNIT_LABEL_BY_CODE.get(alvo or (resolve_canonical_unit(probe) or "").strip().lower())
     if canonical_unit:
         return canonical_unit
 
@@ -201,6 +206,22 @@ def resolve_item_base_unit_label(item_like: Any, *, fallback: str = "Unidade") -
             return normalized
 
     return fallback
+
+
+def resolve_item_display_unit_label(item: Any) -> str:
+    """Unidade em que o saldo do item é contado, como o site mostra, para o app e a lista do estoque (07/12/2026).
+
+    Pedido do usuário (print da Retirada do app, MANGUEIRA LED ROLO C/100M com "Rolo" e "Unidade"): "se é ROLO o outro
+    tem que ser Metro e não Unidade, certo? verifica quantos estão nesse mesmo erro, e corrija todos, tanto no apk e no
+    web". Erro que originou: o app mostrava o campo Unidade do cadastro, que ficou com o nome da embalagem ("Rolo",
+    "Saco", "Lata": 22 itens) ou com a base velha ("Unidade" na mangueira), enquanto o saldo está em metro/quilo/litro.
+    Peça e Par continuam como foram cadastrados (contam como unidade).
+    """
+    rotulo = resolve_item_base_unit_label(item, fallback="Unidade")
+    cadastro = str(getattr(item, "unidade", None) or "").strip()
+    if rotulo == "Unidade" and cadastro and normalize_base_item_unit(cadastro) == "Unidade":
+        return cadastro
+    return rotulo
 
 
 def _normalize_dashboard_lookup(value: object) -> str:
@@ -3392,6 +3413,9 @@ class InventoryService:
 
     def _resolve_material_return_primary_unit_code(self, item: Item) -> str:
         tipo_embalagem = _normalize_operational_lookup(getattr(item, "tipo_embalagem_novo", None))
+        # 07/12/2026: ferramenta sem embalagem conta em unidade; a CAÇAMBA P/ TINTA 10L virava "Litro" pelo "TINTA" do nome.
+        if not tipo_embalagem and "ferrament" in _normalize_operational_lookup(getattr(item, "categoria", None)):
+            return self._normalize_material_return_unit_code(resolve_canonical_unit(item)) or "unidade"
         unidade_item = self._normalize_material_return_unit_code(getattr(item, "unidade", None))
         litros_por_embalagem = self._as_positive_float(getattr(item, "litros_por_embalagem", None))
         grandeza_referencia = self._as_positive_float(getattr(item, "grandeza_referencia", None))
@@ -5700,6 +5724,7 @@ class InventoryService:
                     "saldo": saldo,
                     "saldo_display": saldo_display,
                     "unidade_interna_display": item.get_unidade_interna_display(),
+                    "unidade_base": resolve_item_display_unit_label(item),
                     "explicacao_saldo": explicacao_saldo,
                     "saldo_unidades_total": saldo,
                     "saldo_embalagens": item.estoque_embalagens,

@@ -697,9 +697,10 @@ class Item(db.Model):
         Obs: não substitui `unidade` (que é a unidade 'de entrada'), apenas define como o total deve ser interpretado.
         """
         try:
-            from .services.legacy_stock_normalizer import resolve_canonical_unit
+            from .services.legacy_stock_normalizer import resolve_canonical_unit, stale_generic_base_unit
 
-            canonical_unit = resolve_canonical_unit(self)
+            # 07/12/2026: base velha "unidade" num item medido (MANGUEIRA LED ROLO C/100M) mostrava "Total: 250un".
+            canonical_unit = stale_generic_base_unit(self) or resolve_canonical_unit(self)
             if canonical_unit == "l":
                 return "L"
             if canonical_unit == "kg":

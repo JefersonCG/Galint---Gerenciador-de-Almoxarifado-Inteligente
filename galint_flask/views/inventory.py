@@ -2166,6 +2166,22 @@ def corrigir_unidade_base_api(codigo: str):
     return _json_no_store({"success": True, **resultado})
 
 
+@blueprint.post("/api/embalagens-conferir/corrigir-todos")
+@login_required
+def corrigir_todas_unidades_base_api():
+    """CORRIGIR TODOS da aba EMBALAGEM (07/12/2026): "corrija todos". Só administrador; o saldo de cada item não muda."""
+    from ..services import embalagens_conferir
+
+    if not _is_admin(current_user):
+        return _json_no_store({"success": False, "message": "Só o administrador corrige a unidade."}), 403
+    try:
+        corrigidos = embalagens_conferir.corrigir_todos(por=getattr(current_user, "nome", None) or getattr(current_user, "id", None))
+    except ValueError as exc:
+        db.session.rollback()
+        return _json_no_store({"success": False, "message": str(exc)}), 400
+    return _json_no_store({"success": True, "corrigidos": corrigidos})
+
+
 def _stock_count_category_name(value: object) -> str:
     return normalize_inventory_category_name(value) or "Sem categoria"
 
