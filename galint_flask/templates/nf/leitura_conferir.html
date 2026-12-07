@@ -411,6 +411,7 @@
     });
 })();
 </script>
+{% if endpoint_exists('nf_leitura.fornecedor_do_cnpj') %}
 <script>
 // Fornecedor pelo CNPJ (07/12/2026): com o campo vazio e o CNPJ com 14 dígitos, o nome vem do cadastro ou da consulta
 // de CNPJ. O que for digitado no campo não é trocado; um nome posto aqui é trocado se o CNPJ mudar.
@@ -448,6 +449,7 @@
     buscar();
 })();
 </script>
+{% endif %}
 <script src="{{ url_for('static', filename='js/rascunho-form.js', v='20261130a') }}"></script>
 <script>
 // Rascunho automático da conferência (26/11/2026): a escolha de cada linha volta se a página fechar.
