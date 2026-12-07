@@ -2,6 +2,20 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.6] - 2026-12-07 (código 52)
+
+### Mudado
+- **Devolução de tinta, massa e outros fracionados: "Fração da embalagem" ou "Quantidade em L/Kg".** Na segunda,
+  digita-se o que sobrou (ex.: 2,5 L) e o app manda a quantidade base; na primeira seguem os botões ¼ ½ ¾ 1. Vale na
+  devolução de um item e na de vários ("Saíram hoje").
+- **Devolução de ferramenta de outra pessoa:** a conclusão mostra "Retirado por: X | Devolvido por: Y". Quando quem
+  devolve é o mesmo que retirou, não aparece nada a mais. O servidor (6693c2d6) fecha primeiro a retirada de quem
+  devolve.
+- Tela limpa: saiu o texto "Informe quanto sobrou e será devolvido ao estoque." (regra do usuário: sem textos
+  explicativos no app).
+
+Origem: commits 49753fb e 82ba4bd, feitos no workspace em 06/12 e integrados aqui junto com o servidor.
+
 ## [2.9.4] - 2026-12-03 (código 50)
 
 ### Mudado

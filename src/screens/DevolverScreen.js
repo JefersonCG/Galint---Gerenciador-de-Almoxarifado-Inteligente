@@ -280,7 +280,7 @@ export default function DevolverScreen({ navigation, route }) {
                 itemName: item?.descricao || item?.nome || 'Item',
                 summary: `${textoQuantidade} • saldo agora: ${novoSaldoFormatado}${
                     isFerramenta && result.data?.responsabilidade
-                        ? `\nResponsabilidade compartilhada: ${result.data.responsabilidade}`
+                        ? `\n${result.data.responsabilidade}`
                         : ''
                 }`,
                 photoUri: resolvePhotoUri(item),
@@ -440,9 +440,7 @@ export default function DevolverScreen({ navigation, route }) {
                                     );
                                 })}
                             </View>
-                            ) : (
-                                <Text style={styles.dicaQuantidade}>Informe quanto sobrou e será devolvido ao estoque.</Text>
-                            )}
+                            ) : null}
                             </>
                         ) : null}
                         <TextInput
@@ -573,7 +571,6 @@ const styles = StyleSheet.create({
     modoBotaoAtivo: { backgroundColor: heroPalette.accent, borderColor: heroPalette.accent },
     modoTexto: { color: heroPalette.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
     modoTextoAtivo: { color: heroPalette.bg },
-    dicaQuantidade: { color: heroPalette.textMuted, fontSize: 12, marginBottom: 8 },
     chips: { flexDirection: 'row', gap: 8, marginBottom: 10 },
     chip: {
         flex: 1,
