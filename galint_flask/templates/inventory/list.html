@@ -116,7 +116,7 @@
                 <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
                     <div class="btn-group btn-group-sm" role="group" aria-label="O que fazer">
                         <button type="button" class="btn btn-outline-danger active" data-zero-opcao="corrigir">CORRIGIR <span data-zero-count></span></button>
-                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="contar">CONTAR <span data-zero-count></span></button>
+                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="contar">SALDO A CONFERIR <span data-zero-count></span></button>
                         <button type="button" class="btn btn-outline-danger active" data-zero-opcao="editar">EDITAR <span data-zero-count></span></button>
                         <button type="button" class="btn btn-outline-danger active" data-zero-opcao="zerados">ZERADOS <span data-zero-count></span></button>
                     </div>
@@ -9647,7 +9647,8 @@
         // 08/12/2026, pedido do usuário: "fazer tudo que está nas abas em um único modal, sem tanta aba pra navegar...
         // só escolhemos as opções do que vamos fazer e fazemos e corrigimos". Uma lista só: cada item aparece uma vez,
         // com todos os problemas (zerado, saída em dobro, embalagem, saldo a conferir) e os botões do que dá para
-        // fazer. No topo, as opções (CORRIGIR, CONTAR, EDITAR, ZERADOS) ligam e desligam juntas. O que foi feito fica
+        // fazer. No topo, as opções (CORRIGIR, SALDO A CONFERIR, EDITAR, ZERADOS) ligam e desligam juntas ("saldo a
+        // conferir sumiu": a opção se chamava CONTAR; voltou o nome conhecido). O que foi feito fica
         // na linha com "✓" (antes o CORRIGIR da embalagem recarregava a lista e o item sumia sem dizer o que houve).
         const opcoes = Array.from(modalEl.querySelectorAll('[data-zero-opcao]'));
         const state = { data: null, loading: null, contagem: null, sujo: false, ligadas: new Set(opcoes.map((b) => b.dataset.zeroOpcao)), feitos: new Map(), ordem: new Map() };

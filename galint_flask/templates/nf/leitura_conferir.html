@@ -182,15 +182,27 @@
         return true;
     }
 
+    // 08/12/2026 (print do usuário: "quando digitamos a primeira letra a tela sai da caixa de texto", no "Outro item…"):
+    // reinserir a linha na tabela tira o cursor do campo. Só mexe quando a ordem muda, e o cursor volta para onde estava.
     function reorderRows() {
         const tbody = form.querySelector('tbody');
         const rows = [...tbody.querySelectorAll('tr[data-line]')];
-        rows.sort((a, b) => Number(!rowRecognized(a)) - Number(!rowRecognized(b)) ||
+        const sorted = [...rows].sort((a, b) => Number(!rowRecognized(a)) - Number(!rowRecognized(b)) ||
             Number(a.dataset.line) - Number(b.dataset.line));
-        rows.forEach((row) => {
-            row.dataset.recognized = rowRecognized(row) ? '1' : '0';
-            tbody.appendChild(row);
-        });
+        sorted.forEach((row) => { row.dataset.recognized = rowRecognized(row) ? '1' : '0'; });
+        if (sorted.every((row, index) => row === rows[index])) return;
+        const active = document.activeElement;
+        let caret = null;
+        try {
+            caret = active && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
+        } catch (error) { caret = null; }
+        sorted.forEach((row) => tbody.appendChild(row));
+        if (active && tbody.contains(active) && document.activeElement !== active) {
+            active.focus({ preventScroll: true });
+            if (caret) {
+                try { active.setSelectionRange(caret[0], caret[1]); } catch (error) { /* campo sem cursor de texto */ }
+            }
+        }
     }
 
     function rowProof(row) {
@@ -356,7 +368,9 @@
         }
         recalc();
         const row = event.target.closest('tr[data-line]');
-        if (row && event.target.matches('[data-role="qty"], [data-role="outro"]')) loadStock(row);
+        // "Outro item…": o estoque vem quando o item é escolhido na lista (ou ao sair do campo), não a cada letra
+        const typing = event.target.matches('[data-role="outro"]') && !knownItems[event.target.value.trim()];
+        if (row && !typing && event.target.matches('[data-role="qty"], [data-role="outro"]')) loadStock(row);
     });
     form.addEventListener('change', (event) => {
         if (event.target.matches('[data-role="acao"]')) {
