@@ -112,3 +112,16 @@ def test_whatsapp_sends_the_image_card():
     assert "navigator.share({ files: [cartao] })" in html
     assert "return compartilharComTexto(listaGrupos);" in html
     assert "cartaoDaSaida(gruposRegistrados)" in html  # a prévia da janela Saídas registradas é o cartão
+
+
+def test_saida_que_passou_de_um_dia_para_o_outro_mostra_a_data():
+    """08/12/2026, pedido do usuário com o print da lista: "quero que coloque datas nas saídas que ficaram aqui de um dia
+    para o outro". Cada item guarda a hora em que entrou na lista; o de outro dia leva a data ao cabeçalho e ao
+    colaborador (o comportamento foi simulado no Node com itens de hoje, de ontem e de três dias antes)."""
+    html = _render(True)
+    assert '<span class="saida-dia-anterior" id="saida-dia-anterior" hidden></span>' in html
+    assert "item.adicionado_em = new Date().toISOString();" in html
+    assert "item.adicionado_em = String(draft.savedAt);" in html  # lista salva antes da mudança
+    assert "'SAÍDA DO DIA ANTERIOR: '" in html and "'SAÍDA PENDENTE DESDE: '" in html
+    assert "buildDataDaListaHtml(dataDoGrupo, 'group-row-data')" in html
+    assert "atualizarAvisoDiaAnterior();" in html

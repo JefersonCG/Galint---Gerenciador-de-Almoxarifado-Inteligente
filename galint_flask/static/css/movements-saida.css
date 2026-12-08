@@ -327,6 +327,41 @@
         font-weight: 700;
     }
 
+    /* 08/12/2026: saída que ficou na lista de um dia para o outro (cabeçalho, colaborador e item). */
+    .saida-dia-anterior {
+        margin-left: auto;
+        color: #fff;
+        font-size: 0.85rem;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        text-align: right;
+    }
+
+    .items-table-header .saida-dia-anterior:not([hidden]) + .btn-share-saida {
+        margin-left: 0.5rem !important;
+    }
+
+    .group-row-data {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.12rem 0.55rem;
+        border: 1px solid rgba(251, 191, 36, 0.6);
+        border-radius: 999px;
+        background: rgba(251, 191, 36, 0.16);
+        color: #fcd34d;
+        font-size: 0.8rem;
+        font-weight: 800;
+        white-space: nowrap;
+    }
+
+    .item-row-data {
+        display: block;
+        color: #b45309;
+        font-size: 0.78rem;
+        font-weight: 700;
+    }
+
     .alterar-colaborador-resultados {
         display: grid;
         gap: 0.4rem;

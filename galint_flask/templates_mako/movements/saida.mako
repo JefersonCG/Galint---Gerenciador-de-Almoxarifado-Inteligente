@@ -6,7 +6,7 @@
 
 <%block name="extra_css">
 <link rel="stylesheet" href="${url_for('static', filename='css/express-return-modal.css')}?v=20260414b">
-<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261201">
+<link rel="stylesheet" href="${url_for('static', filename='css/movements-saida.css')}?v=20261208">
 <%doc>Lançamentos (01/12/2026): cartões na cor do menu e página embutida sem molduras.</%doc>
 <link rel="stylesheet" href="${url_for('static', filename='css/lancamentos.css')}?v=20261201">
 <script src="${url_for('static', filename='js/lancamentos-embutido.js')}?v=20261201"></script>
@@ -103,6 +103,7 @@
         <div class="items-table-header">
             <i class="bi bi-list-check"></i>
             <span>Itens para Saída</span>
+            <span class="saida-dia-anterior" id="saida-dia-anterior" hidden></span>
             <button type="button" class="btn-share-saida ms-auto" id="btn-compartilhar-saida" title="Compartilhar no WhatsApp" aria-label="Compartilhar no WhatsApp">
                 <i class="bi bi-share" aria-hidden="true"></i>
             </button>
@@ -311,6 +312,7 @@ ${parent.scripts()}
     const itemsList = document.getElementById('items-list');
     const emptyState = document.getElementById('empty-state');
     const totalBadge = document.getElementById('total-items-badge');
+    const saidaDiaAnterior = document.getElementById('saida-dia-anterior');
     const groups = [];
     let groupCounter = 0;
     let currentGroupId = null;
@@ -567,6 +569,10 @@ ${parent.scripts()}
                 });
                 groupCounter = Math.max(groupCounter, groupId);
                 itensRestaurados.forEach((item) => {
+                    // Item salvo antes de 08/12/2026 não tem a hora em que entrou na lista: vale a do último salvamento.
+                    if (!item.adicionado_em && draft.savedAt) {
+                        item.adicionado_em = String(draft.savedAt);
+                    }
                     const itemId = Number(item.id) || (++itemCounter);
                     item.id = itemId;
                     itemCounter = Math.max(itemCounter, itemId);
@@ -2753,6 +2759,12 @@ ${parent.scripts()}
         item.local = resolvedLocal;
         currentGroupId = group.id;
 
+        // Hora em que o item entrou na lista (08/12/2026): se a saída passar para outro dia, a data aparece.
+        // O item que volta depois de falhar no registro mantém a dele.
+        if (!item.adicionado_em) {
+            item.adicionado_em = new Date().toISOString();
+        }
+
         const matchingItem = findMatchingQueuedItem(group, item);
         if (matchingItem) {
             mergeQueuedItems(matchingItem, item);
@@ -2957,11 +2969,89 @@ ${parent.scripts()}
         inputUsuario.focus();
     }
     
+    // Saída que ficou na lista de um dia para o outro (08/12/2026). Pedido do usuário, com o print da lista e
+    // "SAÍDA DO DIA ANTERIOR: 07 DE DEZEMBRO DE 2026" escrito no cabeçalho: "quero que coloque datas nas saídas que
+    // ficaram aqui de um dia para o outro. assim sabemos que mesmo que ela foi feita no dia anterior, mas não houve uma
+    // saída oficial no sistema". Cada item guarda a hora em que entrou na lista (adicionado_em). O que veio de outro
+    // dia mostra a data no cabeçalho (a mais antiga), no colaborador e, se o colaborador junta dias diferentes, no item.
+    const MESES_POR_EXTENSO = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+    let diaDaListaDesenhada = null;
+
+    function inicioDoDia(data) {
+        return new Date(data.getFullYear(), data.getMonth(), data.getDate()).getTime();
+    }
+
+    // Data em que o item entrou na lista, só quando foi antes de hoje.
+    function dataDeDiaAnterior(item) {
+        const ms = Date.parse(String(item?.adicionado_em || ''));
+        if (!Number.isFinite(ms) || ms >= inicioDoDia(new Date())) {
+            return null;
+        }
+        return new Date(ms);
+    }
+
+    function maisAntigaDeDiaAnterior(lista) {
+        let antiga = null;
+        (lista || []).forEach((item) => {
+            const data = dataDeDiaAnterior(item);
+            if (data && (!antiga || data < antiga)) {
+                antiga = data;
+            }
+        });
+        return antiga;
+    }
+
+    function formatarDataHoraDaLista(data) {
+        const dia = String(data.getDate()).padStart(2, '0');
+        const mes = String(data.getMonth() + 1).padStart(2, '0');
+        const hora = String(data.getHours()).padStart(2, '0') + ':' + String(data.getMinutes()).padStart(2, '0');
+        return dia + '/' + mes + '/' + data.getFullYear() + ' ' + hora;
+    }
+
+    function buildDataDaListaHtml(data, classe) {
+        if (!data) {
+            return '';
+        }
+        return '<span class="' + classe + '"><i class="bi bi-calendar-event me-1" aria-hidden="true"></i>'
+            + escapeHtml(formatarDataHoraDaLista(data)) + '</span>';
+    }
+
+    function atualizarAvisoDiaAnterior() {
+        diaDaListaDesenhada = inicioDoDia(new Date());
+        if (!saidaDiaAnterior) {
+            return;
+        }
+        const antiga = maisAntigaDeDiaAnterior(items);
+        if (!antiga) {
+            saidaDiaAnterior.hidden = true;
+            saidaDiaAnterior.textContent = '';
+            return;
+        }
+        const ontem = new Date();
+        ontem.setDate(ontem.getDate() - 1);
+        const rotulo = inicioDoDia(antiga) === inicioDoDia(ontem) ? 'SAÍDA DO DIA ANTERIOR: ' : 'SAÍDA PENDENTE DESDE: ';
+        saidaDiaAnterior.textContent = rotulo + String(antiga.getDate()).padStart(2, '0') + ' DE '
+            + MESES_POR_EXTENSO[antiga.getMonth()] + ' DE ' + antiga.getFullYear();
+        saidaDiaAnterior.hidden = false;
+    }
+
+    // Lista aberta na virada do dia: a data aparece sem precisar mexer nela.
+    window.setInterval(() => {
+        if (items.length === 0 || diaDaListaDesenhada === inicioDoDia(new Date())) {
+            return;
+        }
+        if (itemsContainer && itemsContainer.contains(document.activeElement)) {
+            return;
+        }
+        renderItems();
+    }, 60000);
+
     function renderItems() {
         if (items.length === 0) {
             itemsContainer.style.display = 'none';
             emptyState.style.display = 'block';
             btnRegistrar.disabled = true;
+            atualizarAvisoDiaAnterior();
             persistDraftState();
             return;
         }
@@ -2972,13 +3062,20 @@ ${parent.scripts()}
         
         const itemText = items.length === 1 ? 'item' : 'itens';
         totalBadge.textContent = items.length + ' ' + itemText;
+        atualizarAvisoDiaAnterior();
 
         const activeGroups = groups.filter(group => Array.isArray(group.itens) && group.itens.length > 0);
         itemsList.innerHTML = activeGroups.map(group => {
+            const dataDoGrupo = maisAntigaDeDiaAnterior(group.itens);
+            const diasDoGrupo = new Set(group.itens.map((item) => {
+                const data = dataDeDiaAnterior(item);
+                return data ? inicioDoDia(data) : 'hoje';
+            }));
+            const grupoComDiasDiferentes = diasDoGrupo.size > 1;
             const groupHeader =
                 '<tr class="group-row">' +
                     '<td colspan="5"><div class="group-row-content">' +
-                        '<span class="group-row-label">' + normalizeGroupLabel(group.usuario, group.local) + buildGroupTotalHtml(group) + '</span>' +
+                        '<span class="group-row-label">' + normalizeGroupLabel(group.usuario, group.local) + buildGroupTotalHtml(group) + buildDataDaListaHtml(dataDoGrupo, 'group-row-data') + '</span>' +
                         '<button type="button" class="btn-change-group-user" data-group-action="change-user" data-group-id="' + group.id + '" title="Alterar colaborador deste grupo">' +
                             '<i class="bi bi-person-gear me-1"></i>Alterar colaborador' +
                         '</button>' +
@@ -2995,6 +3092,7 @@ ${parent.scripts()}
                                 : '<span class="item-thumb-placeholder"><i class="bi bi-image"></i></span>') +
                             '<div><strong>' + escapeHtml(item.descricao) + '</strong>' +
                             '<span class="item-desc-meta">' + escapeHtml(item.categoria || 'Sem categoria') + (item.marca ? ' • ' + escapeHtml(item.marca) : '') + '</span>' +
+                            (grupoComDiasDiferentes ? buildDataDaListaHtml(dataDeDiaAnterior(item), 'item-row-data') : '') +
                             buildQueuedItemStockLineHtml(item) +
                             (rowFlag ? '<span class="item-row-flag"><i class="bi bi-exclamation-octagon me-1"></i>' + escapeHtml(rowFlag) + '</span>' : '') +
                             '</div>' +
