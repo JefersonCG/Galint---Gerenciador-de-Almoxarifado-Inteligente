@@ -198,39 +198,32 @@ Campos retornados:
 
 ### Provedores e fallback
 
-A ordem real de busca e:
+Desde 08/12/2026 (as quatro fontes antigas falhavam: API do Mercado Livre com 403 sem token, lista do Mercado Livre e
+DuckDuckGo com bloqueio de robo, rota antiga da Telhanorte so achava o nome exato):
 
-1. Mercado Livre API:
-   - endpoint `https://api.mercadolibre.com/sites/MLB/search`;
-   - pode usar token via env:
-     - `MERCADO_LIVRE_ACCESS_TOKEN`
-     - `MERCADOLIVRE_ACCESS_TOKEN`
-     - `MELI_ACCESS_TOKEN`
-     - `ML_ACCESS_TOKEN`
-   - se anonimo der 401/403, registra indisponibilidade.
+1. Mercado Livre API, so quando ha token no ambiente (`MERCADO_LIVRE_ACCESS_TOKEN`, `MERCADOLIVRE_ACCESS_TOKEN`,
+   `MELI_ACCESS_TOKEN` ou `ML_ACCESS_TOKEN`). Sem token, nao aparece.
 
-2. Mercado Livre Web:
-   - abre `https://lista.mercadolivre.com.br/<query>`;
-   - extrai objetos `POLYCARD` do HTML;
-   - captura titulo, preco e URL.
-
-3. Telhanorte:
-   - endpoint VTEX publico:
+2. Lojas com a busca publica da VTEX, em paralelo (`LOJAS_VTEX`): Amoedo (RJ), Casa&Video (RJ), Obramax, Telhanorte e
+   Tumelero.
 
 ```text
-https://www.telhanorte.com.br/api/catalog_system/pub/products/search/<query>
+https://<loja>/api/io/_v/api/intelligent-search/product_search/?query=<nome>&fuzzy=auto
 ```
 
-4. Busca web publica:
-   - pesquisa DuckDuckGo HTML com `query preco R$ comprar`;
-   - abre resultados;
-   - tenta extrair preco por JSON-LD, meta tags, `product:price:amount`, `itemprop=price`, `price`, `priceAmount`, `salePrice` ou padrao `R$`.
+   - Se a loja trouxer menos de 2 parecidos, repete com as 3 primeiras palavras do nome (a marca do cadastro zera a
+     busca da loja).
+   - Parecido: a 1a palavra do item entre as 2 primeiras do titulo e, se o item tem medida (mm, m, L, W, A...), a
+     mesma medida no titulo. Fica a faixa dos mais parecidos entre todas as lojas.
+   - Lojas da UF pedida aparecem primeiro; ate 6 por loja.
+
+Bloqueio de robo nao e contornado.
 
 O resultado final passa por deduplicacao por titulo, URL sem querystring e preco em centavos.
 
 ### Cache
 
-O servico tem cache em memoria por 1 hora:
+O servico tem cache em memoria por 1 hora (5 minutos quando nao achou nada):
 
 ```text
 (query normalizada, uf, limit) -> payload

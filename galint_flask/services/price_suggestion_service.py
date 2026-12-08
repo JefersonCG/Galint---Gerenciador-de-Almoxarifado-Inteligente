@@ -1,22 +1,31 @@
-"""Serviço de sugestões de preço de reposição (Mercado Livre como provedor 1).
+"""Serviço de sugestões de preço de reposição.
 
-Este módulo é usado para sugerir um preço médio/mediano de mercado quando o item
-não possui comprovante de compra. O fluxo foi pensado para ser auditável:
-o sistema sugere, o usuário confirma e então salvamos o valor escolhido.
+Sugere um preço de mercado quando o item não tem comprovante de compra. O fluxo é auditável: o sistema sugere, o
+usuário confirma e só então o valor escolhido é salvo.
+
+Fontes (08/12/2026, pedido do usuário: "verifique porque as APIs não estão operacionais... e corrija"):
+- Lojas de material de construção com a busca pública da VTEX (`intelligent-search`, a mesma que o site da loja usa):
+  Amoedo e Casa&Video (RJ), Obramax, Telhanorte e Tumelero, consultadas em paralelo.
+- Mercado Livre pela API oficial, só com token configurado (MERCADO_LIVRE_ACCESS_TOKEN e afins).
+
+O que estava quebrado em 08/12/2026 (testado deste PC):
+- API do Mercado Livre sem token: 403 "forbidden" (o Mercado Livre fechou a busca anônima);
+- página de lista do Mercado Livre: desvia para "account-verification" (bloqueio de robô);
+- DuckDuckGo HTML: HTTP 202 com desafio (bloqueio de robô);
+- Telhanorte pela rota `catalog_system/.../search/<nome inteiro>`: só acha o nome exato e devolvia `[]`.
+Bloqueio de robô não é contornado: essas duas fontes saíram.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import html
-import json
 import os
+import re
 import statistics
 import time
-import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import parse_qs, quote, urlencode, unquote, urlparse
 
 import requests
 
@@ -84,6 +93,115 @@ class PriceSuggestion:
         }
 
 
+# (nome na tela, endereço, UF da loja ou None quando atende vários estados)
+LOJAS_VTEX: tuple[tuple[str, str, str | None], ...] = (
+    ("Amoedo", "www.amoedo.com.br", "RJ"),
+    ("Casa&Video", "www.casaevideo.com.br", "RJ"),
+    ("Obramax", "www.obramax.com.br", None),
+    ("Telhanorte", "www.telhanorte.com.br", None),
+    ("Tumelero", "www.tumelero.com.br", "RS"),
+)
+_VTEX_BUSCA = "https://{host}/api/io/_v/api/intelligent-search/product_search/"
+_VTEX_TIMEOUT = 7
+_POR_LOJA = 6
+
+_PALAVRAS_VAZIAS = {
+    "a", "o", "e", "de", "da", "do", "das", "dos", "em", "na", "no", "ao", "para", "pra", "p", "com", "c", "sem",
+    "x", "kit", "un", "und", "unid", "unidade", "unidades", "pc", "pcs", "peca", "pecas", "tipo", "ref",
+}
+_UNIDADES = {
+    "metro": "m", "metros": "m", "mts": "m", "mt": "m", "milimetro": "mm", "milimetros": "mm", "centimetro": "cm",
+    "centimetros": "cm", "litro": "l", "litros": "l", "lts": "l", "lt": "l", "quilo": "kg", "quilos": "kg",
+    "kilo": "kg", "kilos": "kg", "kgs": "kg", "grama": "g", "gramas": "g", "polegada": "pol", "polegadas": "pol",
+    "volts": "v", "watts": "w",
+}
+
+
+def _sem_acento(texto: str) -> str:
+    base = unicodedata.normalize("NFKD", str(texto or ""))
+    return "".join(ch for ch in base if not unicodedata.combining(ch)).lower()
+
+
+def _palavras(texto: str) -> list[str]:
+    """Palavras comparáveis: sem acento, sem palavras vazias, medida junto do número ("20 metros" → "20m")."""
+    t = _sem_acento(texto)
+    t = re.sub(r"(\d),(\d)", r"\1.\2", t)
+    t = re.sub(r"(\d)\s*x\s*(\d)", r"\1 x \2", t)
+    t = re.sub(
+        r"(\d+(?:[.,/]\d+)?)\s*(" + "|".join(sorted(_UNIDADES, key=len, reverse=True)) + r")\b",
+        lambda m: m.group(1) + _UNIDADES[m.group(2)],
+        t,
+    )
+    t = re.sub(r"(\d+(?:[.,/]\d+)?)\s+(mm|cm|m|ml|l|kg|g|pol|v|w|kw|a|va|kva|mah|btus?|hp|cv)\b", r"\1\2", t)
+    saida = []
+    for palavra in re.findall(r"\d+(?:[.,/]\d+)*[a-z]*|[a-z]+", t):
+        if palavra in _PALAVRAS_VAZIAS:
+            continue
+        if len(palavra) < 2 and not palavra.isdigit():
+            continue
+        saida.append(palavra)
+    return saida
+
+
+def _distancia_ate_1(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(1 for x, y in zip(a, b) if x != y) == 1
+    curta, longa = (a, b) if len(a) < len(b) else (b, a)
+    for i in range(len(longa)):
+        if longa[:i] + longa[i + 1:] == curta:
+            return True
+    return False
+
+
+def _bate(palavra: str, outra: str) -> bool:
+    if palavra == outra:
+        return True
+    if palavra[:1].isdigit() or outra[:1].isdigit():
+        # medida: "18mm" bate com "18mm" e com o número solto "18" ("18x100mm" → "18 x 100mm")
+        numero = re.match(r"\d+(?:[.,/]\d+)?", palavra)
+        return bool(numero and outra == numero.group(0) and palavra[:1].isdigit())
+    if len(palavra) >= 4 and len(outra) >= 4 and (outra.startswith(palavra) or palavra.startswith(outra)):
+        return True
+    return len(palavra) >= 5 and len(outra) >= 5 and _distancia_ate_1(palavra, outra)
+
+
+_MEDIDA = re.compile(r"^\d+(?:[./]\d+)?(?:mm|cm|m|ml|l|kg|g|pol|v|w|kw|a|va|kva|mah|btus?|hp|cv)$")
+
+
+def _nucleo(palavras: list[str]) -> list[str]:
+    """As 3 primeiras palavras do nome + todas as medidas: é o que o produto precisa ter para ser o mesmo item."""
+    nomes = [p for p in palavras if not p[:1].isdigit()][:3]
+    medidas = [p for p in palavras if _MEDIDA.match(p)]
+    return nomes + [m for m in medidas if m not in nomes]
+
+
+def _pontos(nucleo: list[str], titulo: str) -> int | None:
+    """Quantas palavras do núcleo o título tem; None quando o título é de outra coisa:
+    - a 1ª palavra do item precisa estar entre as 2 primeiras do título ("Estilete Largo com Lâmina 18mm" não é
+      lâmina; "Mini Disjuntor" e "Fita Veda Rosca" passam);
+    - item com medida exige a medida no título (LUMINÁRIA LED 300W não aceita a de 10 W)."""
+    palavras = _palavras(titulo)
+    if not nucleo or not palavras:
+        return None
+    if not any(_bate(nucleo[0], p) for p in palavras[:2]):
+        return None
+    medidas = [n for n in nucleo if _MEDIDA.match(n)]
+    if medidas and not any(_bate(m, p) for m in medidas for p in palavras):
+        return None
+    return sum(1 for n in nucleo if any(_bate(n, p) for p in palavras))
+
+
+def _consulta_curta(query: str) -> str:
+    """As 3 primeiras palavras do nome, como estão escritas (a busca da loja exige todas: a marca do cadastro e
+    palavras a mais zeram o resultado)."""
+    palavras = [p for p in re.findall(r"[^\s]+", query or "") if _sem_acento(p).strip(".,;:-") not in _PALAVRAS_VAZIAS]
+    return " ".join(palavras[:3])
+
+
 class PriceSuggestionService:
     def __init__(self) -> None:
         self._cache: dict[tuple[str, str | None, int], tuple[float, dict[str, Any]]] = {}
@@ -95,20 +213,15 @@ class PriceSuggestionService:
             "uf": uf,
             "suggestions": [],
             "stats": {"count": 0, "median": None, "min": None, "max": None},
-            "providers": [{"name": "MercadoLivre", "ok": True}],
+            "providers": [],
         }
 
     @staticmethod
     def _request_headers() -> dict[str, str]:
         return {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/122.0.0.0 Safari/537.36"
-            ),
-            "Accept": "application/json,text/plain,*/*",
-            "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Referer": "https://www.mercadolivre.com.br/",
+            "User-Agent": "GALINT-precos-de-reposicao/1.0",
+            "Accept": "application/json",
+            "Accept-Language": "pt-BR,pt;q=0.9",
         }
 
     @staticmethod
@@ -140,36 +253,17 @@ class PriceSuggestionService:
         providers: list[dict[str, Any]] = []
         suggestions: list[PriceSuggestion] = []
 
-        try:
-            ml = self._fetch_mercado_livre(query=query_norm, uf=uf_norm, limit=limit_i)
-            suggestions.extend(ml)
-            providers.append({"name": "MercadoLivre", "ok": True, "count": len(ml)})
-        except Exception as exc:
-            providers.append({"name": "MercadoLivre", "ok": False, "error": str(exc)})
-
-        if len(suggestions) < min(limit_i, 5):
+        if self._mercado_livre_access_token():
             try:
-                ml_web = self._fetch_mercado_livre_web(query=query_norm, uf=uf_norm, limit=limit_i)
-                suggestions = self._dedupe_suggestions([*suggestions, *ml_web])
-                providers.append({"name": "MercadoLivre Web", "ok": True, "count": len(ml_web)})
+                ml = self._fetch_mercado_livre(query=query_norm, uf=uf_norm, limit=limit_i)
+                suggestions.extend(ml)
+                providers.append({"name": "MercadoLivre", "ok": True, "count": len(ml)})
             except Exception as exc:
-                providers.append({"name": "MercadoLivre Web", "ok": False, "error": str(exc)})
+                providers.append({"name": "MercadoLivre", "ok": False, "error": str(exc)})
 
-        if len(suggestions) < min(limit_i, 5):
-            try:
-                telhanorte = self._fetch_telhanorte_prices(query=query_norm, limit=limit_i)
-                suggestions = self._dedupe_suggestions([*suggestions, *telhanorte])
-                providers.append({"name": "Telhanorte", "ok": True, "count": len(telhanorte)})
-            except Exception as exc:
-                providers.append({"name": "Telhanorte", "ok": False, "error": str(exc)})
-
-        if len(suggestions) < min(limit_i, 5):
-            try:
-                web = self._fetch_public_web_prices(query=query_norm, limit=limit_i)
-                suggestions = self._dedupe_suggestions([*suggestions, *web])
-                providers.append({"name": "BuscaWeb", "ok": True, "count": len(web)})
-            except Exception as exc:
-                providers.append({"name": "BuscaWeb", "ok": False, "error": str(exc)})
+        por_loja, providers_lojas = self._fetch_lojas_vtex(query=query_norm)
+        providers.extend(providers_lojas)
+        suggestions = self._dedupe_suggestions([*suggestions, *self._intercalar(por_loja, uf_norm)])[:limit_i]
 
         prices = [s.price for s in suggestions if isinstance(s.price, (int, float)) and s.price > 0]
         stats = {
@@ -187,8 +281,8 @@ class PriceSuggestionService:
             "providers": providers,
         }
 
-        # Cache (TTL 1 hora)
-        self._cache[cache_key] = (now + 3600, payload)
+        # Cache: 1 hora com resultado; 5 minutos sem (antes, uma falha das fontes ficava guardada por 1 hora).
+        self._cache[cache_key] = (now + (3600 if suggestions else 300), payload)
         return payload
 
     def get_replacement_suggestions_batch(
@@ -231,10 +325,19 @@ class PriceSuggestionService:
         results: list[dict[str, Any] | None] = [None] * len(normalized_requests)
 
         def _fetch(entry: dict[str, Any]) -> dict[str, Any]:
-            payload = self.get_replacement_suggestions(query=entry["query"], uf=uf_norm, limit=limit_i)
+            payload = dict(self.get_replacement_suggestions(query=entry["query"], uf=uf_norm, limit=limit_i))
             payload["success"] = True
             payload["item_id"] = entry.get("item_id")
             return payload
+
+        def _falha(entry: dict[str, Any], exc: Exception) -> dict[str, Any]:
+            return {
+                **self._empty_payload(query=entry["query"], uf=uf_norm),
+                "success": False,
+                "item_id": entry.get("item_id"),
+                "error": str(exc),
+                "providers": [{"name": "Lojas", "ok": False, "error": str(exc)}],
+            }
 
         worker_count = max(1, min(int(max_workers or 4), len(normalized_requests), 8))
 
@@ -243,13 +346,7 @@ class PriceSuggestionService:
                 try:
                     results[index] = _fetch(entry)
                 except Exception as exc:
-                    results[index] = {
-                        **self._empty_payload(query=entry["query"], uf=uf_norm),
-                        "success": False,
-                        "item_id": entry.get("item_id"),
-                        "error": str(exc),
-                        "providers": [{"name": "MercadoLivre", "ok": False, "error": str(exc)}],
-                    }
+                    results[index] = _falha(entry, exc)
         else:
             with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="price-batch") as executor:
                 futures = {
@@ -262,13 +359,7 @@ class PriceSuggestionService:
                     try:
                         results[index] = future.result()
                     except Exception as exc:
-                        results[index] = {
-                            **self._empty_payload(query=entry["query"], uf=uf_norm),
-                            "success": False,
-                            "item_id": entry.get("item_id"),
-                            "error": str(exc),
-                            "providers": [{"name": "MercadoLivre", "ok": False, "error": str(exc)}],
-                        }
+                        results[index] = _falha(entry, exc)
 
         safe_results = [row for row in results if isinstance(row, dict)]
         failed = sum(1 for row in safe_results if not row.get("success"))
@@ -283,6 +374,142 @@ class PriceSuggestionService:
                 "with_results": with_results,
             },
         }
+
+    # ------------------------------------------------------------------ lojas (VTEX)
+
+    def _fetch_lojas_vtex(self, *, query: str) -> tuple[dict[str, list[PriceSuggestion]], list[dict[str, Any]]]:
+        """Busca nas lojas em paralelo. Devolve as sugestões por loja (já filtradas) e o chip de cada loja."""
+        nucleo = _nucleo(_palavras(query))
+        curta = _consulta_curta(query)
+        por_loja: dict[str, list[PriceSuggestion]] = {}
+        providers: dict[str, dict[str, Any]] = {}
+
+        def _uma(loja: tuple[str, str, str | None]) -> tuple[str, list[PriceSuggestion]]:
+            nome = loja[0]
+            achados = self._buscar_na_loja(loja, query, nucleo)
+            if len(achados) < 2 and curta and curta.lower() != query.lower():
+                achados = self._dedupe_suggestions([*achados, *self._buscar_na_loja(loja, curta, nucleo)])
+            return nome, achados
+
+        with ThreadPoolExecutor(max_workers=len(LOJAS_VTEX), thread_name_prefix="price-lojas") as executor:
+            futures = {executor.submit(_uma, loja): loja[0] for loja in LOJAS_VTEX}
+            for future in as_completed(futures):
+                nome = futures[future]
+                try:
+                    _, achados = future.result()
+                    por_loja[nome] = achados
+                    providers[nome] = {"name": nome, "ok": True, "count": len(achados)}
+                except Exception as exc:
+                    por_loja[nome] = []
+                    providers[nome] = {"name": nome, "ok": False, "error": str(exc)}
+
+        self._manter_os_mais_parecidos(por_loja, nucleo)
+        for nome, achados in por_loja.items():
+            if providers[nome].get("ok"):
+                providers[nome]["count"] = len(achados)
+        return por_loja, [providers[loja[0]] for loja in LOJAS_VTEX]
+
+    def _buscar_na_loja(
+        self, loja: tuple[str, str, str | None], consulta: str, nucleo: list[str]
+    ) -> list[PriceSuggestion]:
+        nome, host, uf_loja = loja
+        try:
+            resp = requests.get(
+                _VTEX_BUSCA.format(host=host),
+                params={"query": consulta, "count": 12, "locale": "pt-BR", "fuzzy": "auto"},
+                headers=self._request_headers(),
+                timeout=_VTEX_TIMEOUT,
+            )
+        except requests.RequestException as exc:
+            raise PriceProviderUnavailable(f"{nome} indisponível: {exc}") from exc
+        if resp.status_code >= 400:
+            raise PriceProviderUnavailable(f"{nome} respondeu HTTP {resp.status_code}")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise PriceProviderUnavailable(f"{nome} não respondeu JSON") from exc
+        produtos = data.get("products") if isinstance(data, dict) else None
+        achados: list[PriceSuggestion] = []
+        for produto in produtos or []:
+            if not isinstance(produto, dict):
+                continue
+            titulo = str(produto.get("productName") or "").strip()
+            pontos = _pontos(nucleo, titulo)
+            if pontos is None or pontos < min(2, len(nucleo)):
+                continue
+            preco, vendedor = self._preco_vtex(produto)
+            if preco is None:
+                continue
+            link = str(produto.get("link") or "").strip()
+            url = link if link.startswith("http") else (f"https://{host}{link}" if link else None)
+            achados.append(
+                PriceSuggestion(
+                    source=nome,
+                    title=titulo,
+                    price=preco,
+                    currency="BRL",
+                    url=url,
+                    uf=uf_loja,
+                    uf_raw=uf_loja,
+                    seller_name=vendedor or nome,
+                    seller_identifier=host.replace("www.", ""),
+                    seller_state=uf_loja,
+                    seller_contact_url=url,
+                )
+            )
+        return achados
+
+    @staticmethod
+    def _preco_vtex(produto: dict[str, Any]) -> tuple[float | None, str | None]:
+        for item in produto.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            for vendedor in item.get("sellers") or []:
+                if not isinstance(vendedor, dict):
+                    continue
+                oferta = vendedor.get("commertialOffer") or {}
+                try:
+                    preco = float(oferta.get("Price") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if preco > 0:
+                    return preco, (str(vendedor.get("sellerName") or "").strip() or None)
+        try:
+            baixo = float(_dig(produto, "priceRange", "sellingPrice", "lowPrice") or 0)
+        except (TypeError, ValueError):
+            baixo = 0.0
+        return (baixo, None) if baixo > 0 else (None, None)
+
+    @staticmethod
+    def _manter_os_mais_parecidos(por_loja: dict[str, list[PriceSuggestion]], nucleo: list[str]) -> None:
+        """Entre todas as lojas, fica a faixa dos mais parecidos (pontos máximos; a faixa de baixo só entra se a de
+        cima tiver menos de 3): "Lâmina 9mm" não entra na mediana quando há "Lâmina 18mm"."""
+        pontos = {id(s): (_pontos(nucleo, s.title) or 0) for lista in por_loja.values() for s in lista}
+        if not pontos:
+            return
+        maximo = max(pontos.values())
+        corte = maximo if sum(1 for p in pontos.values() if p >= maximo) >= 3 else maximo - 1
+        corte = max(corte, min(2, len(nucleo)))
+        for nome, lista in por_loja.items():
+            mantidos = [s for s in lista if pontos[id(s)] >= corte]
+            mantidos.sort(key=lambda s: -pontos[id(s)])
+            por_loja[nome] = mantidos[:_POR_LOJA]
+
+    @staticmethod
+    def _intercalar(por_loja: dict[str, list[PriceSuggestion]], uf: str | None) -> list[PriceSuggestion]:
+        """Uma de cada loja por vez, as lojas da UF pedida primeiro."""
+        ordem = [loja[0] for loja in LOJAS_VTEX]
+        if uf:
+            ordem.sort(key=lambda nome: 0 if next((l[2] for l in LOJAS_VTEX if l[0] == nome), None) == uf else 1)
+        filas = [list(por_loja.get(nome) or []) for nome in ordem]
+        saida: list[PriceSuggestion] = []
+        for i in range(max((len(f) for f in filas), default=0)):
+            for fila in filas:
+                if i < len(fila):
+                    saida.append(fila[i])
+        return saida
+
+    # ------------------------------------------------------------------ Mercado Livre (só com token)
 
     def _fetch_mercado_livre(self, *, query: str, uf: str | None, limit: int) -> list[PriceSuggestion]:
         headers = self._request_headers()
@@ -332,190 +559,6 @@ class PriceSuggestionService:
             seen.add(key)
             deduped.append(suggestion)
         return deduped
-
-    def _fetch_public_web_prices(self, *, query: str, limit: int) -> list[PriceSuggestion]:
-        result_links = self._fetch_duckduckgo_result_links(query=query, limit=min(8, max(4, limit)))
-        suggestions: list[PriceSuggestion] = []
-        for result in result_links:
-            if len(suggestions) >= limit:
-                break
-            url = str(result.get("url") or "").strip()
-            title = str(result.get("title") or "").strip()
-            if not url:
-                continue
-            host = urlparse(url).netloc.lower()
-            if "mercadolivre" in host or "mercadolibre" in host:
-                continue
-            try:
-                page = requests.get(url, headers=self._request_headers(), timeout=8, allow_redirects=True)
-                if page.status_code >= 400:
-                    continue
-                price = self._extract_best_page_price(page.text or "")
-            except requests.RequestException:
-                continue
-            if price is None or price <= 0:
-                continue
-            final_url = str(page.url or url).strip()
-            source_host = urlparse(final_url).netloc.lower().replace("www.", "")
-            suggestions.append(
-                PriceSuggestion(
-                    source=f"Busca web: {source_host or 'site'}",
-                    title=title or source_host or query,
-                    price=float(price),
-                    currency="BRL",
-                    url=final_url,
-                    uf=None,
-                    uf_raw=None,
-                    seller_name=source_host or None,
-                    seller_identifier=source_host or None,
-                    seller_contact_url=final_url,
-                )
-            )
-        return suggestions[:limit]
-
-    def _fetch_telhanorte_prices(self, *, query: str, limit: int) -> list[PriceSuggestion]:
-        url = f"https://www.telhanorte.com.br/api/catalog_system/pub/products/search/{quote(query.strip())}"
-        response = requests.get(
-            url,
-            headers={**self._request_headers(), "Accept": "application/json,text/plain,*/*"},
-            timeout=8,
-        )
-        response.raise_for_status()
-        data = response.json() if response.content else []
-        if not isinstance(data, list):
-            return []
-
-        suggestions: list[PriceSuggestion] = []
-        for product in data:
-            if len(suggestions) >= limit:
-                break
-            if not isinstance(product, dict):
-                continue
-            title = str(product.get("productName") or product.get("productTitle") or "").strip()
-            product_url = str(product.get("link") or "").strip() or None
-            for item in product.get("items") or []:
-                if len(suggestions) >= limit:
-                    break
-                if not isinstance(item, dict):
-                    continue
-                sku_title = str(item.get("nameComplete") or item.get("name") or title or "").strip()
-                for seller in item.get("sellers") or []:
-                    if len(suggestions) >= limit:
-                        break
-                    if not isinstance(seller, dict):
-                        continue
-                    offer = seller.get("commertialOffer") or {}
-                    if not isinstance(offer, dict):
-                        continue
-                    price = offer.get("Price") or offer.get("ListPrice")
-                    try:
-                        price_f = float(price)
-                    except (TypeError, ValueError):
-                        continue
-                    if price_f <= 0:
-                        continue
-                    suggestions.append(
-                        PriceSuggestion(
-                            source="Telhanorte",
-                            title=sku_title or title or query,
-                            price=price_f,
-                            currency="BRL",
-                            url=product_url,
-                            uf=None,
-                            uf_raw=None,
-                            seller_name="Telhanorte",
-                            seller_identifier="telhanorte.com.br",
-                            seller_contact_url=product_url,
-                        )
-                    )
-                    break
-        return suggestions[:limit]
-
-    def _fetch_duckduckgo_result_links(self, *, query: str, limit: int) -> list[dict[str, str]]:
-        search_query = f"{query} preco R$ comprar"
-        response = requests.get(
-            "https://duckduckgo.com/html/",
-            params={"q": search_query},
-            headers=self._request_headers(),
-            timeout=8,
-        )
-        response.raise_for_status()
-        raw_html = response.text or ""
-        blocks = re.findall(
-            r'<div[^>]+class="[^"]*result__body[^"]*"[\s\S]*?</div>\s*</div>',
-            raw_html,
-            flags=re.I,
-        )
-        links: list[dict[str, str]] = []
-        for block in blocks:
-            if len(links) >= limit:
-                break
-            match = re.search(
-                r'<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)</a>',
-                block,
-                flags=re.I,
-            )
-            if not match:
-                continue
-            href = html.unescape(match.group(1))
-            if href.startswith("//duckduckgo.com/l/"):
-                href = f"https:{href}"
-            parsed = urlparse(href)
-            if "duckduckgo.com" in parsed.netloc:
-                href = parse_qs(parsed.query).get("uddg", [""])[0]
-            href = html.unescape(unquote(str(href or "").strip()))
-            if not href.startswith("http"):
-                continue
-            title = html.unescape(re.sub(r"<[^>]+>", " ", match.group(2)))
-            title = re.sub(r"\s+", " ", title).strip()
-            links.append({"title": title, "url": href})
-        return links
-
-    def _extract_best_page_price(self, html_text: str) -> float | None:
-        structured_patterns = [
-            r'property=["\']product:price:amount["\'][^>]+content=["\']([^"\']+)["\']',
-            r'content=["\']([^"\']+)["\'][^>]+property=["\']product:price:amount["\']',
-            r'itemprop=["\']price["\'][^>]+content=["\']([^"\']+)["\']',
-            r'content=["\']([^"\']+)["\'][^>]+itemprop=["\']price["\']',
-            r'["\']price["\']\s*:\s*["\']?([0-9]+(?:[\.,][0-9]{1,2})?)["\']?',
-            r'["\']priceAmount["\']\s*:\s*["\']?([0-9]+(?:[\.,][0-9]{1,2})?)["\']?',
-            r'["\']salePrice["\']\s*:\s*["\']?([0-9]+(?:[\.,][0-9]{1,2})?)["\']?',
-        ]
-        text = html.unescape(html_text or "")
-        for pattern in structured_patterns:
-            for match in re.findall(pattern, text, flags=re.I):
-                parsed = self._parse_price_number(match)
-                if parsed is not None:
-                    return parsed
-
-        for match in re.findall(r"R\$\s*([0-9]{1,4}(?:\.[0-9]{3})*,[0-9]{2})", text, flags=re.I):
-            parsed = self._parse_price_number(match)
-            if parsed is not None:
-                return parsed
-        return None
-
-    @staticmethod
-    def _parse_price_number(value: Any) -> float | None:
-        raw = str(value or "").strip()
-        if not raw:
-            return None
-        raw = raw.replace("R$", "").replace("\xa0", " ").strip()
-        raw = re.sub(r"[^0-9,\.]", "", raw)
-        if not raw:
-            return None
-        if re.fullmatch(r"[0-9]+", raw):
-            numeric = float(raw)
-            if len(raw) == 4:
-                numeric = numeric / 10.0
-            elif len(raw) >= 5:
-                numeric = numeric / 100.0
-        elif "," in raw:
-            numeric = float(raw.replace(".", "").replace(",", "."))
-        else:
-            numeric = float(raw.replace(",", ""))
-        if 1.0 <= numeric <= 100000.0:
-            return float(numeric)
-        return None
 
     def _parse_mercado_livre_api_results(self, results: list[dict[str, Any]]) -> list[PriceSuggestion]:
         parsed: list[PriceSuggestion] = []
@@ -568,133 +611,5 @@ class PriceSuggestionService:
             )
         return parsed
 
-    def _fetch_mercado_livre_web(self, *, query: str, uf: str | None, limit: int) -> list[PriceSuggestion]:
-        slug = quote(re.sub(r"\s+", "-", query.strip()), safe="-")
-        url = f"https://lista.mercadolivre.com.br/{slug}"
-        resp = requests.get(url, headers=self._request_headers(), timeout=8)
-        resp.raise_for_status()
-        html = resp.text or ""
-        cards = self._extract_polycard_objects(html)
-        parsed: list[PriceSuggestion] = []
-        for card in cards:
-            polycard = card.get("polycard") if isinstance(card, dict) else None
-            if not isinstance(polycard, dict):
-                continue
-            metadata = polycard.get("metadata") or {}
-            components = polycard.get("components") or []
-            title = self._extract_polycard_title(components)
-            price_f = self._extract_polycard_price(components)
-            if price_f is None or price_f <= 0:
-                continue
-            url_item = self._build_polycard_url(metadata)
-            parsed.append(
-                PriceSuggestion(
-                    source="Mercado Livre",
-                    title=title or "(sem título)",
-                    price=price_f,
-                    currency="BRL",
-                    url=url_item,
-                    uf=uf,
-                    uf_raw=uf,
-                    seller_contact_url=url_item,
-                )
-            )
-            if len(parsed) >= limit:
-                break
-        return parsed
-
-    def _extract_polycard_objects(self, html: str) -> list[dict[str, Any]]:
-        objects: list[dict[str, Any]] = []
-        marker = '{"id":"POLYCARD"'
-        start = 0
-        while True:
-            idx = html.find(marker, start)
-            if idx < 0:
-                break
-            chunk = self._extract_balanced_json(html, idx)
-            start = idx + len(marker)
-            if not chunk:
-                continue
-            try:
-                payload = json.loads(chunk)
-            except Exception:
-                continue
-            if isinstance(payload, dict):
-                objects.append(payload)
-        return objects
-
-    @staticmethod
-    def _extract_balanced_json(text: str, start_idx: int) -> str | None:
-        depth = 0
-        in_string = False
-        escaped = False
-        begin = -1
-        for idx in range(start_idx, len(text)):
-            ch = text[idx]
-            if begin < 0:
-                if ch == '{':
-                    begin = idx
-                    depth = 1
-                continue
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif ch == '\\':
-                    escaped = True
-                elif ch == '"':
-                    in_string = False
-                continue
-            if ch == '"':
-                in_string = True
-            elif ch == '{':
-                depth += 1
-            elif ch == '}':
-                depth -= 1
-                if depth == 0:
-                    return text[begin:idx + 1]
-        return None
-
-    @staticmethod
-    def _extract_polycard_title(components: list[dict[str, Any]]) -> str:
-        for component in components:
-            if not isinstance(component, dict) or component.get("type") != "title":
-                continue
-            title_data = component.get("title") or {}
-            if not isinstance(title_data, dict):
-                continue
-            return str(title_data.get("text") or "").strip()
-        return ""
-
-    @staticmethod
-    def _extract_polycard_price(components: list[dict[str, Any]]) -> float | None:
-        for component in components:
-            if not isinstance(component, dict) or component.get("type") != "price":
-                continue
-            price_data = component.get("price") or {}
-            if not isinstance(price_data, dict):
-                continue
-            current = price_data.get("current_price") or {}
-            if not isinstance(current, dict):
-                continue
-            try:
-                return float(current.get("value"))
-            except (TypeError, ValueError):
-                return None
-        return None
-
-    @staticmethod
-    def _build_polycard_url(metadata: dict[str, Any]) -> str | None:
-        if not isinstance(metadata, dict):
-            return None
-        raw_url = str(metadata.get("url") or "").strip()
-        if not raw_url:
-            return None
-        if not raw_url.startswith("http"):
-            raw_url = f"https://{raw_url}"
-        fragments = str(metadata.get("url_fragments") or "")
-        params = str(metadata.get("url_params") or "")
-        return f"{raw_url}{params}{fragments}"
-
 
 price_suggestion_service = PriceSuggestionService()
-
