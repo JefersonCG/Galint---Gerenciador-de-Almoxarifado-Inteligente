@@ -102,6 +102,18 @@ class Custodia:
         return self.em_posse and self.tipo == "diaria" and self.dias > ATRASO_DIAS
 
     @property
+    def passou_do_prazo(self) -> bool:
+        """Diária que ficou mais de 30 dias com a pessoa, ainda aberta ou já devolvida (para o ranking de atrasos)."""
+        return self.tipo == "diaria" and self.dias > ATRASO_DIAS
+
+    @property
+    def motivo(self) -> str:
+        """O motivo escrito na perda ou quebra (vazio nas outras)."""
+        if self.situacao not in ("perdida", "quebrada") or not self.desfecho_obs:
+            return ""
+        return str(_parse_loss_damage_description(self.desfecho_obs).get("motivo") or "")
+
+    @property
     def situacao_label(self) -> str:
         return SITUACOES.get(self.situacao, self.situacao.upper())
 
@@ -201,8 +213,12 @@ def _local(valor: Any) -> str:
     return "" if texto in {"-", "Não informado"} else texto
 
 
-def carregar(agora: datetime | None = None) -> list[Custodia]:
-    """Todas as retiradas de ferramenta, com o desfecho de cada uma (mais antigas primeiro)."""
+def carregar(agora: datetime | None = None, matricula: str | None = None) -> list[Custodia]:
+    """Todas as retiradas de ferramenta, com o desfecho de cada uma (mais antigas primeiro).
+
+    Com `matricula`, só as dessa pessoa (a página e o modal do colaborador não precisam ler a empresa toda); o
+    desfecho de cada retirada depende só da mesma pessoa, então o resultado é o mesmo da leitura completa.
+    """
     agora = agora or TimeService.now_db()
     itens = {
         item.codigo_item: item
@@ -212,18 +228,25 @@ def carregar(agora: datetime | None = None) -> list[Custodia]:
         return []
     codigos = list(itens)
 
-    saidas = [
-        saida for saida in Saida.query.filter(Saida.codigo_item.in_(codigos), Saida.matricula.isnot(None)).all()
-        if str(saida.observacao or "").strip() != MARCADOR
-    ]
-    retiradas = RetiradaFerramenta.query.filter(RetiradaFerramenta.codigo_item.in_(codigos)).all()
-    eventos = InventarioEvento.query.filter(
+    consulta_saidas = Saida.query.filter(Saida.codigo_item.in_(codigos), Saida.matricula.isnot(None))
+    consulta_retiradas = RetiradaFerramenta.query.filter(RetiradaFerramenta.codigo_item.in_(codigos))
+    consulta_eventos = InventarioEvento.query.filter(
         InventarioEvento.codigo_item.in_(codigos), InventarioEvento.tipo.in_(TIPOS_QUE_FECHAM),
         InventarioEvento.matricula.isnot(None),
-    ).all()
-    entradas_sem_nf = Entrada.query.filter(
+    )
+    consulta_entradas = Entrada.query.filter(
         Entrada.codigo_item.in_(codigos), Entrada.nota_fiscal.is_(None), Entrada.matricula.isnot(None),
-    ).all()
+    )
+    if matricula:
+        consulta_saidas = consulta_saidas.filter(Saida.matricula == matricula)
+        consulta_retiradas = consulta_retiradas.filter(RetiradaFerramenta.matricula == matricula)
+        consulta_eventos = consulta_eventos.filter(InventarioEvento.matricula == matricula)
+        consulta_entradas = consulta_entradas.filter(Entrada.matricula == matricula)
+
+    saidas = [saida for saida in consulta_saidas.all() if str(saida.observacao or "").strip() != MARCADOR]
+    retiradas = consulta_retiradas.all()
+    eventos = consulta_eventos.all()
+    entradas_sem_nf = consulta_entradas.all()
 
     matriculas = {s.matricula for s in saidas} | {r.matricula for r in retiradas}
     usuarios = {u.matricula: u for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
@@ -386,6 +409,206 @@ def _no_periodo(c: Custodia, inicio_dt: datetime, fim_dt: datetime) -> bool:
     return False
 
 
+# ---------------------------------------------------------------- uso por ferramenta e pizzas (07/12/2026)
+# Pedido do usuário: pizza "das ferramentas que ele mais usou, das que mais ele perde" e, no PDF, "a quantidade de
+# movimento de cada uma ... porcentagem ... mais usadas ... menos usadas ... perderam ... quebraram ... mais ficam em
+# custódia diária em atraso".
+
+# Paleta categórica validada (ordem fixa; da 6ª ferramenta em diante tudo vira "Outras", em cinza).
+CORES_PIZZA = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac")
+COR_OUTRAS = "#9ca3af"
+
+
+@dataclass
+class UsoFerramenta:
+    """Uma ferramenta no período: quantas vezes saiu, como voltou (ou não) e quanto ficou na diária."""
+    codigo: str
+    descricao: str
+    marca: str
+    foto_path: str | None
+    valor_unitario: float | None
+    estimado: bool
+    retiradas: int = 0
+    devolvidas: int = 0
+    perdidas: int = 0
+    quebradas: int = 0
+    em_posse: int = 0
+    diarias: int = 0  # diárias abertas ou fechadas no período (base da média de dias)
+    dias_diaria: int = 0
+    atrasos: int = 0  # diárias que passaram de 30 dias
+    atrasadas_agora: int = 0
+    maior_atraso: int = 0
+    valor_perdido: float = 0.0
+    percentual: float = 0.0  # parte das retiradas do período
+
+    @property
+    def perdas(self) -> int:
+        return self.perdidas + self.quebradas
+
+    @property
+    def media_dias_diaria(self) -> float | None:
+        return round(self.dias_diaria / self.diarias, 1) if self.diarias else None
+
+
+def fatias(pares: list[tuple[str, float]], limite: int = len(CORES_PIZZA)) -> list[dict[str, Any]]:
+    """Fatias de uma pizza: as `limite` maiores com cor própria, o resto junto em "Outras". `arco` e `deslocamento`
+    desenham a rosca em SVG (círculo de circunferência 100, começando no topo)."""
+    validos = [(rotulo, float(valor)) for rotulo, valor in pares if valor and float(valor) > 0]
+    validos.sort(key=lambda par: -par[1])
+    total = sum(valor for _, valor in validos)
+    if not total:
+        return []
+    principais = validos[:limite]
+    resto = validos[limite:]
+    if len(resto) == 1:  # uma só não vira "Outras"
+        principais, resto = validos[: limite + 1], []
+    lista = [(rotulo, valor, CORES_PIZZA[i % len(CORES_PIZZA)]) for i, (rotulo, valor) in enumerate(principais)]
+    if resto:
+        lista.append((f"Outras ({len(resto)})", sum(valor for _, valor in resto), COR_OUTRAS))
+    if len(principais) > len(CORES_PIZZA):
+        rotulo, valor, _ = lista[len(CORES_PIZZA)]
+        lista[len(CORES_PIZZA)] = (rotulo, valor, COR_OUTRAS)
+
+    intervalo = 0.8 if len(lista) > 1 else 0.0  # o vão entre as fatias
+    saida = []
+    inicio = 0.0
+    for rotulo, valor, cor in lista:
+        pct = valor / total * 100
+        saida.append({
+            "rotulo": rotulo,
+            "valor": _inteiro_se_der(valor),
+            "pct": round(pct, 1),
+            "pct_txt": f"{pct:.1f}".replace(".", ","),
+            "cor": cor,
+            "arco": round(max(pct - intervalo, 0.2), 3),
+            "deslocamento": round(25 - inicio, 3),
+        })
+        inicio += pct
+    return saida
+
+
+def estatisticas(
+    custodias: list[Custodia], inicio_dt: datetime | None = None, fim_dt: datetime | None = None,
+) -> dict[str, Any]:
+    """Uso por ferramenta no período: retiradas (e a parte de cada uma), devoluções, perdas, quebras e atrasos da
+    diária. Retirada conta pela data dela; devolução, perda e quebra pela data do desfecho; atraso quando a diária está
+    aberta ou fechou no período (as mesmas datas dos totais da aba)."""
+
+    def _dentro(quando: datetime | None) -> bool:
+        return quando is not None and (inicio_dt is None or quando >= inicio_dt) and (fim_dt is None or quando < fim_dt)
+
+    por_codigo: dict[str, UsoFerramenta] = {}
+    perdas_por_pessoa: dict[str, list[Any]] = {}
+    for c in custodias:
+        uso = por_codigo.get(c.codigo)
+        if uso is None:
+            uso = por_codigo[c.codigo] = UsoFerramenta(
+                codigo=c.codigo, descricao=c.descricao, marca=c.marca, foto_path=c.foto_path,
+                valor_unitario=c.valor_unitario, estimado=c.estimado,
+            )
+        if _dentro(c.retirada_em):
+            uso.retiradas += 1
+        fechou = _quando_fechou(c)
+        no_periodo = c.em_posse or _dentro(fechou)
+        if c.em_posse:
+            uso.em_posse += 1
+        elif no_periodo:
+            if c.situacao in ("perdida", "quebrada"):
+                if c.situacao == "perdida":
+                    uso.perdidas += 1
+                else:
+                    uso.quebradas += 1
+                uso.valor_perdido = round(uso.valor_perdido + (c.valor_total or 0.0), 2)
+                pessoa = perdas_por_pessoa.setdefault(c.matricula, [c.colaborador, 0])
+                pessoa[1] += 1
+            else:
+                uso.devolvidas += 1
+        if c.tipo == "diaria" and no_periodo:
+            uso.diarias += 1
+            uso.dias_diaria += c.dias
+            if c.passou_do_prazo:
+                uso.atrasos += 1
+                uso.maior_atraso = max(uso.maior_atraso, c.dias)
+                if c.em_posse:
+                    uso.atrasadas_agora += 1
+
+    usos = [
+        u for u in por_codigo.values()
+        if u.retiradas or u.em_posse or u.devolvidas or u.perdas or u.atrasos
+    ]
+    total = sum(u.retiradas for u in usos)
+    for u in usos:
+        u.percentual = round(u.retiradas / total * 100, 1) if total else 0.0
+    usos.sort(key=lambda u: (-u.retiradas, -u.perdas, _norm(u.descricao)))
+
+    usadas = [u for u in usos if u.retiradas]
+    topo = usadas[:5]
+    # As menos usadas não repetem as mais usadas (com até 5 ferramentas, não há "menos usadas" separadas).
+    menos = sorted(usadas[5:], key=lambda u: (u.retiradas, _norm(u.descricao)))[:5]
+    perdidas = sorted((u for u in usos if u.perdas), key=lambda u: (-u.perdas, -u.valor_perdido, _norm(u.descricao)))
+    atrasadas = sorted((u for u in usos if u.atrasos), key=lambda u: (-u.atrasos, -u.maior_atraso, _norm(u.descricao)))
+    return {
+        "ferramentas": usos,
+        "total_retiradas": total,
+        "mais_usadas": topo,
+        "menos_usadas": menos,
+        "perdidas": perdidas,
+        "atrasadas": atrasadas,
+        "pizza_uso": fatias([(u.descricao, u.retiradas) for u in usadas]),
+        "pizza_perdas": fatias([(u.descricao, u.perdas) for u in perdidas]),
+        "pizza_perdas_colaborador": fatias([(nome, qtd) for nome, qtd in perdas_por_pessoa.values()]),
+    }
+
+
+def totais(custodias: list[Custodia], inicio_dt: datetime, fim_dt: datetime) -> dict[str, Any]:
+    """Os números do período (quantidade e valor): em posse agora (diária e permanente), atrasadas, retiradas no
+    período e o que fechou no período (devolvidas com reparo, perdidas, quebradas). Vale para a aba, o PDF e cada aba
+    do Excel, coletiva ou de um colaborador, para todos contarem igual."""
+
+    def _total(lista: list[Custodia]) -> dict[str, Any]:
+        return {"qtd": len(lista), "valor": round(sum(c.valor_total or 0.0 for c in lista), 2)}
+
+    def _fechou_no_periodo(c: Custodia) -> bool:
+        fechou = _quando_fechou(c)
+        return bool(fechou and inicio_dt <= fechou < fim_dt)
+
+    diarias = [c for c in custodias if c.em_posse and c.tipo == "diaria"]
+    fechadas = [c for c in custodias if not c.em_posse and _fechou_no_periodo(c)]
+    return {
+        "diarias": _total(diarias),
+        "permanentes": _total([c for c in custodias if c.em_posse and c.tipo == "permanente"]),
+        "atrasadas": sum(1 for c in diarias if c.atrasada),
+        "retiradas": _total([c for c in custodias if c.retirada_em and inicio_dt <= c.retirada_em < fim_dt]),
+        "devolvidas": _total([c for c in fechadas if c.situacao in ("devolvida", "reparo")]),
+        "perdidas": _total([c for c in fechadas if c.situacao == "perdida"]),
+        "quebradas": _total([c for c in fechadas if c.situacao == "quebrada"]),
+        "sem_valor": sum(1 for c in custodias if c.valor_unitario is None),
+    }
+
+
+def resumo_diaria(custodias: list[Custodia]) -> dict[str, Any]:
+    """Aba Custódia diária da página do colaborador: todas as diárias dele (abertas primeiro) e os números delas."""
+    diarias = sorted(
+        (c for c in custodias if c.tipo == "diaria"),
+        key=lambda c: (not c.em_posse, -(c.retirada_em or datetime.min).timestamp()),
+    )
+    abertas = [c for c in diarias if c.em_posse]
+    atrasadas = [c for c in abertas if c.atrasada]
+
+    def _total(lista: list[Custodia]) -> dict[str, Any]:
+        return {"qtd": len(lista), "valor": round(sum(c.valor_total or 0.0 for c in lista), 2)}
+
+    return {
+        "lista": diarias,
+        "abertas": _total(abertas),
+        "atrasadas": _total(atrasadas),
+        "fechadas": len(diarias) - len(abertas),
+        "passaram": sum(1 for c in diarias if c.passou_do_prazo),
+        "media_dias": round(sum(c.dias for c in diarias) / len(diarias), 1) if diarias else None,
+        "maior_prazo": max((c.dias for c in diarias), default=None),
+    }
+
+
 def montar(
     *, inicio: date | None = None, fim: date | None = None, matricula: str = "", busca: str = "",
     so_com_ferramenta: bool = False, agora: datetime | None = None, custodias: list[Custodia] | None = None,
@@ -442,9 +665,6 @@ def montar(
     diarias = sorted((c for c in em_posse if c.tipo == "diaria"), key=lambda c: (-c.dias, _norm(c.colaborador)))
     permanentes = sorted((c for c in em_posse if c.tipo == "permanente"), key=lambda c: (_norm(c.colaborador), -c.dias))
 
-    def _total(lista: list[Custodia]) -> dict[str, Any]:
-        return {"qtd": len(lista), "valor": round(sum(c.valor_total or 0.0 for c in lista), 2)}
-
     return {
         "inicio": periodo_inicio,
         "fim": periodo_fim,
@@ -456,16 +676,8 @@ def montar(
         "permanentes": permanentes,
         "devolucoes": devolucoes,
         "perdas": perdas,
-        "totais": {
-            "diarias": _total(diarias),
-            "permanentes": _total(permanentes),
-            "atrasadas": sum(1 for c in diarias if c.atrasada),
-            "retiradas": _total([c for c in nas_linhas if c.retirada_em and inicio_dt <= c.retirada_em < fim_dt]),
-            "devolvidas": _total(devolucoes),
-            "perdidas": _total([c for c in perdas if c.situacao == "perdida"]),
-            "quebradas": _total([c for c in perdas if c.situacao == "quebrada"]),
-            "sem_valor": sum(1 for c in nas_linhas if c.valor_unitario is None),
-        },
+        "uso": estatisticas(nas_linhas, inicio_dt, fim_dt),
+        "totais": totais(nas_linhas, inicio_dt, fim_dt),
     }
 
 
@@ -504,39 +716,52 @@ def _caminho_da_foto(foto_path: str | None, raiz_static: Path) -> Path | None:
     return caminho if caminho.is_file() else None
 
 
-def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | None = None, filtro: str = "") -> bytes:
-    """PDF da aba: totais, valores por mês, custódia diária, permanentes, devoluções, perdas e quebras (com foto) e o
-    resumo por colaborador. A foto vai reduzida (uma vez por ferramenta) para o arquivo não ficar pesado."""
+def gerar_pdf(
+    painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | None = None, filtro: str = "",
+    colaborador: dict[str, Any] | None = None,
+) -> bytes:
+    """PDF da aba (coletivo) ou de um colaborador (individual, com `colaborador`): cartões de KPI, pizzas das mais
+    usadas e das mais perdidas, mais e menos usadas com a parte de cada uma, uso por ferramenta, perdas e quebras,
+    atrasos na diária, valores por mês e as listas com foto. A foto vai reduzida (uma vez por ferramenta)."""
     from PIL import Image as PILImage, ImageOps
+    from reportlab.graphics.charts.piecharts import Pie
+    from reportlab.graphics.shapes import Drawing, String
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import cm
-    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     from ..utils.report_branding import get_company_header_html
 
     periodo = f"{painel['inicio']:%d/%m/%Y} a {painel['fim']:%d/%m/%Y}"
+    individual = colaborador is not None
     titulo = f"RELATÓRIO DE CUSTÓDIA DE FERRAMENTAS · {periodo}"
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer, pagesize=landscape(A4), leftMargin=0.8 * cm, rightMargin=0.8 * cm, topMargin=0.8 * cm,
-        bottomMargin=0.8 * cm, title=titulo, author="GALINT",
+        bottomMargin=0.8 * cm, title=titulo + (f" · {colaborador.get('nome')}" if individual else ""), author="GALINT",
     )
     estilos = getSampleStyleSheet()
     corpo = ParagraphStyle("corpo", parent=estilos["BodyText"], fontSize=7.5, leading=9)
     titulo_estilo = ParagraphStyle("titulo", parent=estilos["Title"], fontSize=15, spaceAfter=2)
-    secao = ParagraphStyle("secao", parent=estilos["Heading2"], fontSize=11, spaceBefore=8, spaceAfter=4)
+    # keepWithNext: o título não fica sozinho no pé da página, longe da tabela dele.
+    secao = ParagraphStyle("secao", parent=estilos["Heading2"], fontSize=11, spaceBefore=8, spaceAfter=4, keepWithNext=1)
     centro = ParagraphStyle("centro", parent=estilos["Normal"], alignment=1, fontSize=8)
     normal = ParagraphStyle("normal", parent=estilos["Normal"], fontSize=9, leading=11)
+    rotulo_kpi = ParagraphStyle("rotulo_kpi", parent=corpo, fontSize=6.5, leading=8, textColor=colors.HexColor("#6b7280"))
+    numero_kpi = ParagraphStyle("numero_kpi", parent=corpo, fontSize=15, leading=17, fontName="Helvetica-Bold")
+    detalhe_kpi = ParagraphStyle("detalhe_kpi", parent=corpo, fontSize=7.5, leading=9, textColor=colors.HexColor("#374151"))
+    titulo_bloco = ParagraphStyle("titulo_bloco", parent=corpo, fontSize=8.5, leading=10, fontName="Helvetica-Bold")
     moeda = lambda v: format_currency_br(v, "—")  # noqa: E731
+    largura_util = landscape(A4)[0] - 1.6 * cm
     lado_foto = 1.0 * cm
     fotos: dict[str, Any] = {}
 
-    def _foto(c: Custodia) -> Any:
-        if c.codigo not in fotos:
-            fotos[c.codigo] = None
-            caminho = _caminho_da_foto(c.foto_path, raiz_static)
+    def _foto_de(codigo: str, foto_path: str | None) -> Any:
+        if codigo not in fotos:
+            fotos[codigo] = None
+            caminho = _caminho_da_foto(foto_path, raiz_static)
             if caminho is not None:
                 try:
                     with PILImage.open(caminho) as original:
@@ -544,16 +769,19 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
                     miniatura.thumbnail((110, 110))
                     saida = BytesIO()
                     miniatura.save(saida, format="JPEG", quality=72)
-                    fotos[c.codigo] = (saida.getvalue(), miniatura.width, miniatura.height)
+                    fotos[codigo] = (saida.getvalue(), miniatura.width, miniatura.height)
                 except Exception:  # noqa: BLE001 - foto ilegível: a célula fica vazia
-                    fotos[c.codigo] = None
-        dados = fotos[c.codigo]
+                    fotos[codigo] = None
+        dados = fotos[codigo]
         if dados is None:
             return ""
         jpeg, largura, altura = dados
         escala = lado_foto / max(largura, altura)
         # Cada célula lê os mesmos bytes; o reportlab grava a imagem uma vez só no arquivo (mesmo conteúdo).
         return Image(BytesIO(jpeg), width=largura * escala, height=altura * escala)
+
+    def _foto(c: Custodia) -> Any:
+        return _foto_de(c.codigo, c.foto_path)
 
     def _valor(c: Custodia) -> str:
         return (moeda(c.valor_total) + ("*" if c.estimado else "")) if c.valor_total is not None else "—"
@@ -564,14 +792,26 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
             return Paragraph(f'<font color="#dc2626"><b>X {nome}</b></font><br/><font color="#dc2626" size="6">Ex-funcionário</font>', corpo)
         return Paragraph(nome, corpo)
 
-    def _ferramenta(c: Custodia) -> Paragraph:
-        extra = " · ".join(p for p in (c.codigo, c.marca if c.marca and c.marca != "N/D" else "") if p)
-        quantidade = f" · {_qtd(c.quantidade)} un" if float(c.quantidade or 0) != 1 else ""
-        return Paragraph(f"<b>{escape(c.descricao)}</b><br/><font size='6.5' color='#4b5563'>{escape(extra)}{quantidade}</font>", corpo)
+    def _rotulo_ferramenta(descricao: str, codigo: str, marca: str, extra: str = "") -> Paragraph:
+        detalhe = " · ".join(p for p in (codigo, marca if marca and marca != "N/D" else "") if p)
+        return Paragraph(f"<b>{escape(descricao)}</b><br/><font size='6.5' color='#4b5563'>{escape(detalhe)}{extra}</font>", corpo)
 
-    def _tabela(cabecalho: list[str], linhas: list[list[Any]], larguras: list[float], cor: str, total: list[Any] | None = None) -> Table:
+    def _ferramenta(c: Custodia) -> Paragraph:
+        quantidade = f" · {_qtd(c.quantidade)} un" if float(c.quantidade or 0) != 1 else ""
+        return _rotulo_ferramenta(c.descricao, c.codigo, c.marca, quantidade)
+
+    def _uso(u: UsoFerramenta) -> Paragraph:
+        return _rotulo_ferramenta(u.descricao, u.codigo, u.marca)
+
+    def _pct(valor: float) -> str:
+        return f"{valor:.1f}%".replace(".", ",")
+
+    def _tabela(cabecalho: list[str], linhas: list[list[Any]], larguras: list[float], cor: str, total: list[Any] | None = None,
+                alinhar_direita_desde: int = -1, cheia: bool = True) -> Table:
         dados = [cabecalho, *linhas] + ([total] if total else [])
-        tabela = Table(dados, colWidths=[l * cm for l in larguras], repeatRows=1)
+        # Todas as tabelas na largura da página (as colunas crescem na mesma proporção).
+        fator = max(1.0, largura_util / (sum(larguras) * cm)) if cheia else 1.0
+        tabela = Table(dados, colWidths=[l * cm * fator for l in larguras], repeatRows=1)
         estilo = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor(cor)),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -580,7 +820,7 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#d1d5db")),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1 if not total else -2), [colors.white, colors.HexColor("#f5f6f8")]),
-            ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
+            ("ALIGN", (alinhar_direita_desde, 0), (-1, -1), "RIGHT"),
             ("TOPPADDING", (0, 0), (-1, -1), 2),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
         ]
@@ -590,6 +830,7 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
         return tabela
 
     t = painel["totais"]
+    uso = painel.get("uso") or estatisticas([])
     historia: list[Any] = [
         Paragraph(titulo, titulo_estilo),
         Paragraph(get_company_header_html(), centro),
@@ -602,32 +843,208 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
         ),
         Spacer(1, 0.25 * cm),
     ]
-    resumo = Table(
-        [
-            ["Custódia diária", "Permanentes", "Atrasadas", "Devoluções", "Perdidas", "Quebradas"],
-            [
-                f"{t['diarias']['qtd']} · {moeda(t['diarias']['valor'])}",
-                f"{t['permanentes']['qtd']} · {moeda(t['permanentes']['valor'])}",
-                str(t["atrasadas"]),
-                f"{t['devolvidas']['qtd']} · {moeda(t['devolvidas']['valor'])}",
-                f"{t['perdidas']['qtd']} · {moeda(t['perdidas']['valor'])}",
-                f"{t['quebradas']['qtd']} · {moeda(t['quebradas']['valor'])}",
-            ],
-        ],
-        colWidths=[4.6 * cm] * 6,
-    )
-    resumo.setStyle(TableStyle([
-        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#4b5563")),
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f3f4f6")),
-        ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#e5e7eb")),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-    ]))
-    historia.append(resumo)
 
-    # Valores por mês (o mês corrente vai até hoje).
+    # ---------- quem é (só no individual)
+    if individual:
+        nome = escape(str(colaborador.get("nome") or colaborador.get("matricula") or ""))
+        if colaborador.get("ex"):
+            nome = f'<font color="#dc2626">X {nome}</font> <font color="#dc2626" size="8">Ex-funcionário</font>'
+        dados_pessoa = " · ".join(
+            escape(str(v)) for v in (colaborador.get("matricula"), colaborador.get("cargo"), colaborador.get("setor"))
+            if v and v != "N/D"
+        )
+        foto_pessoa: Any = ""
+        caminho = _caminho_da_foto(colaborador.get("foto_path"), raiz_static)
+        if caminho is not None:
+            try:
+                with PILImage.open(caminho) as original:
+                    retrato = ImageOps.exif_transpose(original).convert("RGB")
+                retrato.thumbnail((160, 160))
+                arquivo = BytesIO()
+                retrato.save(arquivo, format="JPEG", quality=78)
+                escala = 1.6 * cm / max(retrato.width, retrato.height)
+                foto_pessoa = Image(BytesIO(arquivo.getvalue()), width=retrato.width * escala, height=retrato.height * escala)
+            except Exception:  # noqa: BLE001 - sem retrato, segue sem
+                foto_pessoa = ""
+        texto_pessoa = [Paragraph(f"<b>{nome}</b>", ParagraphStyle("pessoa", parent=normal, fontSize=13, leading=16)),
+                        Paragraph(dados_pessoa, normal)]
+        pessoa = (
+            Table([[foto_pessoa, texto_pessoa]], colWidths=[1.9 * cm, largura_util - 1.9 * cm]) if foto_pessoa
+            else Table([[texto_pessoa]], colWidths=[largura_util])
+        )
+        pessoa.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (0, 0), 0)]))
+        historia += [pessoa, Spacer(1, 0.2 * cm)]
+
+    # ---------- cartões de KPI
+    cartoes = [
+        ("Retiradas no período", str(t["retiradas"]["qtd"]), moeda(t["retiradas"]["valor"]), "#374151"),
+        ("Custódia diária", str(t["diarias"]["qtd"]), moeda(t["diarias"]["valor"]), "#d97706"),
+        ("Atrasadas (+30 dias)", str(t["atrasadas"]), "na diária, em posse", "#dc2626"),
+        ("Permanentes", str(t["permanentes"]["qtd"]), moeda(t["permanentes"]["valor"]), "#1e3a8a"),
+        ("Devoluções", str(t["devolvidas"]["qtd"]), moeda(t["devolvidas"]["valor"]), "#059669"),
+        ("Perdidas", str(t["perdidas"]["qtd"]), moeda(t["perdidas"]["valor"]), "#dc2626"),
+        ("Quebradas", str(t["quebradas"]["qtd"]), moeda(t["quebradas"]["valor"]), "#ea580c"),
+    ]
+    largura_cartao = largura_util / len(cartoes)
+    linha_cartoes = [
+        [Paragraph(escape(rotulo.upper()), rotulo_kpi), Paragraph(numero, numero_kpi), Paragraph(escape(detalhe), detalhe_kpi)]
+        for rotulo, numero, detalhe, _ in cartoes
+    ]
+    tabela_cartoes = Table([linha_cartoes], colWidths=[largura_cartao] * len(cartoes))
+    estilo_cartoes = [
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f9fafb")),
+        ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5e7eb")),
+        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+    ]
+    for i, (_, _, _, cor) in enumerate(cartoes):
+        estilo_cartoes.append(("LINEABOVE", (i, 0), (i, 0), 2.5, colors.HexColor(cor)))
+    tabela_cartoes.setStyle(TableStyle(estilo_cartoes))
+    historia.append(tabela_cartoes)
+
+    # ---------- pizzas
+    def _pizza(lista: list[dict[str, Any]], rotulo: str, vazio: str, largura: float, unidade: str) -> list[Any]:
+        cabeca = Paragraph(escape(rotulo), titulo_bloco)
+        if not lista:
+            return [cabeca, Spacer(1, 0.3 * cm), Paragraph(escape(vazio), corpo)]
+        lado = 3.4 * cm if largura > 11 * cm else 2.8 * cm
+        desenho = Drawing(lado, lado)
+        pizza = Pie()
+        pizza.x = pizza.y = 2
+        pizza.width = pizza.height = lado - 4
+        pizza.data = [float(f["valor"]) for f in lista]
+        pizza.labels = None
+        pizza.innerRadiusFraction = 0.58
+        pizza.startAngle = 90
+        pizza.direction = "clockwise"
+        pizza.slices.strokeColor = colors.white
+        pizza.slices.strokeWidth = 1.2
+        for i, f in enumerate(lista):
+            pizza.slices[i].fillColor = colors.HexColor(f["cor"])
+        desenho.add(pizza)
+        total = sum(float(f["valor"]) for f in lista)
+        desenho.add(String(lado / 2, lado / 2 - 1, _qtd(total), textAnchor="middle", fontName="Helvetica-Bold",
+                           fontSize=12, fillColor=colors.HexColor("#111827")))
+        desenho.add(String(lado / 2, lado / 2 - 10, unidade, textAnchor="middle", fontName="Helvetica",
+                           fontSize=6.5, fillColor=colors.HexColor("#6b7280")))
+        largura_legenda = largura - lado - 0.5 * cm
+        largura_nome = largura_legenda - 2.2 * cm
+        # O nome cabe numa linha (Helvetica 7: ~0,13 cm por letra); o resto vira "…".
+        letras = max(8, int(largura_nome / (0.13 * cm)))
+
+        def _curto(texto: str) -> str:
+            return texto if len(texto) <= letras else texto[: letras - 1].rstrip() + "…"
+
+        legenda = Table(
+            [["", _curto(str(f["rotulo"])), _qtd(float(f["valor"])), f"{f['pct_txt']}%"] for f in lista],
+            colWidths=[0.3 * cm, largura_nome, 0.8 * cm, 1.1 * cm],
+        )
+        estilo_legenda = [
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
+            ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+            ("LINEBELOW", (1, 0), (-1, -2), 0.25, colors.HexColor("#e5e7eb")),
+        ]
+        for i, f in enumerate(lista):
+            estilo_legenda.append(("BACKGROUND", (0, i), (0, i), colors.HexColor(f["cor"])))
+        legenda.setStyle(TableStyle(estilo_legenda))
+        bloco = Table([[desenho, legenda]], colWidths=[lado + 0.3 * cm, largura_legenda + 0.2 * cm])
+        bloco.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+        return [cabeca, Spacer(1, 0.1 * cm), bloco]
+
+    pizzas = [
+        (uso["pizza_uso"], "Ferramentas mais usadas (retiradas)", "Nenhuma retirada no período.", "retiradas"),
+        (uso["pizza_perdas"], "Ferramentas mais perdidas e quebradas", "Nenhuma perda ou quebra no período.", "perdas"),
+    ]
+    if not individual:
+        pizzas.append((uso["pizza_perdas_colaborador"], "Quem mais perde e quebra", "Nenhuma perda ou quebra no período.", "perdas"))
+    largura_pizza = largura_util / len(pizzas)
+    linha_pizzas = Table(
+        [[_pizza(lista, rotulo, vazio, largura_pizza - 0.4 * cm, unidade) for lista, rotulo, vazio, unidade in pizzas]],
+        colWidths=[largura_pizza] * len(pizzas),
+    )
+    linha_pizzas.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#d1d5db")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e5e7eb")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    historia += [Spacer(1, 0.25 * cm), linha_pizzas]
+
+    # ---------- mais e menos usadas
+    def _lista_uso(lista: list[UsoFerramenta], cor: str, vazio: str) -> Any:
+        if not lista:
+            return Paragraph(escape(vazio), corpo)
+        linhas = [[_foto_de(u.codigo, u.foto_path), _uso(u), str(u.retiradas), _pct(u.percentual)] for u in lista]
+        return _tabela(["Foto", "Ferramenta", "Retiradas", "% do uso"], linhas, [1.5, 8.0, 2.0, 2.0], cor, alinhar_direita_desde=2, cheia=False)
+
+    total_retiradas = uso["total_retiradas"]
+    lado_a_lado = Table(
+        [[
+            [Paragraph(f"Mais usadas · {total_retiradas} retiradas no período", secao),
+             _lista_uso(uso["mais_usadas"], "#1f2937", "Nenhuma retirada no período.")],
+            [Paragraph("Menos usadas", secao),
+             _lista_uso(uso["menos_usadas"], "#4b5563", "Até 5 ferramentas usadas: todas estão nas mais usadas.")],
+        ]],
+        colWidths=[largura_util / 2] * 2,
+    )
+    lado_a_lado.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+    historia.append(lado_a_lado)
+
+    # ---------- uso por ferramenta (todas)
+    historia.append(Paragraph(f"Movimento por ferramenta · {len(uso['ferramentas'])}", secao))
+    if uso["ferramentas"]:
+        linhas_uso = []
+        for u in uso["ferramentas"]:
+            unitario = (moeda(u.valor_unitario) + ("*" if u.estimado else "")) if u.valor_unitario is not None else "—"
+            linhas_uso.append([
+                _foto_de(u.codigo, u.foto_path), _uso(u), str(u.retiradas), _pct(u.percentual), str(u.devolvidas),
+                str(u.em_posse), str(u.perdidas), str(u.quebradas), str(u.atrasos), unitario,
+                moeda(u.valor_perdido) if u.valor_perdido else "—",
+            ])
+        historia.append(_tabela(
+            ["Foto", "Ferramenta", "Retiradas", "% do uso", "Devolvidas", "Em posse", "Perdidas", "Quebradas",
+             "Atrasos diária", "Valor unit.", "Valor perdido"],
+            linhas_uso, [1.5, 7.6, 1.9, 1.8, 2.0, 1.8, 1.8, 1.9, 2.2, 2.4, 2.6], "#1f2937", alinhar_direita_desde=2,
+        ))
+    else:
+        historia.append(Paragraph("Nenhuma ferramenta no período.", normal))
+
+    # ---------- perdidas e quebradas por ferramenta
+    perdidas_uso = uso["perdidas"]
+    total_perdas = sum(u.perdas for u in perdidas_uso)
+    historia.append(Paragraph(
+        f"Perdidas e quebradas por ferramenta · {total_perdas} · {moeda(sum(u.valor_perdido for u in perdidas_uso))}", secao))
+    if perdidas_uso:
+        historia.append(_tabela(
+            ["Foto", "Ferramenta", "Perdidas", "Quebradas", "Total", "% das perdas", "Retiradas", "Valor perdido"],
+            [[_foto_de(u.codigo, u.foto_path), _uso(u), str(u.perdidas), str(u.quebradas), str(u.perdas),
+              _pct(u.perdas / total_perdas * 100), str(u.retiradas), moeda(u.valor_perdido)] for u in perdidas_uso],
+            [1.5, 10.0, 2.2, 2.2, 2.0, 2.6, 2.2, 3.0], "#9a3412", alinhar_direita_desde=2,
+        ))
+    else:
+        historia.append(Paragraph("Nenhuma perda ou quebra no período.", normal))
+
+    # ---------- as que mais ficam em atraso na diária
+    atrasadas_uso = uso["atrasadas"]
+    historia.append(Paragraph(f"Mais atrasadas na custódia diária (mais de {ATRASO_DIAS} dias) · {len(atrasadas_uso)}", secao))
+    if atrasadas_uso:
+        historia.append(_tabela(
+            ["Foto", "Ferramenta", "Vezes em atraso", "Atrasadas agora", "Maior prazo", "Média na diária", "Diárias no período"],
+            [[_foto_de(u.codigo, u.foto_path), _uso(u), str(u.atrasos), str(u.atrasadas_agora), f"{u.maior_atraso} d",
+              (f"{u.media_dias_diaria:.1f} d".replace(".", ",") if u.media_dias_diaria is not None else "—"), str(u.diarias)]
+             for u in atrasadas_uso],
+            [1.5, 10.6, 2.6, 2.6, 2.4, 2.6, 2.8], "#7f1d1d", alinhar_direita_desde=2,
+        ))
+    else:
+        historia.append(Paragraph("Nenhuma diária passou do prazo no período.", normal))
+
+    # ---------- valores por mês (o mês corrente vai até hoje)
     meses = painel["meses"]
     linhas_mes = [
         [
@@ -647,11 +1064,11 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
         f"{_qtd(soma('perdas_qtd'))} · {moeda(soma('perdas_valor'))}",
         "",
     ]
-    historia += [
-        Paragraph("Valores por mês", secao),
-        _tabela(["Mês", "Retiradas", "Devolvidas", "Perdas e quebras", "Em posse no fim do mês"], linhas_mes,
-                [4.0, 5.6, 5.6, 5.6, 5.6], "#1f2937", total_mes),
-    ]
+    tabela_meses = _tabela(["Mês", "Retiradas", "Devolvidas", "Perdas e quebras", "Em posse no fim do mês"], linhas_mes,
+                           [4.0, 5.6, 5.6, 5.6, 5.6], "#1f2937", total_mes)
+    titulo_meses = Paragraph("Valores por mês", secao)
+    # Até um ano cabe junto do título; mais que isso pode quebrar a página.
+    historia += [KeepTogether([titulo_meses, tabela_meses])] if len(linhas_mes) <= 12 else [titulo_meses, tabela_meses]
 
     def _secao_posse(rotulo: str, lista: list[Custodia], cor: str) -> None:
         historia.append(Paragraph(f"{rotulo} · {len(lista)} · {moeda(sum(c.valor_total or 0 for c in lista))}", secao))
@@ -692,24 +1109,25 @@ def gerar_pdf(painel: dict[str, Any], *, raiz_static: Path, gerado_por: str | No
     _secao_fechadas("Devoluções no período", painel["devolucoes"], "#065f46", "Devolução", "Dias")
     _secao_fechadas("Perdas e quebras no período", painel["perdas"], "#9a3412", "Data", "Motivo")
 
-    colaboradores = painel["colaboradores"]
-    linhas_col = []
-    for col in colaboradores:
-        nome = escape(col.nome)
-        celula = (
-            Paragraph(f'<font color="#dc2626"><b>X {nome}</b></font> <font color="#dc2626" size="6">Ex-funcionário</font>', corpo)
-            if col.ex_funcionario else Paragraph(f"<b>{nome}</b> <font size='6.5' color='#4b5563'>{escape(col.matricula)}</font>", corpo)
-        )
-        linhas_col.append([
-            celula, str(col.retiradas), str(col.devolvidas), f"{col.diarias} · {col.permanentes}",
-            str(col.perdidas), str(col.quebradas), moeda(col.valor_em_posse), moeda(col.valor_perdido),
-        ])
-    historia += [
-        Paragraph(f"Por colaborador · {len(colaboradores)}", secao),
-        _tabela(["Colaborador", "Retiradas", "Devolvidas", "Em posse (diária/perm.)", "Perdidas", "Quebradas",
-                 "Valor em posse", "Valor perdido"], linhas_col, [8.0, 2.2, 2.2, 4.0, 2.0, 2.0, 3.4, 3.4], "#1f2937")
-        if linhas_col else Paragraph("Nenhum colaborador no período.", normal),
-    ]
+    if not individual:
+        colaboradores = painel["colaboradores"]
+        linhas_col = []
+        for col in colaboradores:
+            nome = escape(col.nome)
+            celula = (
+                Paragraph(f'<font color="#dc2626"><b>X {nome}</b></font> <font color="#dc2626" size="6">Ex-funcionário</font>', corpo)
+                if col.ex_funcionario else Paragraph(f"<b>{nome}</b> <font size='6.5' color='#4b5563'>{escape(col.matricula)}</font>", corpo)
+            )
+            linhas_col.append([
+                celula, str(col.retiradas), str(col.devolvidas), f"{col.diarias} · {col.permanentes}",
+                str(col.atrasadas), str(col.perdidas), str(col.quebradas), moeda(col.valor_em_posse), moeda(col.valor_perdido),
+            ])
+        historia += [
+            Paragraph(f"Por colaborador · {len(colaboradores)}", secao),
+            _tabela(["Colaborador", "Retiradas", "Devolvidas", "Em posse (diária/perm.)", "Atrasadas", "Perdidas", "Quebradas",
+                     "Valor em posse", "Valor perdido"], linhas_col, [7.4, 2.0, 2.0, 3.6, 2.0, 1.9, 2.0, 3.3, 3.3], "#1f2937")
+            if linhas_col else Paragraph("Nenhum colaborador no período.", normal),
+        ]
     if t["sem_valor"]:
         historia.append(Paragraph(f"{t['sem_valor']} retiradas de ferramenta sem preço no cadastro (valor —). "
                                   "* preço de reposição (pesquisa de mercado), sem NF de compra.", corpo))

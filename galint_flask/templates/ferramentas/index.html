@@ -7,7 +7,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261207') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261207b') }}">
 {% endblock %}
 
 {% block page_header %}{% endblock %}
@@ -67,6 +67,10 @@
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    {% if endpoint_exists('ferramentas.custodia_pdf') %}
+                    <button type="submit" class="btn btn-outline-primary" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Cartões, pizzas, fotos, mais e menos usadas, perdas e atrasos"><i class="bi bi-pie-chart me-1"></i>Completo (fotos e gráficos)</button>
+                    <button type="submit" class="btn btn-outline-success" formaction="{{ url_for('ferramentas.custodia_xlsx') }}" title="Abas do coletivo e de cada colaborador, com fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+                    {% endif %}
                     <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório</button>
                 </div>
             </form>
@@ -253,6 +257,7 @@
         <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
         {% if pode_gerir %}
         <button class="btn btn-outline-primary" type="submit" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Relatório com fotos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+        <button class="btn btn-outline-success" type="submit" formaction="{{ url_for('ferramentas.custodia_xlsx') }}" title="Excel com abas: coletivo, cada colaborador, fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
         {% endif %}
     </form>
 
@@ -269,7 +274,8 @@
                 {% for col in c.colaboradores %}
                 <tr class="{{ 'table-danger' if col.ex_funcionario else '' }}">
                     <td>
-                        <a class="ferr-colaborador-ficha" href="{{ url_for('tool_custody.employee_detail', matricula=col.matricula) }}" data-workspace-skip="1">
+                        <a class="ferr-colaborador-ficha" href="{{ url_for('tool_custody.employee_detail', matricula=col.matricula) }}" data-workspace-skip="1"
+                           data-cus-resumo="{{ url_for('ferramentas.custodia_colaborador_resumo', matricula=col.matricula, de=c.inicio.isoformat(), ate=c.fim.isoformat()) }}" title="Bolsa, custódias, perdas e valores">
                             {% if col.ex_funcionario %}<strong class="text-danger">X {{ col.nome }}</strong> <small class="text-danger">Ex-funcionário</small>{% else %}<strong>{{ col.nome }}</strong>{% endif %}
                             <span class="gf-muted">{{ col.matricula }}</span>
                         </a>
@@ -382,6 +388,18 @@
 
 {% if aba == 'colaboradores' %}
 {% include 'ferramentas/_kit_modal.html' %}
+{% elif aba == 'custodia' %}
+<div class="modal fade" id="cusResumoModal" tabindex="-1" aria-hidden="true" aria-labelledby="cusResumoTitulo">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content gf">
+            <div class="modal-header">
+                <div class="gf-title mb-0" id="cusResumoTitulo"><i class="bi bi-person-badge me-1"></i><span>Colaborador</span></div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body" id="cusResumoCorpo"></div>
+        </div>
+    </div>
+</div>
 {% elif aba == 'reparo' and endpoint_exists('reparo.enviar_para_reparo') %}
 <div class="modal fade" id="modalNovoReparo" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
@@ -454,6 +472,34 @@
             } catch (erro) {
                 delete linha.dataset.carregado;
                 celula.innerHTML = '<div class="text-danger small p-2">Não deu para carregar. Feche e abra de novo.</div>';
+            }
+        });
+    });
+
+    // Clique no colaborador: modal com bolsa, custódias, perdas e valores (Ctrl/Cmd+clique abre a ficha, como link).
+    const modalEl = document.getElementById('cusResumoModal');
+    const corpo = document.getElementById('cusResumoCorpo');
+    const titulo = document.querySelector('#cusResumoTitulo span');
+    if (!modalEl || !corpo || !window.bootstrap) return;
+    const carregando = '<div class="ferr-resumo-carregando"><span class="spinner-border spinner-border-sm me-2"></span>Carregando…</div>';
+    let pedido = 0;
+    document.querySelectorAll('[data-cus-resumo]').forEach((link) => {
+        link.addEventListener('click', async (evento) => {
+            if (evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.button !== 0) return;
+            evento.preventDefault();
+            const meu = ++pedido;
+            titulo.textContent = link.querySelector('strong') ? link.querySelector('strong').textContent : 'Colaborador';
+            corpo.innerHTML = carregando;
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            try {
+                const resposta = await fetch(link.dataset.cusResumo, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+                if (!resposta.ok) throw new Error(String(resposta.status));
+                const html = await resposta.text();
+                if (meu !== pedido) return;
+                corpo.innerHTML = html;
+            } catch (erro) {
+                if (meu !== pedido) return;
+                corpo.innerHTML = '<div class="gf-note danger">Não deu para carregar. <a href="' + link.href + '">Abrir a ficha</a></div>';
             }
         });
     });

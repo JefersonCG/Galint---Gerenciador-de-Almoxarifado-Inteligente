@@ -9,7 +9,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261201') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ferramentas.css', v='20261207b') }}">
 <style>
     .colab-id { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
     .colab-foto { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: 0 0 44px; }
@@ -32,9 +32,12 @@
 
 {% block page_header %}{% endblock %}
 {% block content %}
+{% from 'ferramentas/_graficos.html' import pizza, foto %}
 {% set e = employee %}
 {% set k = e.kpis %}
 {% set ativo = not excluido_em %}
+{% set u = painel.uso if painel else none %}
+{% set pt = painel.totais if painel else none %}
 <div class="gf-page gf">
     <div class="colab-id">
         {% if e.photo_path %}
@@ -61,6 +64,8 @@
 
     <nav class="gf-tabs" aria-label="Colaborador">
         <a class="{{ 'active' if aba == 'ferramentas' else '' }}" href="{{ url_for('tool_custody.employee_detail', matricula=e.matricula) }}"><i class="bi bi-tools me-1"></i>Ferramentas{% if e.total_active %} <span class="gf-chip">{{ e.total_active }}</span>{% endif %}</a>
+        <a class="{{ 'active' if aba == 'diaria' else '' }}" href="{{ url_for('tool_custody.employee_detail', matricula=e.matricula, aba='diaria') }}"><i class="bi bi-clock-history me-1"></i>Custódia diária{% if diaria and diaria.abertas.qtd %} <span class="gf-chip {{ 'danger' if diaria.atrasadas.qtd else 'warn' }}">{{ diaria.abertas.qtd }}</span>{% endif %}</a>
+        <a class="{{ 'active' if aba == 'perdas' else '' }}" href="{{ url_for('tool_custody.employee_detail', matricula=e.matricula, aba='perdas') }}"><i class="bi bi-exclamation-octagon me-1"></i>Perdas{% if painel and painel.perdas %} <span class="gf-chip danger">{{ painel.perdas|length }}</span>{% endif %}</a>
         <a class="{{ 'active' if aba == 'movimentos' else '' }}" href="{{ url_for('tool_custody.employee_detail', matricula=e.matricula, aba='movimentos') }}"><i class="bi bi-arrow-left-right me-1"></i>Movimentos</a>
         {% if pode_gerir and ativo %}
         <a class="{{ 'active' if aba == 'cadastro' else '' }}" href="{{ url_for('tool_custody.employee_detail', matricula=e.matricula, aba='cadastro') }}"><i class="bi bi-person-gear me-1"></i>Cadastro</a>
@@ -84,11 +89,19 @@
         <div class="gf-stat is-{{ {'success': 'ok', 'info': 'accent', 'warning': 'warn', 'danger': 'danger'}[k.performance_tone] }}"><span>Controle</span><strong>{{ k.performance_score }}%</strong></div>
     </div>
 
+    {% if u %}
+    <div class="ferr-pizzas">
+        {{ pizza(u.pizza_uso, 'Ferramentas que mais usou · ' ~ u.total_retiradas ~ ' retiradas', 'retiradas', 'Nenhuma retirada registrada.') }}
+        {{ pizza(u.pizza_perdas, 'As que mais perde e quebra', 'perdas', 'Nenhuma perda ou quebra. Bom sinal.') }}
+    </div>
+    {% endif %}
+
     <div class="gf-panel p-0 mb-2">
         <table class="gf-table table table-hover align-middle mb-0" id="tabelaFerramentas">
             <thead>
                 <tr>
                     <th style="width: 32px">{% if e.active_tools and ativo %}<input class="form-check-input" type="checkbox" id="selTodas" aria-label="Selecionar todas">{% endif %}</th>
+                    <th style="width: 56px"></th>
                     <th>Ferramenta</th><th>Custódia</th><th>Desde</th><th class="text-end">Dias</th><th class="text-end">Qtd</th><th>Local</th><th class="text-end">Valor</th><th></th>
                 </tr>
             </thead>
@@ -101,6 +114,7 @@
                     data-id="{{ tool.saida_id }}" data-source="{{ fonte }}" data-nome="{{ tool.descricao }}" data-codigo="{{ tool.codigo_item }}"
                     data-tipo="{{ 'permanente' if permanente else 'temporaria' }}" data-local="{{ tool.local_servico or '' }}" data-qtd="{{ tool.quantidade }}" data-dias="{{ tool.days_in_use }}">
                     <td>{% if ativo and not de_teste %}<input class="form-check-input colab-sel" type="checkbox" aria-label="Selecionar">{% endif %}</td>
+                    <td>{{ foto(tool.foto_path, 'is-md') }}</td>
                     <td>{% if de_teste %}<span class="gf-chip danger me-1">TESTE</span>{% endif %}<strong>{{ tool.descricao }}</strong> <span class="gf-muted">{{ tool.codigo_item }}{% if tool.marca and tool.marca != 'N/D' %} · {{ tool.marca }}{% endif %}</span>{% if tool.observacao %}<div class="gf-muted text-truncate" style="max-width: 22rem" title="{{ tool.observacao }}">{{ tool.observacao }}</div>{% endif %}</td>
                     <td><span class="gf-chip {{ 'accent' if permanente else ('warn' if tool.is_alert else '') }}">{{ 'Permanente' if permanente else 'Diária' }}</span></td>
                     <td class="text-nowrap">{{ tool.data_saida_formatada }}</td>
@@ -132,12 +146,12 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="9" class="text-center text-muted py-4">Nenhuma ferramenta em posse.</td></tr>
+                <tr><td colspan="10" class="text-center text-muted py-4">Nenhuma ferramenta em posse.</td></tr>
                 {% endfor %}
             </tbody>
             {% if e.active_tools %}
             <tfoot>
-                <tr><td colspan="7" class="gf-muted">{{ e.total_active }} ferramenta{{ 's' if e.total_active != 1 else '' }}</td><td class="text-end text-nowrap"><strong>{{ valor_em_posse|currency_br }}</strong></td><td></td></tr>
+                <tr><td colspan="8" class="gf-muted">{{ e.total_active }} ferramenta{{ 's' if e.total_active != 1 else '' }}</td><td class="text-end text-nowrap"><strong>{{ valor_em_posse|currency_br }}</strong></td><td></td></tr>
             </tfoot>
             {% endif %}
         </table>
@@ -161,6 +175,106 @@
         </table>
     </div>
     {% endif %}
+
+    {% elif aba == 'diaria' %}
+    {# Todas as diárias do colaborador, abertas primeiro; atrasada = mais de 30 dias (mesma regra da ficha). #}
+    {% set d = diaria %}
+    <div class="gf-stats">
+        <div class="gf-stat {{ 'is-warn' if d.abertas.qtd else '' }}"><span>Em posse agora</span><strong>{{ d.abertas.qtd }} <small class="gf-muted">{{ d.abertas.valor|currency_br }}</small></strong></div>
+        <div class="gf-stat {{ 'is-danger' if d.atrasadas.qtd else '' }}"><span>Atrasadas (+30 d)</span><strong>{{ d.atrasadas.qtd }} <small class="gf-muted">{{ d.atrasadas.valor|currency_br }}</small></strong></div>
+        <div class="gf-stat is-ok"><span>Devolvidas</span><strong>{{ d.fechadas }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if d.passaram else '' }}"><span>Passaram do prazo</span><strong>{{ d.passaram }} <small class="gf-muted">de {{ d.lista|length }}</small></strong></div>
+        <div class="gf-stat"><span>Média na diária</span><strong>{{ (d.media_dias|string).replace('.', ',') ~ ' d' if d.media_dias is not none else '—' }}</strong></div>
+        <div class="gf-stat"><span>Maior prazo</span><strong>{{ d.maior_prazo ~ ' d' if d.maior_prazo is not none else '—' }}</strong></div>
+    </div>
+
+    {% if u and u.atrasadas %}
+    <div class="gf-panel p-0 mb-2">
+        <table class="gf-table table align-middle mb-0">
+            <thead><tr><th style="width: 56px"></th><th>As que mais ficam em atraso</th><th class="text-end">Vezes em atraso</th><th class="text-end">Maior prazo</th><th class="text-end">Média na diária</th></tr></thead>
+            <tbody>
+                {% for f in u.atrasadas[:5] %}
+                <tr>
+                    <td>{{ foto(f.foto_path, 'is-md') }}</td>
+                    <td><strong>{{ f.descricao }}</strong> <span class="gf-muted">{{ f.codigo }}</span>{% if f.atrasadas_agora %} <span class="gf-chip danger">atrasada agora</span>{% endif %}</td>
+                    <td class="text-end">{{ f.atrasos }}</td>
+                    <td class="text-end text-nowrap">{{ f.maior_atraso }} d</td>
+                    <td class="text-end text-nowrap">{{ (f.media_dias_diaria|string).replace('.', ',') ~ ' d' if f.media_dias_diaria is not none else '—' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th style="width: 56px"></th><th>Ferramenta</th><th>Local</th><th>Retirada</th><th>Situação</th><th class="text-end">Dias</th><th class="text-end">Valor</th></tr></thead>
+            <tbody>
+                {% for c in d.lista %}
+                {% set tom = {'devolvida': 'ok', 'perdida': 'danger', 'quebrada': 'danger', 'reparo': 'accent'}.get(c.situacao, '') %}
+                <tr class="{{ 'is-alerta' if c.passou_do_prazo else '' }}">
+                    <td>{{ foto(c.foto_path, 'is-md') }}</td>
+                    <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}{% if c.quantidade != 1 %} · {{ c.quantidade|int if c.quantidade == c.quantidade|int else c.quantidade }} un{% endif %}</span></td>
+                    <td class="gf-muted">{{ c.local or '—' }}</td>
+                    <td class="text-nowrap">{{ c.retirada_em.strftime('%d/%m/%Y %H:%M') if c.retirada_em else '—' }}</td>
+                    <td class="text-nowrap">
+                        {% if c.em_posse %}<span class="gf-chip {{ 'danger' if c.atrasada else 'warn' }}">{{ 'ATRASADA' if c.atrasada else 'EM POSSE' }}</span>
+                        {% else %}<span class="gf-chip {{ tom }}">{{ c.situacao_label }}</span> <span class="gf-muted">{{ c.desfecho_em.strftime('%d/%m/%Y') if c.desfecho_em else '' }}</span>{% endif %}
+                    </td>
+                    <td class="text-end {{ 'text-danger fw-semibold' if c.passou_do_prazo else '' }}">{{ c.dias }}</td>
+                    <td class="text-end text-nowrap">{{ (c.valor_total|currency_br) ~ ('*' if c.estimado else '') if c.valor_total is not none else '—' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">Nenhuma retirada na custódia diária.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if d.lista %}
+            <tfoot><tr><td colspan="6" class="gf-muted">{{ d.lista|length }} diária{{ 's' if d.lista|length != 1 else '' }} · em posse agora</td><td class="text-end text-nowrap"><strong>{{ d.abertas.valor|currency_br }}</strong></td></tr></tfoot>
+            {% endif %}
+        </table>
+    </div>
+
+    {% elif aba == 'perdas' %}
+    {% set perdas = painel.perdas if painel else [] %}
+    <div class="gf-stats">
+        <div class="gf-stat {{ 'is-danger' if pt and pt.perdidas.qtd else '' }}"><span>Perdidas</span><strong>{{ pt.perdidas.qtd if pt else 0 }} <small class="gf-muted">{{ (pt.perdidas.valor if pt else 0)|currency_br }}</small></strong></div>
+        <div class="gf-stat {{ 'is-danger' if pt and pt.quebradas.qtd else '' }}"><span>Quebradas</span><strong>{{ pt.quebradas.qtd if pt else 0 }} <small class="gf-muted">{{ (pt.quebradas.valor if pt else 0)|currency_br }}</small></strong></div>
+        <div class="gf-stat"><span>Valor perdido</span><strong>{{ ((pt.perdidas.valor + pt.quebradas.valor) if pt else 0)|currency_br }}</strong></div>
+        <div class="gf-stat"><span>Das retiradas</span><strong>{% if u and u.total_retiradas %}{{ ('%.1f'|format(perdas|length / u.total_retiradas * 100)).replace('.', ',') }}%{% else %}—{% endif %} <small class="gf-muted">{{ perdas|length }} de {{ u.total_retiradas if u else 0 }}</small></strong></div>
+    </div>
+
+    {% if u %}
+    <div class="ferr-pizzas">
+        {{ pizza(u.pizza_perdas, 'As que mais perde e quebra', 'perdas', 'Nenhuma perda ou quebra. Bom sinal.') }}
+    </div>
+    {% endif %}
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead><tr><th style="width: 56px"></th><th>Ferramenta</th><th>Tipo</th><th>Motivo</th><th>Local</th><th>Retirada</th><th>Data</th><th class="text-end">Dias com ele</th><th class="text-end">Valor</th></tr></thead>
+            <tbody>
+                {% for c in perdas %}
+                <tr>
+                    <td>{{ foto(c.foto_path, 'is-md') }}</td>
+                    <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}{% if c.marca and c.marca != 'N/D' %} · {{ c.marca }}{% endif %}</span></td>
+                    <td><span class="gf-chip {{ 'danger' if c.situacao == 'perdida' else 'warn' }}">{{ c.situacao_label }}</span></td>
+                    <td><div class="text-truncate" style="max-width: 16rem" title="{{ c.motivo }}">{{ c.motivo or '—' }}</div></td>
+                    <td class="gf-muted">{{ c.local or '—' }}</td>
+                    <td class="text-nowrap">{{ c.retirada_em.strftime('%d/%m/%Y') if c.retirada_em else '—' }}</td>
+                    <td class="text-nowrap">{{ c.desfecho_em.strftime('%d/%m/%Y %H:%M') if c.desfecho_em else '—' }}</td>
+                    <td class="text-end">{{ c.dias }}</td>
+                    <td class="text-end text-nowrap">{{ (c.valor_total|currency_br) ~ ('*' if c.estimado else '') if c.valor_total is not none else '—' }}</td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center text-muted py-4">Nenhuma perda ou quebra.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if perdas %}
+            <tfoot><tr><td colspan="8" class="gf-muted">{{ perdas|length }} perda{{ 's' if perdas|length != 1 else '' }} e quebra{{ 's' if perdas|length != 1 else '' }}</td><td class="text-end text-nowrap"><strong>{{ (pt.perdidas.valor + pt.quebradas.valor)|currency_br }}</strong></td></tr></tfoot>
+            {% endif %}
+        </table>
+    </div>
 
     {% elif aba == 'movimentos' and extrato %}
     {% set t = extrato.totais %}
@@ -272,7 +386,8 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
             <div class="modal-body">
-                <p class="gf-muted mb-3">O PDF inclui retiradas, devoluções e ocorrências deste colaborador no período.</p>
+                <p class="gf-muted mb-3">O PDF inclui retiradas, devoluções e ocorrências deste colaborador no período. O completo traz também cartões, pizzas, fotos, mais e menos usadas, perdas e atrasos na diária.</p>
+                <input type="hidden" name="matricula" value="{{ e.matricula }}">
                 <div class="row g-2">
                     <div class="col-sm-6">
                         <label class="form-label" for="employeeReportDateStart">Data inicial</label>
@@ -286,6 +401,8 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-outline-primary" formaction="{{ url_for('ferramentas.custodia_pdf') }}"><i class="bi bi-pie-chart me-1"></i>Completo (fotos e gráficos)</button>
+                <button type="submit" class="btn btn-outline-success" formaction="{{ url_for('ferramentas.custodia_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
                 <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório individual</button>
             </div>
         </form>

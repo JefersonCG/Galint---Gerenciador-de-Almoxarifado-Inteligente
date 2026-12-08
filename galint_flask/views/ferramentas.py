@@ -34,19 +34,37 @@ def _sim(valor: str | None) -> bool:
 
 
 def _filtros_custodia() -> dict:
-    """Filtros da aba Custódia Diária (a mesma leitura vale para a aba, o histórico da linha e o PDF)."""
-    def _data(nome: str) -> date | None:
-        try:
-            return date.fromisoformat(str(request.args.get(nome) or "").strip())
-        except ValueError:
-            return None
+    """Filtros da aba Custódia Diária (a mesma leitura vale para a aba, o histórico da linha, o modal e o PDF).
+    O modal de período das páginas manda data_inicio/data_fim; a aba manda de/ate."""
+    def _data(*nomes: str) -> date | None:
+        for nome in nomes:
+            try:
+                return date.fromisoformat(str(request.args.get(nome) or "").strip())
+            except ValueError:
+                continue
+        return None
 
     situacao = (request.args.get("situacao") or "posse").strip().lower()
     return {
         "matricula": (request.args.get("matricula") or "").strip(),
         "situacao": situacao if situacao in ("posse", "todos") else "posse",
-        "inicio": _data("de"),
-        "fim": _data("ate"),
+        "inicio": _data("de", "data_inicio"),
+        "fim": _data("ate", "data_fim"),
+    }
+
+
+def _pessoa(matricula: str) -> dict:
+    """Nome, cargo, setor e foto do colaborador para o modal e o PDF individual (funciona com ex-funcionário)."""
+    usuario = db.session.get(Usuario, matricula)
+    nome = (usuario.nome if usuario else None) or matricula
+    return {
+        "matricula": matricula,
+        "nome": nome,
+        "cargo": (usuario.cargo if usuario else None) or "",
+        "setor": (usuario.setor if usuario else None) or "",
+        "ex": bool(usuario and usuario.excluido),
+        "photo_path": tool_custody_service.get_employee_photo_path(matricula),
+        "initials": tool_custody_service._build_employee_initials(nome),
     }
 
 
@@ -149,28 +167,99 @@ def custodia_colaborador(matricula: str):
     return render_template("ferramentas/_custodia_historico.html", colaborador=colaborador)
 
 
+@blueprint.get("/custodia/colaborador/<matricula>/resumo")
+@login_required
+def custodia_colaborador_resumo(matricula: str):
+    """Modal do colaborador na aba Custódia Diária (07/12/2026): bolsa e kit, custódia diária, permanente, perdas e
+    quebras, todos com valor, e as pizzas das mais usadas e das mais perdidas. Mesmo período da aba."""
+    from flask import render_template
+
+    from ..services import custodia_ferramentas
+    from ..services.central_kits_service import central_kits_service
+
+    filtros = _filtros_custodia()
+    painel = custodia_ferramentas.montar(
+        inicio=filtros["inicio"], fim=filtros["fim"], matricula=matricula,
+        custodias=custodia_ferramentas.carregar(matricula=matricula),
+    )
+    try:
+        kit = central_kits_service.get_kit_detail(matricula)
+    except Exception:  # noqa: BLE001 - sem o kit, o modal mostra o resto
+        current_app.logger.exception("Kit do colaborador %s não carregou no modal da custódia", matricula)
+        kit = None
+    return render_template(
+        "ferramentas/_colaborador_resumo.html",
+        pessoa=_pessoa(matricula), painel=painel, kit=kit,
+        pode_gerir=bool(getattr(current_user, "is_admin", False)),
+    )
+
+
 @blueprint.get("/custodia.pdf")
 @login_required
 def custodia_pdf():
-    """Relatório da aba Custódia Diária com fotos: custódia diária, permanentes, devoluções, perdas e quebras, valores
-    por mês e o resumo por colaborador. Sempre com todos do período (o filtro "Com ferramenta" é só da tela)."""
+    """Relatório com fotos e gráficos (07/12/2026): cartões de KPI, pizzas, mais e menos usadas, movimento por
+    ferramenta, perdas, atrasos na diária, valores por mês e as listas. Coletivo (todos do período; o filtro "Com
+    ferramenta" é só da tela) ou individual, com ?matricula=, saindo da aba, do modal ou da página do colaborador."""
     from ..services import custodia_ferramentas
 
     if not bool(getattr(current_user, "is_admin", False)):
         flash("Só administradores geram o relatório com valores.", "warning")
         return redirect(url_for("ferramentas.index", aba="custodia"))
     filtros = _filtros_custodia()
-    painel = custodia_ferramentas.montar(inicio=filtros["inicio"], fim=filtros["fim"], matricula=filtros["matricula"])
+    matricula = filtros["matricula"]
+    painel = custodia_ferramentas.montar(
+        inicio=filtros["inicio"], fim=filtros["fim"], matricula=matricula,
+        custodias=custodia_ferramentas.carregar(matricula=matricula or None),
+    )
     filtro = ""
-    if filtros["matricula"]:
-        usuario = db.session.get(Usuario, filtros["matricula"])
-        filtro = f"{usuario.nome if usuario else filtros['matricula']} ({filtros['matricula']})"
+    pessoa = None
+    if matricula:
+        dados = _pessoa(matricula)
+        filtro = f"{dados['nome']} ({matricula})"
+        pessoa = {**dados, "foto_path": dados["photo_path"]}
     raiz_static = Path(current_app.static_folder or (Path(current_app.root_path) / "static"))
-    pdf = custodia_ferramentas.gerar_pdf(painel, raiz_static=raiz_static, gerado_por=getattr(current_user, "nome", None), filtro=filtro)
+    pdf = custodia_ferramentas.gerar_pdf(
+        painel, raiz_static=raiz_static, gerado_por=getattr(current_user, "nome", None), filtro=filtro, colaborador=pessoa,
+    )
     nome = f"CUSTODIA-FERRAMENTAS-{painel['inicio']:%Y%m%d}-{painel['fim']:%Y%m%d}"
     if filtros["matricula"]:
         nome += f"-{filtros['matricula']}"
     return send_file(BytesIO(pdf), mimetype="application/pdf", as_attachment=True, download_name=nome + ".pdf", max_age=0)
+
+
+@blueprint.get("/custodia.xlsx")
+@login_required
+def custodia_xlsx():
+    """Excel com abas (07/12/2026), irmão do PDF completo: coletivo (painel de todos, colaboradores, uma aba por
+    pessoa, em posse, perdas, meses e histórico) ou individual com ?matricula=. Fotos em miniatura, % de uso com a
+    curva ABC (alto uso) e estimativas de 12 meses em fórmula."""
+    from ..services import custodia_ferramentas, custodia_xlsx as relatorio
+
+    if not bool(getattr(current_user, "is_admin", False)):
+        flash("Só administradores geram o relatório com valores.", "warning")
+        return redirect(url_for("ferramentas.index", aba="custodia"))
+    filtros = _filtros_custodia()
+    matricula = filtros["matricula"]
+    painel = custodia_ferramentas.montar(
+        inicio=filtros["inicio"], fim=filtros["fim"], matricula=matricula,
+        custodias=custodia_ferramentas.carregar(matricula=matricula or None),
+    )
+    filtro = ""
+    pessoa = None
+    if matricula:
+        pessoa = _pessoa(matricula)
+        filtro = f"{pessoa['nome']} ({matricula})"
+    raiz_static = Path(current_app.static_folder or (Path(current_app.root_path) / "static"))
+    arquivo = relatorio.gerar_xlsx(
+        painel, raiz_static=raiz_static, gerado_por=getattr(current_user, "nome", None), filtro=filtro, colaborador=pessoa,
+    )
+    nome = f"CUSTODIA-FERRAMENTAS-{painel['inicio']:%Y%m%d}-{painel['fim']:%Y%m%d}"
+    if matricula:
+        nome += f"-{matricula}"
+    return send_file(
+        BytesIO(arquivo), as_attachment=True, download_name=nome + ".xlsx", max_age=0,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @blueprint.get("/retirar")

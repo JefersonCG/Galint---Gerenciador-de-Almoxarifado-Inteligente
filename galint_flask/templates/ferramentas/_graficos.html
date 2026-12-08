@@ -1,0 +1,33 @@
+{# Pizza (rosca) das ferramentas, desenhada no servidor (07/12/2026): mais usadas e mais perdidas, na página do
+   colaborador e no modal da Custódia Diária. As fatias vêm de services/custodia_ferramentas.fatias (as 5 maiores com
+   cor própria, o resto em "Outras"); a legenda traz nome, quantidade e parte de cada uma, então a cor nunca fica sozinha. #}
+{% macro pizza(lista, titulo, unidade, vazio) %}
+<div class="ferr-pizza">
+    <div class="ferr-pizza-titulo">{{ titulo }}</div>
+    {% if lista %}
+    {% set total = lista|sum(attribute='valor') %}
+    <div class="ferr-pizza-corpo">
+        <svg class="ferr-pizza-svg" viewBox="0 0 42 42" role="img" aria-label="{{ titulo }}: {{ total }} {{ unidade }}">
+            {% for f in lista %}
+            <circle class="ferr-pizza-fatia" cx="21" cy="21" r="15.9155" fill="none" stroke="{{ f.cor }}" stroke-width="7"
+                    stroke-dasharray="{{ f.arco }} {{ 100 - f.arco }}" stroke-dashoffset="{{ f.deslocamento }}"><title>{{ f.rotulo }}: {{ f.valor }} ({{ f.pct_txt }}%)</title></circle>
+            {% endfor %}
+            <text class="ferr-pizza-num" x="21" y="21.6">{{ total }}</text>
+            <text class="ferr-pizza-sub" x="21" y="26.4">{{ unidade }}</text>
+        </svg>
+        <ul class="ferr-pizza-legenda">
+            {% for f in lista %}
+            <li title="{{ f.rotulo }}: {{ f.valor }} ({{ f.pct_txt }}%)"><i style="background: {{ f.cor }}"></i><span>{{ f.rotulo }}</span><b>{{ f.valor }}</b><em>{{ f.pct_txt }}%</em></li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% else %}
+    <div class="ferr-pizza-vazia gf-muted">{{ vazio }}</div>
+    {% endif %}
+</div>
+{% endmacro %}
+
+{# Foto da ferramenta (ou o espaço dela) numa célula de tabela. #}
+{% macro foto(foto_path, tamanho='') %}
+{% if foto_path %}<img class="ferr-foto {{ tamanho }}" src="{{ url_for('static', filename=foto_path) }}" alt="" loading="lazy">{% else %}<span class="ferr-foto ferr-foto-vazia {{ tamanho }}"><i class="bi bi-image"></i></span>{% endif %}
+{% endmacro %}

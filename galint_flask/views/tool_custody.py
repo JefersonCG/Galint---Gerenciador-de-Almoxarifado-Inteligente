@@ -45,7 +45,8 @@ def index():
     )
 
 
-ABAS_COLABORADOR = ("ferramentas", "movimentos", "cadastro")
+# 07/12/2026: + Custódia diária e Perdas ("a custódia permanente não precisa", a aba Ferramentas já mostra).
+ABAS_COLABORADOR = ("ferramentas", "diaria", "perdas", "movimentos", "cadastro")
 
 
 @bp.route("/funcionario/<matricula>")
@@ -75,9 +76,21 @@ def employee_detail(matricula: str):
     itens = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(codigos)).all()} if codigos else {}
     valor_em_posse = 0.0
     for tool in employee["active_tools"]:
-        unitario, _fonte = valor_unitario(itens.get(str(tool.get("codigo_item") or "")))
+        item = itens.get(str(tool.get("codigo_item") or ""))
+        unitario, _fonte = valor_unitario(item)
         tool["valor"] = round(unitario * float(tool.get("quantidade") or 1), 2) if unitario is not None else None
+        tool["foto_path"] = (str(item.foto_path or "").strip() or None) if item else None
         valor_em_posse += tool["valor"] or 0.0
+
+    # 07/12/2026: pizzas (mais usadas e mais perdidas), abas Custódia diária e Perdas, de todo o período.
+    from ..services import custodia_ferramentas
+    try:
+        painel = custodia_ferramentas.montar(matricula=matricula, custodias=custodia_ferramentas.carregar(matricula=matricula))
+    except Exception:  # noqa: BLE001 - sem o histórico, a página abre com as ferramentas em posse
+        current_app.logger.exception("Histórico de custódia de %s não carregou", matricula)
+        painel = None
+    custodias = painel["colaboradores"][0].custodias if painel and painel["colaboradores"] else []
+    diaria = custodia_ferramentas.resumo_diaria(custodias)
 
     # 07/12/2026: saída de teste do script scripts/tests/test_ferramenta.py aparecia como custódia real (BOMBA SAPO).
     from ..services import registros_de_teste
@@ -102,6 +115,8 @@ def employee_detail(matricula: str):
         pode_selecionar_devolvedor=pode_gerir,
         marcador_teste=registros_de_teste.MARCADOR,
         registros_teste=registros_teste,
+        painel=painel,
+        diaria=diaria,
     )
 
 

@@ -278,3 +278,208 @@
     width: 34px;
     height: 34px;
 }
+
+/* ---------- pizzas, fotos e modal do colaborador (07/12/2026) ----------
+ * Rosca em SVG feita no servidor (templates/ferramentas/_graficos.html). As fatias usam a paleta categórica fixa
+ * (services/custodia_ferramentas.CORES_PIZZA); a moldura e os textos seguem a Aparência. */
+.ferr-pizzas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 1px;
+    background: var(--gf-panel-line);
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+
+.ferr-pizza {
+    background: var(--gf-panel);
+    padding: 10px 14px 12px;
+    min-width: 0;
+}
+
+.ferr-pizza-titulo {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--gf-label);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    margin-bottom: 6px;
+}
+
+.ferr-pizza-corpo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.ferr-pizza-svg {
+    width: 118px;
+    height: 118px;
+    flex: 0 0 118px;
+    transform: none;
+}
+
+.ferr-pizza-fatia {
+    transition: stroke-width 0.12s ease;
+    cursor: default;
+}
+
+.ferr-pizza-fatia:hover {
+    stroke-width: 8.5;
+}
+
+.ferr-pizza-num {
+    font-size: 7px;
+    font-weight: 700;
+    fill: var(--gf-text);
+    text-anchor: middle;
+}
+
+.ferr-pizza-sub {
+    font-size: 2.9px;
+    fill: var(--gf-label);
+    text-anchor: middle;
+}
+
+.ferr-pizza-legenda {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 0.78rem;
+}
+
+.ferr-pizza-legenda li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    border-bottom: 1px solid var(--gf-panel-line);
+}
+
+.ferr-pizza-legenda li:last-child {
+    border-bottom: 0;
+}
+
+.ferr-pizza-legenda i {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex: 0 0 10px;
+}
+
+.ferr-pizza-legenda span {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--gf-text);
+}
+
+.ferr-pizza-legenda b {
+    font-weight: 600;
+    color: var(--gf-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.ferr-pizza-legenda em {
+    font-style: normal;
+    color: var(--gf-label);
+    width: 3.4em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.ferr-pizza-vazia {
+    display: flex;
+    align-items: center;
+    min-height: 118px;
+    font-size: 0.85rem;
+}
+
+/* Foto da ferramenta nas tabelas da página do colaborador. */
+.ferr-foto.is-md {
+    width: 44px;
+    height: 44px;
+}
+
+/* Modal do colaborador (aba Custódia Diária). */
+.ferr-resumo-carregando {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+    color: var(--gf-label);
+}
+
+.ferr-resumo-id {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.ferr-resumo-foto {
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.ferr-resumo-iniciais {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--gf-accent);
+    color: var(--gf-on-accent);
+    font-weight: 700;
+    font-size: 1.05rem;
+}
+
+.ferr-resumo-nome {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.ferr-resumo-stats .gf-stat > small {
+    display: block;
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.ferr-resumo-secao {
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 10px;
+}
+
+.ferr-resumo-titulo {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: var(--gf-soft);
+    border-bottom: 1px solid var(--gf-panel-line);
+}
+
+.ferr-resumo-titulo > span:last-child {
+    font-variant-numeric: tabular-nums;
+}
+
+.ferr-resumo-secao .ferr-cus-hist td:first-child {
+    padding-left: 10px;
+}
+
+.ferr-resumo-secao .ferr-cus-hist td:last-child {
+    padding-right: 10px;
+}

@@ -733,6 +733,25 @@ Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
 
+## Atualização de 07/12/2026 (colaborador com fotos, pizzas, modal, PDF completo e Excel com abas)
+
+Pedido do usuário com o print da ficha de um colaborador (abas Ferramentas, Movimentos e Cadastro).
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Página do colaborador | Foto de cada ferramenta na aba Ferramentas; cartão com duas pizzas (as que mais usou e as que mais perde e quebra); abas novas **Custódia diária** (todas as diárias, em posse primeiro, atrasadas, média e maior prazo, as que mais ficam em atraso) e **Perdas** (perdidas e quebradas com foto, motivo, data e valor) | religar |
+| Ferramentas › Custódia Diária | Clicar no colaborador abre um **modal** (Ctrl+clique abre a ficha): bolsa e kit, custódia diária, permanente, perdas e quebras, todos com valor, e as duas pizzas; botões PDF e Abrir ficha (rota `/ferramentas/custodia/colaborador/<matrícula>/resumo`) | religar |
+| PDF completo | `/ferramentas/custodia.pdf` individual (`?matricula=`) e coletivo: cartões de KPI, pizzas (no coletivo, também quem mais perde), mais e menos usadas com foto e percentual, movimento por ferramenta, perdidas e quebradas por ferramenta, mais atrasadas na diária, valores por mês e as listas com foto. Sai pelo botão "Completo (fotos e gráficos)" nos modais de período (ficha e página Ferramentas) e pelo PDF da aba | religar |
+| Excel com abas | `/ferramentas/custodia.xlsx` (só administrador), coletivo ou individual (`?matricula=`), com o mesmo período. Coletivo: abas **Coletivo**, **Colaboradores** (o nome leva à aba da pessoa), **Em posse**, **Perdas e quebras**, **Meses** (com gráfico retirado × perdido), **Histórico** (com filtro) e **uma aba por colaborador** (ex-funcionário por último, aba vermelha). Individual: a aba da pessoa, Meses e Histórico. Cada painel tem cartões, estimativas, roscas e a tabela de uso com foto em miniatura, % do uso, % acumulado, **classe de uso** (A · Alto uso até 80% das retiradas, B · Uso médio até 95%, C · Baixo uso), retiradas por mês e previsão de 12 meses, perdas e perdas previstas em R$. Percentuais, totais e estimativas são fórmulas; os limites da classe e os dias do mês ficam em azul sobre amarelo e podem ser mudados. Botão **Excel** nos modais de período, na barra da aba Custódia e no modal do colaborador | religar |
+
+Excel em `services/custodia_xlsx.py` (openpyxl): `totais` e `estatisticas` são os mesmos da aba e do PDF; os dados das roscas ficam nas colunas X:Y ocultas, puxados das tabelas por fórmula (oculto para não sair na impressão; a área de impressão do openpyxl o Excel 2010 ignora). Conferido no Excel 2010: 438 fórmulas no coletivo e 184 no individual, 0 erros.
+
+Cálculo em `services/custodia_ferramentas.py`: `estatisticas` (retirada conta pela data dela; devolução, perda e quebra pela data do desfecho; atraso = diária com mais de 30 dias), `fatias` (5 maiores com cor fixa, o resto em "Outras") e `resumo_diaria`; `carregar(matricula=)` lê só a pessoa. Pizza em SVG feita no servidor: `templates/ferramentas/_graficos.html`.
+
+**Ponto para decidir:** a ficha e a custódia fecham uma retirada com o primeiro evento do mesmo item e da mesma pessoa depois dela (devolução, perda, quebra, reparo), sem "gastar" o evento. Quem está com duas iguais abertas e perde uma fica com as duas fechadas como perdidas (a perda conta duas vezes). O registro da perda já guarda a retirada (`saida:<id>`); usar isso muda o "em posse" da ficha, então fica para decidir.
+
+Testes: `tests/test_colaborador_graficos.py` (12) e `tests/test_custodia_xlsx.py` (6). Suíte em 07/12: 393 passed, 2 skipped; `test_pdf_with_several_nfs_becomes_one_reading_per_nf` falha também sem estas mudanças.
+
 ## Atualização de 02/12/2026 (Lançamentos e Dashboard na cor do menu)
 
 Pedido do usuário com prints da página de Lançamentos e do Dashboard.

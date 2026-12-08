@@ -1,0 +1,100 @@
+{# Modal do colaborador na aba Custódia Diária (07/12/2026). Pedido do usuário: ao clicar no colaborador, "ao invés de
+   abrir uma outra janela", um modal com "as ferramentas que o cara tem na bolsa, ou seja, o kit", "a custódia diária, e a
+   custódia permanente", o que "perdeu", com "valor em tudo". Vem por /ferramentas/custodia/colaborador/<matricula>/resumo;
+   a ficha completa continua a um clique. #}
+{% from 'ferramentas/_graficos.html' import pizza, foto %}
+{% set t = painel.totais %}
+{% set u = painel.uso %}
+{% macro situacao(c) %}
+{% set tons = {'devolvida': 'ok', 'perdida': 'danger', 'quebrada': 'danger', 'reparo': 'accent'} %}
+{% if c.em_posse %}<span class="gf-chip {{ 'danger' if c.atrasada else ('accent' if c.tipo == 'permanente' else 'warn') }}">EM POSSE · {{ c.dias }} D</span>
+{% else %}<span class="gf-chip {{ tons.get(c.situacao, '') }}">{{ c.situacao_label }}</span> <span class="gf-muted">{{ c.desfecho_em.strftime('%d/%m/%Y') if c.desfecho_em else '' }}</span>{% endif %}
+{% endmacro %}
+
+{% macro valor(c) %}{{ (c.valor_total|currency_br) ~ ('*' if c.estimado else '') if c.valor_total is not none else '—' }}{% endmacro %}
+
+{% macro tabela(lista, vazio) %}
+<table class="table table-sm align-middle mb-0 ferr-cus-hist">
+    <tbody>
+        {% for c in lista %}
+        <tr>
+            <td style="width: 44px">{{ foto(c.foto_path) }}</td>
+            <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}{% if c.quantidade != 1 %} · {{ c.quantidade|int if c.quantidade == c.quantidade|int else c.quantidade }} un{% endif %}</span></td>
+            <td class="gf-muted">{{ c.local or '—' }}</td>
+            <td class="text-nowrap" title="Retirada">{{ c.retirada_em.strftime('%d/%m/%Y') if c.retirada_em else '—' }}</td>
+            <td class="text-nowrap">{{ situacao(c) }}</td>
+            <td class="text-end text-nowrap">{{ valor(c) }}</td>
+        </tr>
+        {% else %}
+        <tr><td class="text-center text-muted py-2">{{ vazio }}</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endmacro %}
+
+{% set kit_itens = (kit.bags + kit.epis + kit.extras) if kit else [] %}
+<div class="ferr-resumo" data-titulo="{{ pessoa.nome }}">
+    <div class="ferr-resumo-id">
+        {% if pessoa.photo_path %}
+        <img class="ferr-resumo-foto" src="{{ url_for('static', filename=pessoa.photo_path) }}" alt="">
+        {% else %}
+        <span class="ferr-resumo-foto ferr-resumo-iniciais">{{ pessoa.initials }}</span>
+        {% endif %}
+        <div class="me-auto">
+            <div class="ferr-resumo-nome {{ 'text-danger' if pessoa.ex else '' }}">{% if pessoa.ex %}X {% endif %}{{ pessoa.nome }}</div>
+            <div class="gf-muted">{{ pessoa.matricula }}{% if pessoa.cargo and pessoa.cargo != 'N/D' %} · {{ pessoa.cargo }}{% endif %}{% if pessoa.setor and pessoa.setor != 'N/D' %} · {{ pessoa.setor }}{% endif %} · {{ painel.inicio.strftime('%d/%m/%Y') }} a {{ painel.fim.strftime('%d/%m/%Y') }}</div>
+        </div>
+        {% if pode_gerir %}
+        <a class="btn btn-outline-primary btn-sm" href="{{ url_for('ferramentas.custodia_pdf', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat()) }}" title="Relatório com fotos e gráficos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+        <a class="btn btn-outline-success btn-sm" href="{{ url_for('ferramentas.custodia_xlsx', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat()) }}" title="Excel com fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+        {% endif %}
+        <a class="btn btn-primary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=pessoa.matricula) }}" data-workspace-skip="1"><i class="bi bi-person-lines-fill me-1"></i>Abrir ficha</a>
+    </div>
+
+    <div class="gf-stats ferr-resumo-stats">
+        {% set bolsa = kit.bolsa_chave.descricao if kit and kit.bolsa_chave else 'Sem bolsa' %}
+        <div class="gf-stat" title="{{ bolsa }}"><span>Bolsa · kit</span><strong>{{ bolsa }}</strong><small class="gf-muted">{{ (kit.total_value|currency_br) if kit else '—' }}{% if kit %} · {{ kit.total_entries }} ite{{ 'ns' if kit.total_entries != 1 else 'm' }}{% endif %}</small></div>
+        <div class="gf-stat {{ 'is-danger' if t.atrasadas else ('is-warn' if t.diarias.qtd else '') }}"><span>Custódia diária</span><strong>{{ t.diarias.qtd }}{% if t.atrasadas %} <small class="text-danger">{{ t.atrasadas }} atrasada{{ 's' if t.atrasadas != 1 else '' }}</small>{% endif %}</strong><small class="gf-muted">{{ t.diarias.valor|currency_br }}</small></div>
+        <div class="gf-stat is-accent"><span>Custódia permanente</span><strong>{{ t.permanentes.qtd }}</strong><small class="gf-muted">{{ t.permanentes.valor|currency_br }}</small></div>
+        <div class="gf-stat {{ 'is-danger' if (t.perdidas.qtd + t.quebradas.qtd) else '' }}"><span>Perdas · quebras</span><strong>{{ t.perdidas.qtd }} · {{ t.quebradas.qtd }}</strong><small class="gf-muted">{{ (t.perdidas.valor + t.quebradas.valor)|currency_br }}</small></div>
+        <div class="gf-stat"><span>Retiradas · devolvidas</span><strong>{{ t.retiradas.qtd }} · {{ t.devolvidas.qtd }}</strong><small class="gf-muted">{{ t.retiradas.valor|currency_br }}</small></div>
+    </div>
+
+    <div class="ferr-pizzas">
+        {{ pizza(u.pizza_uso, 'Mais usadas', 'retiradas', 'Nenhuma retirada no período.') }}
+        {{ pizza(u.pizza_perdas, 'Mais perdidas e quebradas', 'perdas', 'Nenhuma perda ou quebra.') }}
+    </div>
+
+    {% if kit_itens %}
+    <div class="ferr-resumo-secao">
+        <div class="ferr-resumo-titulo"><span><i class="bi bi-bag me-1"></i>Bolsa e kit</span><span>{{ kit_itens|length }} · {{ kit_itens|sum(attribute='valor_total')|currency_br }}</span></div>
+        <table class="table table-sm align-middle mb-0 ferr-cus-hist">
+            <tbody>
+                {% for item in kit_itens %}
+                <tr>
+                    <td style="width: 44px">{{ foto(item.foto_path) }}</td>
+                    <td><strong>{{ item.descricao }}</strong> <span class="gf-muted">{{ item.codigo_item }} · {{ item.family_label }}</span></td>
+                    <td class="text-nowrap">{{ item.quantidade_display }}</td>
+                    <td class="text-nowrap gf-muted">{{ item.data_saida_formatada }}</td>
+                    <td class="text-end text-nowrap">{{ item.valor_total|currency_br if item.valor_total else '—' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+
+    <div class="ferr-resumo-secao">
+        <div class="ferr-resumo-titulo"><span><i class="bi bi-clock-history me-1"></i>Custódia diária</span><span>{{ t.diarias.qtd }} · {{ t.diarias.valor|currency_br }}</span></div>
+        {{ tabela(painel.diarias, 'Nenhuma ferramenta na diária.') }}
+    </div>
+    <div class="ferr-resumo-secao">
+        <div class="ferr-resumo-titulo"><span><i class="bi bi-shield-check me-1"></i>Custódia permanente</span><span>{{ t.permanentes.qtd }} · {{ t.permanentes.valor|currency_br }}</span></div>
+        {{ tabela(painel.permanentes, 'Nenhuma ferramenta permanente.') }}
+    </div>
+    <div class="ferr-resumo-secao">
+        <div class="ferr-resumo-titulo"><span><i class="bi bi-exclamation-octagon me-1"></i>Perdas e quebras</span><span>{{ painel.perdas|length }} · {{ (t.perdidas.valor + t.quebradas.valor)|currency_br }}</span></div>
+        {{ tabela(painel.perdas, 'Nenhuma perda ou quebra no período.') }}
+    </div>
+    <p class="gf-muted small mb-0 mt-2">* preço de reposição (pesquisa de mercado), sem NF de compra.</p>
+</div>
