@@ -29,6 +29,68 @@ _ROLL_DIMENSION_TAIL_RE = re.compile(
 )
 _MOVEMENT_KIND_ORDER = {"entrada": 0, "saida": 1, "evento": 2}
 _TOLERANCE = 1e-6
+
+# Saída em embalagem lida como unidade base (08/12/2026). Pedido do usuário, com os prints da FITA ISOLANTE SCOTCH 20M:
+# "o apk diz que temos 31 rolos + 16 metros mais nas nf diz diferente e as saídas diz outra coisa... verifica
+# detalhadamente... para não mais ocorrer!" (a fita estava zerada na prateleira).
+# Erro: a linha de `saidas` guarda só o número digitado (1 = 1 rolo), sem a unidade. Item com unidades configuradas
+# (product_units) não passa por uses_packaging_legacy_normalization, então o saldo antigo lia "1" como 1 metro, enquanto
+# o motor tirava 20 m. Desde 21/08 saíram 323 m da fita e a tela baixou 19 m. Afetava os itens que ainda leem o saldo
+# antigo (stock_balances.read_model_ready = False).
+# Agora o espelhamento no razão marca o movimento com a tabela da linha antiga (LINHA_ANTIGA) e o saldo antigo usa a
+# quantidade convertida pelo motor para essa linha. Só vale para o que foi gravado com a marca: o passado não muda
+# (os ajustes antigos foram lançados como diferença sobre o saldo da época; mexer neles dobraria correções).
+LINHA_ANTIGA = "linha_antiga"
+_MARCA_LINHA_ANTIGA_DESDE = datetime(2026, 12, 7)
+_FRACIONADA_RE = re.compile(r"FRACIONAD", re.IGNORECASE)
+
+
+def quantidades_convertidas_pelo_motor(product_ids: list[str]) -> dict[str, dict[tuple[str, int], float]]:
+    """{produto: {("saidas"|"entradas", id da linha): quantidade na unidade base}} dos movimentos marcados."""
+    from ..extensions import db
+    from ..models import StockMovement
+
+    ids = sorted({str(pid or "").strip() for pid in product_ids if str(pid or "").strip()})
+    if not ids:
+        return {}
+    resultado: dict[str, dict[tuple[str, int], float]] = {}
+    for inicio in range(0, len(ids), 500):
+        linhas = (
+            db.session.query(
+                StockMovement.product_id,
+                StockMovement.reference_id,
+                StockMovement.quantity_base,
+                StockMovement.metadata_json,
+            )
+            .filter(
+                StockMovement.product_id.in_(ids[inicio:inicio + 500]),
+                StockMovement.created_at >= _MARCA_LINHA_ANTIGA_DESDE,
+                StockMovement.movement_type.in_(("saida", "entrada", "devolucao")),
+            )
+            .order_by(StockMovement.id.asc())
+            .all()
+        )
+        for product_id, reference_id, quantity_base, metadata in linhas:
+            tabela = (metadata or {}).get(LINHA_ANTIGA) if isinstance(metadata, dict) else None
+            referencia = str(reference_id or "").strip()
+            if tabela not in {"saidas", "entradas"} or not referencia.isdigit():
+                continue
+            resultado.setdefault(product_id, {}).setdefault((tabela, int(referencia)), abs(float(quantity_base or 0.0)))
+    return resultado
+
+
+def _observacao_em_unidade_base(exit_row: Saida) -> bool:
+    """Saída fracionada ou com a unidade base escrita na observação ("RETIRADA FRACIONADA: 2 M")."""
+    observacao = (getattr(exit_row, "observacao", None) or "").strip()
+    if not observacao:
+        return False
+    if _FRACIONADA_RE.search(observacao):
+        return True
+    hint_match = _UNIT_HINT_RE.search(observacao)
+    if not hint_match:
+        return False
+    hint = (hint_match.group(1) or hint_match.group(2) or "").strip().lower()
+    return any(token in hint for token in ("litro", "litr", "quilo", "kilo", "kg", "metro", "unidade", "par"))
 _TOOLKIT_KEYWORDS = ("jogo", "kit", "conjunto")
 _SINGLE_PIECE_PACKAGED_KEYWORDS = ("lampada", "luminaria", "painel", "refletor", "iluminacao")
 _LIQUID_KEYWORDS = (
@@ -511,6 +573,7 @@ def build_normalized_legacy_movements(
     entries: list[Entrada] | None = None,
     exits: list[Saida] | None = None,
     events: list[InventarioEvento] | None = None,
+    quantidades_do_motor: dict[tuple[str, int], float] | None = None,
 ) -> list[NormalizedLegacyMovement]:
     if not item or not item.codigo_item:
         return []
@@ -531,13 +594,23 @@ def build_normalized_legacy_movements(
         rows.append(("evento", event.data_evento, int(event.id_evento), event))
 
     rows.sort(key=lambda row: (row[1] or datetime.min, _MOVEMENT_KIND_ORDER[row[0]], row[2]))
+    if quantidades_do_motor is None:
+        tem_linha_recente = any(
+            kind in {"entrada", "saida"} and created_at is not None and created_at >= _MARCA_LINHA_ANTIGA_DESDE
+            for kind, created_at, _sequence_id, _row in rows
+        )
+        quantidades_do_motor = (
+            quantidades_convertidas_pelo_motor([item.codigo_item]).get(item.codigo_item, {})
+            if tem_linha_recente
+            else {}
+        )
     unit_base = resolve_canonical_unit(item)
     normalized: list[NormalizedLegacyMovement] = []
     running_before = 0.0
 
     for kind, created_at, sequence_id, row in rows:
         if kind == "entrada":
-            quantity_base = _normalize_entry_quantity(item, row)
+            quantity_base = _normalize_entry_quantity(item, row, quantidades_do_motor.get(("entradas", sequence_id)))
             movement_type = "entrada"
             reference_type = "entrada"
             metadata = {
@@ -548,7 +621,7 @@ def build_normalized_legacy_movements(
                 "nota_fiscal": row.nota_fiscal,
             }
         elif kind == "saida":
-            quantity_base = -_normalize_exit_quantity(item, row)
+            quantity_base = -_normalize_exit_quantity(item, row, quantidades_do_motor.get(("saidas", sequence_id)))
             movement_type = "saida"
             reference_type = "saida"
             metadata = {
@@ -597,7 +670,9 @@ def build_normalized_legacy_movements(
     return normalized
 
 
-def _normalize_entry_quantity(item: Item, entry: Entrada) -> float:
+def _normalize_entry_quantity(item: Item, entry: Entrada, quantidade_do_motor: float | None = None) -> float:
+    if quantidade_do_motor is not None:
+        return float(quantidade_do_motor)
     raw_quantity = float(entry.quantidade or 0)
     resolved = resolve_packaging_quantity_and_unit(item, raw_quantity)
     if resolved is None:
@@ -605,8 +680,12 @@ def _normalize_entry_quantity(item: Item, entry: Entrada) -> float:
     return resolved[0]
 
 
-def _normalize_exit_quantity(item: Item, exit_row: Saida) -> float:
+def _normalize_exit_quantity(item: Item, exit_row: Saida, quantidade_do_motor: float | None = None) -> float:
     raw_quantity = float(exit_row.quantidade or 0)
+    # A retirada fracionada já vem na unidade base: o app antigo (api_mobile_retirar, 26/11) mandou "2 M" ao motor
+    # como 2 rolos; ali a linha antiga é que estava certa.
+    if quantidade_do_motor is not None and not _observacao_em_unidade_base(exit_row):
+        return float(quantidade_do_motor)
     if not uses_packaging_legacy_normalization(item):
         return raw_quantity
 

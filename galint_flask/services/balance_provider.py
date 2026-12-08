@@ -10,7 +10,12 @@ from sqlalchemy import func
 
 from ..extensions import db
 from ..models import Entrada, InventarioEvento, Item, Saida, StockBalance, stock_balance_supports_read_model_ready
-from .legacy_stock_normalizer import build_normalized_legacy_movements, resolve_canonical_unit, resolve_packaging_factor
+from .legacy_stock_normalizer import (
+    build_normalized_legacy_movements,
+    quantidades_convertidas_pelo_motor,
+    resolve_canonical_unit,
+    resolve_packaging_factor,
+)
 
 
 @dataclass(slots=True)
@@ -153,6 +158,8 @@ class BalanceProvider:
                     if event.codigo_item:
                         events_by_product[event.codigo_item].append(event)
 
+                # Quantidade convertida pelo motor para as saídas/entradas marcadas (08/12/2026), numa consulta só.
+                motor_por_produto = quantidades_convertidas_pelo_motor(list(legacy_history_ids))
                 for product_id in legacy_history_ids:
                     item = item_lookup.get(product_id)
                     if item is None:
@@ -165,6 +172,7 @@ class BalanceProvider:
                             entries=entries_by_product.get(product_id, []),
                             exits=exits_by_product.get(product_id, []),
                             events=events_by_product.get(product_id, []),
+                            quantidades_do_motor=motor_por_produto.get(product_id, {}),
                         )
                     ))
 

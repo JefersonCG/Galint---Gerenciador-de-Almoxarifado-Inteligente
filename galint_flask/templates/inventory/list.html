@@ -7491,15 +7491,19 @@
                 ? data.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
                 : '—';
             const tipo = escapeHtml(registro?.tipo || 'Movimentação');
+            // 08/12/2026: unidade em cada linha ("1 ROLO (20 M)") e o detalhe do ajuste/NF (services/historico_do_item.py).
+            const detalhe = registro?.detalhe ? `<div class="small text-muted">${escapeHtml(registro.detalhe)}</div>` : '';
             const quantidade = Number(registro?.quantidade ?? 0);
-            const quantidadeFmt = Number.isFinite(quantidade)
-                ? quantidade.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
-                : '0';
+            const quantidadeFmt = registro?.quantidade_texto
+                ? escapeHtml(registro.quantidade_texto)
+                : (Number.isFinite(quantidade)
+                    ? quantidade.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 })
+                    : '0');
             const responsavel = escapeHtml(registro?.responsavel || '—');
             return `
                 <tr>
                     <td>${dataFmt}</td>
-                    <td>${tipo}</td>
+                    <td>${tipo}${detalhe}</td>
                     <td>${quantidadeFmt}</td>
                     <td>${responsavel}</td>
                 </tr>

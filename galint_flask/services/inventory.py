@@ -50,6 +50,7 @@ from .inventory_engine import (
 )
 from .admin_stock_audit_sqlite import log_admin_stock_adjustment
 from .legacy_stock_normalizer import (
+    LINHA_ANTIGA,
     infer_packaging_measure,
     ignore_packaging_metadata_for_stock,
     is_packaging_unit_code,
@@ -4758,9 +4759,20 @@ class InventoryService:
                 quantity_base=quantity_base_preview,
             )
 
+        # 08/12/2026 (FITA ISOLANTE SCOTCH 20M): diz ao saldo antigo qual linha este movimento converte. A linha de
+        # `saidas`/`entradas` guarda só o número digitado (1 rolo = "1"); o saldo antigo passa a usar a quantidade
+        # convertida aqui (ver legacy_stock_normalizer.LINHA_ANTIGA). Toda saída espelhada vira uma linha de `saidas`;
+        # entrada só quando vem de _registrar_movimento (legacy_model "Entrada").
+        linha_antiga = None
+        if movement_type_norm == "saida":
+            linha_antiga = "saidas"
+        elif movement_type_norm in {"entrada", "devolucao"} and str((metadata or {}).get("legacy_model") or "") == "Entrada":
+            linha_antiga = "entradas"
+
         mirror_metadata = {
             "dual_write_active": True,
             "mirrored_from_legacy": True,
+            **({LINHA_ANTIGA: linha_antiga} if linha_antiga else {}),
             "legacy_payload": {
                 "nota_fiscal": payload.nota_fiscal,
                 "observacao": payload.observacao,
@@ -6935,6 +6947,15 @@ class InventoryService:
                 }
             )
 
+        if movimentos:
+            # Unidade em cada linha, ajustes e NF (08/12/2026, FITA ISOLANTE SCOTCH 20M): ver services/historico_do_item.py.
+            try:
+                from .historico_do_item import detalhar
+
+                detalhar(codigo_norm, movimentos, limit)
+            except Exception:
+                logger.exception("Falha ao detalhar o histórico do item %s", codigo_norm)
+
         if not movimentos:
             ledger_rows = (
                 StockMovement.query
@@ -7032,6 +7053,9 @@ class InventoryService:
                         return "Documento fiscal"
                     return "—"
 
+                from .historico_do_item import texto_do_razao
+
+                item_do_historico = db.session.get(Item, codigo_norm)
                 for row in ledger_rows:
                     movement_type = (row.movement_type or "").strip().lower()
                     label = movement_type_labels.get(movement_type, movement_type.title() or "Movimentação")
@@ -7041,6 +7065,7 @@ class InventoryService:
                             "id": row.id,
                             "tipo": label,
                             "quantidade": abs(float(row.quantity_base or 0.0)),
+                            "quantidade_texto": texto_do_razao(item_do_historico, row),
                             "data": row.created_at,
                             "responsavel": _resolve_ledger_responsavel(row, document_item),
                         }
