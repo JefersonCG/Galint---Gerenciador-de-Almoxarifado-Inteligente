@@ -66,6 +66,124 @@ def _format_loss_damage_description(*, kind: str, motivo: str, source: str, reco
     return f"Tipo: {_loss_damage_label(kind)} | Motivo: {motivo.strip()} | {source_label}:{int(record_id)}"
 
 
+# ---------------------------------------------------------------- o que fecha uma retirada (07/12/2026)
+#
+# Pedido do usuário: cada perda é a perda de uma retirada. Ele pega o ponteiro, devolve, pega de novo, perde, recebe
+# outro do estoque e perde de novo: são duas perdas, em datas e locais diferentes, e cada uma conta uma vez ("pega os
+# dados mais precisos, que é a mesma ferramenta, e as datas diferentes e os locais que são diferentes").
+#
+# Antes, qualquer evento do mesmo item e da mesma pessoa depois de uma saída a fechava. Quem estava com duas iguais e
+# perdia uma ficava com as duas fechadas como perdidas (a perda contava duas vezes e a outra sumia da ficha). Agora:
+# - a perda ou quebra fecha só a retirada dela: a gravada no registro (`saida:<id>` ou `retirada_ferramenta:<id>`;
+#   retirada do módulo que é cópia de uma saída vale pela saída) ou, no registro antigo sem vínculo, a última saída da
+#   ferramenta da pessoa antes da perda (a mesma da lista de perdas);
+# - a retirada do módulo que o registro da perda fechou (status "devolvida" com a descrição da perda) não conta como
+#   devolução das outras;
+# - devolução e reparo fecham como antes (a devolução do app vale para várias de uma vez).
+
+TIPOS_QUE_FECHAM = ("devolucao_ferramenta", "devolucao_material", "quebra_ferramenta", "reparo_ferramenta")
+MESMA_RETIRADA = timedelta(minutes=5)  # saída e retirada do módulo gravadas juntas (colaborador_extrato.MESMO_MOVIMENTO)
+
+
+def e_registro_de_perda(texto: str | None) -> bool:
+    """Descrição gravada pelo registro de perda ou quebra ("Tipo: Perdida | Motivo: ... | saida:12")."""
+    minusculo = str(texto or "").strip().lower()
+    return minusculo.startswith("tipo:") and "motivo:" in minusculo
+
+
+def vinculo_da_perda(descricao: str | None) -> tuple[str, int] | None:
+    """("saida" | "retirada_ferramenta", id) gravado na perda; None no registro antigo sem vínculo."""
+    lido = _parse_loss_damage_description(descricao)
+    origem, ident = lido.get("source"), str(lido.get("saida_id") or "").strip()
+    if origem in ("saida", "retirada_ferramenta") and ident.isdigit():
+        return str(origem), int(ident)
+    return None
+
+
+def dono_da_perda(evento: InventarioEvento) -> tuple[str, int] | None:
+    """A retirada a que pertence a perda ou quebra; None para devolução e reparo (e perda sem saída para achar)."""
+    if evento.tipo != "quebra_ferramenta":
+        return None
+    vinculo = vinculo_da_perda(evento.descricao)
+    if vinculo and vinculo[0] == "saida":
+        return vinculo
+    if vinculo:
+        retirada = db.session.get(RetiradaFerramenta, vinculo[1])
+        if retirada is None or retirada.data_retirada is None:
+            return vinculo
+        copia = (
+            db.session.query(Saida.id_saida)
+            .filter(
+                Saida.matricula == retirada.matricula,
+                Saida.codigo_item == retirada.codigo_item,
+                Saida.data_saida >= retirada.data_retirada - MESMA_RETIRADA,
+                Saida.data_saida <= retirada.data_retirada + MESMA_RETIRADA,
+            )
+            .order_by(Saida.data_saida.asc())
+            .first()
+        )
+        return ("saida", int(copia[0])) if copia else vinculo
+    ultima = (
+        db.session.query(Saida.id_saida)
+        .filter(
+            Saida.matricula == evento.matricula,
+            Saida.codigo_item == evento.codigo_item,
+            Saida.data_saida <= evento.data_evento,
+        )
+        .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+        .first()
+    )
+    return ("saida", int(ultima[0])) if ultima else None
+
+
+def evento_que_fecha(
+    matricula: str | None, codigo_item: str | None, data_base: datetime | None, *,
+    saida_id: int | None = None, retirada_id: int | None = None, mais_recente: bool = False,
+) -> InventarioEvento | None:
+    """O evento (devolução, perda, quebra ou reparo) que fecha esta retirada; None se ela segue aberta."""
+    if not matricula or not codigo_item or data_base is None:
+        return None
+    ordem = InventarioEvento.data_evento.desc() if mais_recente else InventarioEvento.data_evento.asc()
+    eventos = (
+        db.session.query(InventarioEvento)
+        .filter(
+            InventarioEvento.matricula == matricula,
+            InventarioEvento.codigo_item == codigo_item,
+            InventarioEvento.tipo.in_(TIPOS_QUE_FECHAM),
+            InventarioEvento.data_evento >= data_base,
+        )
+        .order_by(ordem, InventarioEvento.id_evento)
+        .all()
+    )
+    proprios = {("saida", saida_id), ("retirada_ferramenta", retirada_id)}
+    for evento in eventos:
+        dono = dono_da_perda(evento)
+        if dono is None or dono in proprios:
+            return evento
+    return None
+
+
+def retirada_devolvida_depois(matricula: str | None, codigo_item: str | None, data_base: datetime | None) -> int | None:
+    """Retirada do módulo devolvida (ou em reparo) depois da saída; a que o registro de perda fechou não conta."""
+    if not matricula or not codigo_item or data_base is None:
+        return None
+    fechadas = (
+        db.session.query(RetiradaFerramenta)
+        .filter(
+            RetiradaFerramenta.codigo_item == codigo_item,
+            RetiradaFerramenta.matricula == matricula,
+            RetiradaFerramenta.status.in_(["devolvida", "para_reparo"]),
+            RetiradaFerramenta.data_retirada >= data_base,
+        )
+        .order_by(RetiradaFerramenta.data_retirada.asc())
+        .all()
+    )
+    for retirada in fechadas:
+        if not (retirada.status == "devolvida" and e_registro_de_perda(retirada.observacao_devolucao)):
+            return int(retirada.id)
+    return None
+
+
 class ToolCustodyService:
     """Gerencia custódia de ferramentas por funcionário."""
 
@@ -557,22 +675,8 @@ class ToolCustodyService:
         active_tools = []
         
         for saida, item in saidas:
-            # Verificar se tem devolução registrada
-            devolucao = (
-                db.session.query(InventarioEvento)
-                .filter(
-                    InventarioEvento.matricula == matricula,
-                    InventarioEvento.codigo_item == saida.codigo_item,
-                    InventarioEvento.tipo.in_([
-                        "devolucao_ferramenta",
-                        "devolucao_material",
-                        "quebra_ferramenta",
-                        "reparo_ferramenta",
-                    ]),
-                    InventarioEvento.data_evento >= saida.data_saida,
-                )
-                .first()
-            )
+            # Devolução, reparo ou a perda/quebra DESTA saída (07/12/2026: a perda de outra não fecha esta).
+            devolucao = evento_que_fecha(matricula, saida.codigo_item, saida.data_saida, saida_id=saida.id_saida)
 
             # Compatibilidade (legado mobile): algumas devoluções antigas de ferramentas geravam
             # Entrada com NF = NULL. Isso não deve ser tratado como "adição" no histórico, mas
@@ -588,17 +692,8 @@ class ToolCustodyService:
                 .first()
             )
 
-            retirada_devolvida = (
-                db.session.query(RetiradaFerramenta.id)
-                .filter(
-                    RetiradaFerramenta.codigo_item == saida.codigo_item,
-                    RetiradaFerramenta.matricula == matricula,
-                    RetiradaFerramenta.status.in_(["devolvida", "para_reparo"]),
-                    RetiradaFerramenta.data_retirada >= saida.data_saida,
-                )
-                .first()
-            )
-            
+            retirada_devolvida = retirada_devolvida_depois(matricula, saida.codigo_item, saida.data_saida)
+
             if not devolucao and not entrada_legado and not retirada_devolvida:
                 days_in_use = (TimeService.now_db() - saida.data_saida).days
                 # Tratar NULL como 'temporaria' (getattr não trata None)
@@ -644,21 +739,7 @@ class ToolCustodyService:
         if "ferrament" not in str(item.categoria or "").lower():
             raise ValueError("Saída não é ferramenta")
 
-        devolucao = (
-            db.session.query(InventarioEvento.id_evento)
-            .filter(
-                InventarioEvento.matricula == saida.matricula,
-                InventarioEvento.codigo_item == saida.codigo_item,
-                InventarioEvento.tipo.in_([
-                    "devolucao_ferramenta",
-                    "devolucao_material",
-                    "quebra_ferramenta",
-                    "reparo_ferramenta",
-                ]),
-                InventarioEvento.data_evento >= saida.data_saida,
-            )
-            .first()
-        )
+        devolucao = evento_que_fecha(saida.matricula, saida.codigo_item, saida.data_saida, saida_id=saida.id_saida)
 
         entrada_legado = (
             db.session.query(Entrada.id_entrada)
@@ -671,16 +752,7 @@ class ToolCustodyService:
             .first()
         )
 
-        retirada_fechada = (
-            db.session.query(RetiradaFerramenta.id)
-            .filter(
-                RetiradaFerramenta.codigo_item == saida.codigo_item,
-                RetiradaFerramenta.matricula == saida.matricula,
-                RetiradaFerramenta.status.in_(["devolvida", "para_reparo"]),
-                RetiradaFerramenta.data_retirada >= saida.data_saida,
-            )
-            .first()
-        )
+        retirada_fechada = retirada_devolvida_depois(saida.matricula, saida.codigo_item, saida.data_saida)
 
         if devolucao or entrada_legado or retirada_fechada:
             raise ValueError("Ferramenta já não está ativa em custódia")
@@ -1000,24 +1072,12 @@ class ToolCustodyService:
         com `RetiradaFerramenta.id` (pode haver ids iguais em tabelas distintas).
         """
 
-        def _has_return_evidence(matricula: str, codigo_item: str, data_base: datetime) -> tuple[bool, int | None]:
-            devolucao_evento = (
-                db.session.query(InventarioEvento.id_evento)
-                .filter(
-                    InventarioEvento.matricula == matricula,
-                    InventarioEvento.codigo_item == codigo_item,
-                    InventarioEvento.tipo.in_(
-                        [
-                            "devolucao_ferramenta",
-                            "devolucao_material",
-                            "quebra_ferramenta",
-                            "reparo_ferramenta",
-                        ]
-                    ),
-                    InventarioEvento.data_evento >= data_base,
-                )
-                .first()
-            )
+        def _has_return_evidence(
+            matricula: str, codigo_item: str, data_base: datetime, *, saida_id: int | None = None,
+            retirada_id: int | None = None,
+        ) -> tuple[bool, int | None]:
+            # 07/12/2026: a perda de outra retirada da mesma ferramenta não é evidência de devolução desta.
+            devolucao_evento = evento_que_fecha(matricula, codigo_item, data_base, saida_id=saida_id, retirada_id=retirada_id)
             if devolucao_evento:
                 return True, None
 
@@ -1081,6 +1141,7 @@ class ToolCustodyService:
                 saida.matricula,
                 saida.codigo_item,
                 saida.data_saida,
+                saida_id=saida.id_saida,
             )
 
             # Se a devolução já foi registrada no estoque por outro caminho,
@@ -1205,6 +1266,7 @@ class ToolCustodyService:
             retirada.matricula,
             retirada.codigo_item,
             retirada.data_retirada,
+            retirada_id=retirada.id,
         )
         if has_evidence:
             observacao_final = observacao or "Devolução conciliada (já registrada no estoque)"
@@ -1295,15 +1357,11 @@ class ToolCustodyService:
                 .first()
             )
 
-        existing_event = (
-            db.session.query(InventarioEvento.id_evento)
-            .filter(
-                InventarioEvento.codigo_item == codigo_item,
-                InventarioEvento.matricula == matricula,
-                InventarioEvento.tipo.in_(["devolucao_ferramenta", "devolucao_material", "quebra_ferramenta", "reparo_ferramenta"]),
-                InventarioEvento.data_evento >= data_base,
-            )
-            .first()
+        # 07/12/2026: perdeu outra igual antes (outra retirada) não impede registrar a perda desta.
+        existing_event = evento_que_fecha(
+            matricula, codigo_item, data_base,
+            saida_id=saida_id if source_norm == "saida" else None,
+            retirada_id=saida_id if source_norm == "retirada_ferramenta" else None,
         )
         if existing_event:
             raise ValueError("Ferramenta já possui baixa ou ocorrência registrada")
@@ -1479,17 +1537,7 @@ class ToolCustodyService:
         saida_obj, item, usuario = saida
         
         # Verificar se já foi devolvida
-        devolucao = db.session.query(InventarioEvento).filter(
-            InventarioEvento.matricula == saida_obj.matricula,
-            InventarioEvento.codigo_item == saida_obj.codigo_item,
-            InventarioEvento.tipo.in_([
-                "devolucao_ferramenta",
-                "devolucao_material",
-                "quebra_ferramenta",
-                "reparo_ferramenta",
-            ]),
-            InventarioEvento.data_evento >= saida_obj.data_saida,
-        ).first()
+        devolucao = evento_que_fecha(saida_obj.matricula, saida_obj.codigo_item, saida_obj.data_saida, saida_id=saida_obj.id_saida)
         
         if devolucao:
             raise ValueError("Ferramenta já foi devolvida")

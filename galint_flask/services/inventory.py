@@ -5474,18 +5474,22 @@ class InventoryService:
             "devolucao",
         ]
 
+        from .tool_custody_service import dono_da_perda  # import local: tool_custody_service importa este módulo
+
         active_quantity = 0
-        for _, data_saida, quantidade in saidas:
-            devolucao = (
-                db.session.query(InventarioEvento.id_evento)
+        for id_saida, data_saida, quantidade in saidas:
+            fechamentos = (
+                db.session.query(InventarioEvento)
                 .filter(
                     InventarioEvento.codigo_item == codigo_item,
                     InventarioEvento.matricula == matricula,
                     InventarioEvento.tipo.in_(tipos_fechamento),
                     InventarioEvento.data_evento >= data_saida,
                 )
-                .first()
+                .all()
             )
+            # 07/12/2026: a perda/quebra de outra saída do mesmo item não fecha esta (mesma regra da ficha).
+            devolucao = any(dono_da_perda(evento) in (None, ("saida", id_saida)) for evento in fechamentos)
             if not devolucao:
                 active_quantity += self._normalize_tool_withdrawal_quantity(quantidade)
 

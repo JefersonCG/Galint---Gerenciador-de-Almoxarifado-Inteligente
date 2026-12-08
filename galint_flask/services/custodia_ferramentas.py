@@ -9,7 +9,10 @@ fotos das ferramentas. e coloque valores de tudo de cada mês redondo, isso dura
 Uma linha (`Custodia`) por retirada de ferramenta, com o desfecho dela:
 - saída (`saidas`) de item da categoria Ferramentas: fecha com o primeiro destes, do mesmo item e da mesma pessoa, depois
   dela: devolução, quebra/perda ou reparo (`inventario_eventos`), entrada antiga sem NF do app, ou retirada do módulo de
-  Ferramentas devolvida. É a regra da ficha (`_get_active_tools_for_employee`), então "em posse" bate com ela;
+  Ferramentas devolvida. É a regra da ficha (`_get_active_tools_for_employee`), então "em posse" bate com ela. Desde
+  07/12/2026 a perda ou quebra fecha só a retirada dela (`tool_custody_service.dono_da_perda`): duas perdas da mesma
+  ferramenta em datas e locais diferentes são duas perdas, e um registro de perda não fecha a outra igual que a pessoa
+  ainda tem; a retirada do módulo fechada pelo registro da perda não conta como devolução;
 - retirada pelo módulo de Ferramentas (`retiradas_ferramentas`) sem saída do mesmo item em até 5 minutos (metade delas
   tem a saída gravada junto; a mesma regra do extrato): o desfecho é o status dela. Aberta conta como em posse, como na
   custódia diária do Dashboard, a não ser que o mesmo item já esteja em posse pela saída ou que seja permanente (cópia
@@ -40,7 +43,7 @@ from ..utils.formatters import format_currency_br
 from ..utils.time_service import TimeService
 from .colaborador_extrato import MESMO_MOVIMENTO, valor_unitario
 from .registros_de_teste import MARCADOR
-from .tool_custody_service import ToolCustodyService, _parse_loss_damage_description
+from .tool_custody_service import ToolCustodyService, _parse_loss_damage_description, e_registro_de_perda, vinculo_da_perda
 
 ATRASO_DIAS = 30  # diária aberta há mais de 30 dias = atrasada (mesma regra da ficha)
 TIPOS_QUE_FECHAM = ("devolucao_ferramenta", "devolucao_material", "quebra_ferramenta", "reparo_ferramenta")
@@ -128,6 +131,7 @@ class Fechamento:
     quando: datetime | None  # data do desfecho
     situacao: str
     observacao: str = ""
+    dono: tuple[str, int] | None = None  # perda/quebra: a retirada dela ("saida" | "retirada_ferramenta", id)
 
 
 @dataclass
@@ -251,16 +255,48 @@ def carregar(agora: datetime | None = None, matricula: str | None = None) -> lis
     matriculas = {s.matricula for s in saidas} | {r.matricula for r in retiradas}
     usuarios = {u.matricula: u for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
 
+    # Dono de cada perda/quebra, como `tool_custody_service.dono_da_perda`, sem consulta por evento.
+    saidas_do_par: dict[tuple[str, str], list[Saida]] = defaultdict(list)
+    for saida in saidas:
+        if saida.data_saida is not None:
+            saidas_do_par[(saida.matricula, saida.codigo_item)].append(saida)
+    for lista in saidas_do_par.values():
+        lista.sort(key=lambda s: (s.data_saida, s.id_saida))
+    retirada_por_id = {r.id: r for r in retiradas}
+
+    def _dono(evento: InventarioEvento) -> tuple[str, int] | None:
+        if evento.tipo != "quebra_ferramenta":
+            return None
+        vinculo = vinculo_da_perda(evento.descricao)
+        if vinculo and vinculo[0] == "saida":
+            return vinculo
+        if vinculo:
+            retirada = retirada_por_id.get(vinculo[1])
+            if retirada is not None and retirada.data_retirada is not None:
+                for saida in saidas_do_par.get((retirada.matricula, retirada.codigo_item), ()):
+                    if abs(saida.data_saida - retirada.data_retirada) <= MESMO_MOVIMENTO:
+                        return "saida", saida.id_saida  # perda gravada na cópia da saída
+            return vinculo
+        antes = [s for s in saidas_do_par.get((evento.matricula, evento.codigo_item), ()) if s.data_saida <= evento.data_evento]
+        return ("saida", antes[-1].id_saida) if antes else None
+
     fechamentos: dict[tuple[str, str], list[Fechamento]] = defaultdict(list)
+    perda_da_retirada: dict[int, Fechamento] = {}
     for evento in eventos:
-        fechamentos[(evento.matricula, evento.codigo_item)].append(Fechamento(
+        fecho = Fechamento(
             evento.data_evento, evento.data_evento, _situacao_do_evento(evento), str(evento.descricao or ""),
-        ))
+            dono=_dono(evento),
+        )
+        fechamentos[(evento.matricula, evento.codigo_item)].append(fecho)
+        if fecho.dono and fecho.dono[0] == "retirada_ferramenta":
+            perda_da_retirada.setdefault(fecho.dono[1], fecho)
     for entrada in entradas_sem_nf:
         fechamentos[(entrada.matricula, entrada.codigo_item)].append(Fechamento(
             entrada.data_entrada, entrada.data_entrada, "devolvida", "Devolução pelo app (entrada sem NF)",
         ))
     for retirada in retiradas:
+        if retirada.status == "devolvida" and e_registro_de_perda(retirada.observacao_devolucao):
+            continue  # fechada pelo registro de uma perda: não é devolução das outras
         if retirada.status in ("devolvida", "para_reparo") and retirada.data_retirada is not None:
             fechamentos[(retirada.matricula, retirada.codigo_item)].append(Fechamento(
                 retirada.data_retirada, retirada.data_devolucao or retirada.data_retirada,
@@ -291,7 +327,10 @@ def carregar(agora: datetime | None = None, matricula: str | None = None) -> lis
     for saida in saidas:
         par = (saida.matricula, saida.codigo_item)
         saidas_por_par[par].append(saida.data_saida)
-        candidatos = [f for f in fechamentos.get(par, ()) if saida.data_saida and f.referencia >= saida.data_saida]
+        candidatos = [
+            f for f in fechamentos.get(par, ())
+            if saida.data_saida and f.referencia >= saida.data_saida and f.dono in (None, ("saida", saida.id_saida))
+        ]
         fecho = min(candidatos, key=lambda f: f.quando or f.referencia) if candidatos else None
         tipo = _tipo_da_saida(saida)
         if fecho is None and tipo == "diaria":
@@ -317,7 +356,11 @@ def carregar(agora: datetime | None = None, matricula: str | None = None) -> lis
         permanente = ToolCustodyService.is_permanent_custody(
             local_servico=retirada.local_servico, observacao=retirada.observacao,
         )
-        if retirada.status in ("em_uso", "atrasada"):
+        perda = perda_da_retirada.get(retirada.id)
+        if perda is not None:
+            # Perda/quebra registrada nesta retirada do módulo: o status dela fica "devolvida", mas foi perda.
+            situacao, quando = perda.situacao, perda.quando
+        elif retirada.status in ("em_uso", "atrasada"):
             if par in diarias_em_posse:
                 continue  # o Dashboard também mostra uma só
             if permanente:
@@ -334,7 +377,7 @@ def carregar(agora: datetime | None = None, matricula: str | None = None) -> lis
             origem="retirada_ferramenta", registro=retirada.id, quantidade=float(retirada.quantidade or 0),
             tipo="permanente" if permanente else "diaria", local=_local(retirada.local_servico),
             retirada_em=retirada.data_retirada, situacao=situacao, desfecho_em=quando,
-            desfecho_obs=str(retirada.observacao_devolucao or retirada.observacao_reparo or ""),
+            desfecho_obs=perda.observacao if perda is not None else str(retirada.observacao_devolucao or retirada.observacao_reparo or ""),
         ))
 
     linhas.sort(key=lambda c: (c.retirada_em or datetime.min, c.registro))

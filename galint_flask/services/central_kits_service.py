@@ -10,7 +10,7 @@ from ..extensions import db
 from ..models import Entrada, InventarioEvento, Item, Saida, Usuario
 from ..utils.time_service import TimeService
 from .inventory import MovimentoPayload, inventory_service
-from .tool_custody_service import ToolCustodyService
+from .tool_custody_service import ToolCustodyService, evento_que_fecha
 
 
 class CentralKitsService:
@@ -201,21 +201,14 @@ class CentralKitsService:
         return any(hint in persona for hint in cls._ALLOWED_EMPLOYEE_HINTS)
 
     @classmethod
-    def _find_close_event(cls, matricula: str | None, codigo_item: str | None, data_base: datetime | None) -> dict[str, Any] | None:
+    def _find_close_event(
+        cls, matricula: str | None, codigo_item: str | None, data_base: datetime | None, saida_id: int | None = None,
+    ) -> dict[str, Any] | None:
         if not matricula or not codigo_item or data_base is None:
             return None
 
-        evento = (
-            db.session.query(InventarioEvento)
-            .filter(
-                InventarioEvento.matricula == matricula,
-                InventarioEvento.codigo_item == codigo_item,
-                InventarioEvento.tipo.in_(cls._CLOSE_EVENT_TYPES),
-                InventarioEvento.data_evento >= data_base,
-            )
-            .order_by(InventarioEvento.data_evento.desc())
-            .first()
-        )
+        # 07/12/2026: a perda/quebra de outra retirada do mesmo item não fecha esta (mesma regra da ficha).
+        evento = evento_que_fecha(matricula, codigo_item, data_base, saida_id=saida_id, mais_recente=True)
         if evento is not None:
             return {
                 "tipo": evento.tipo,
@@ -365,7 +358,7 @@ class CentralKitsService:
         for saida, item in saidas:
             if not cls._is_eligible_item(item):
                 continue
-            if cls._find_close_event(saida.matricula, saida.codigo_item, saida.data_saida):
+            if cls._find_close_event(saida.matricula, saida.codigo_item, saida.data_saida, saida.id_saida):
                 continue
             active_items.append(cls._build_item_payload(saida, item))
 
