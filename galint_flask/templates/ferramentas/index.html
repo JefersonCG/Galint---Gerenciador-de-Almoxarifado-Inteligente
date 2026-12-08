@@ -69,6 +69,8 @@
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
                     {% if endpoint_exists('ferramentas.custodia_pdf') %}
                     <button type="submit" class="btn btn-outline-primary" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Cartões, pizzas, fotos, mais e menos usadas, perdas e atrasos"><i class="bi bi-pie-chart me-1"></i>Completo (fotos e gráficos)</button>
+                    {% endif %}
+                    {% if endpoint_exists('ferramentas.custodia_xlsx') %}
                     <button type="submit" class="btn btn-outline-success" formaction="{{ url_for('ferramentas.custodia_xlsx') }}" title="Abas do coletivo e de cada colaborador, com fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
                     {% endif %}
                     <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório</button>
@@ -257,7 +259,9 @@
         <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
         {% if pode_gerir %}
         <button class="btn btn-outline-primary" type="submit" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Relatório com fotos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
+        {% if endpoint_exists('ferramentas.custodia_xlsx') %}
         <button class="btn btn-outline-success" type="submit" formaction="{{ url_for('ferramentas.custodia_xlsx') }}" title="Excel com abas: coletivo, cada colaborador, fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+        {% endif %}
         {% endif %}
     </form>
 
@@ -275,7 +279,7 @@
                 <tr class="{{ 'table-danger' if col.ex_funcionario else '' }}">
                     <td>
                         <a class="ferr-colaborador-ficha" href="{{ url_for('tool_custody.employee_detail', matricula=col.matricula) }}" data-workspace-skip="1"
-                           data-cus-resumo="{{ url_for('ferramentas.custodia_colaborador_resumo', matricula=col.matricula, de=c.inicio.isoformat(), ate=c.fim.isoformat()) }}" title="Bolsa, custódias, perdas e valores">
+                           {% if endpoint_exists('ferramentas.custodia_colaborador_resumo') %}data-cus-resumo="{{ url_for('ferramentas.custodia_colaborador_resumo', matricula=col.matricula, de=c.inicio.isoformat(), ate=c.fim.isoformat()) }}" {% endif %}title="Bolsa, custódias, perdas e valores">
                             {% if col.ex_funcionario %}<strong class="text-danger">X {{ col.nome }}</strong> <small class="text-danger">Ex-funcionário</small>{% else %}<strong>{{ col.nome }}</strong>{% endif %}
                             <span class="gf-muted">{{ col.matricula }}</span>
                         </a>

@@ -402,7 +402,9 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
                 <button type="submit" class="btn btn-outline-primary" formaction="{{ url_for('ferramentas.custodia_pdf') }}"><i class="bi bi-pie-chart me-1"></i>Completo (fotos e gráficos)</button>
+                {% if endpoint_exists('ferramentas.custodia_xlsx') %}
                 <button type="submit" class="btn btn-outline-success" formaction="{{ url_for('ferramentas.custodia_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</button>
+                {% endif %}
                 <button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-pdf me-1"></i>Gerar relatório individual</button>
             </div>
         </form>
