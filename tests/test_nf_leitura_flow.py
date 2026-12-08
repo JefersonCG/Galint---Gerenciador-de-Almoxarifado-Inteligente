@@ -497,3 +497,33 @@ def test_missing_selected_item_explains_which_nf_line_and_how_to_fix(client):
     assert "código na NF: 7891234567895" in message and "ITEM-REMOVIDO" in message
     assert "Item novo (pré-cadastro)" in message
     assert NFLeitura.query.filter_by(id=reading.id).one().status == "lida"
+
+
+def test_discarded_reading_goes_back_to_the_list_with_the_reason(client):
+    """08/12/2026: a leitura 61 da NF 2057 foi descartada e relida (62, lançada); o "Voltar" do navegador reabriu
+    /nf/leitura/61 e caiu na página de erro 404. Agora volta para a lista com o motivo."""
+    first = _send_sample(client)
+    first_id = first.id
+    client.post(f"/nf/leitura/{first_id}/descartar")
+    _flashes(client)  # limpa
+
+    back = client.get(f"/nf/leitura/{first_id}")
+    assert back.status_code == 302 and back.headers["Location"].endswith("/nf/leitura/")
+    messages = _flashes(client)
+    assert any(message.startswith("Leitura descartada em ") for message in messages), messages
+
+    second = _send_sample(client)
+    client.post(f"/nf/leitura/{second.id}/lancar", data=_launch_form(second))
+    _flashes(client)
+    again = client.get(f"/nf/leitura/{first_id}")
+    assert again.status_code == 302
+    messages = _flashes(client)
+    assert any("A NF 12345 já foi lançada em " in message for message in messages), messages
+
+    # descartar de novo (duplo clique) também volta para a lista, sem erro
+    assert client.post(f"/nf/leitura/{first_id}/descartar").status_code == 302
+    missing = client.get("/nf/leitura/999999")
+    assert missing.status_code == 302
+    assert "A leitura 999999 não existe." in _flashes(client)
+    # o arquivo de uma leitura descartada segue fora do ar
+    assert client.get(f"/nf/leitura/{first_id}/arquivo").status_code == 404

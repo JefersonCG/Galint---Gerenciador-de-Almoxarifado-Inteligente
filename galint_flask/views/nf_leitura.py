@@ -46,11 +46,44 @@ def _user_id() -> str | None:
     return getattr(current_user, "matricula", None) or getattr(current_user, "id", None)
 
 
-def _get_reading(reading_id: int) -> NFLeitura:
+def _get_reading(reading_id: int, *, voltar_para_lista: bool = True) -> NFLeitura:
+    """Leitura que ainda vale. Descartada ou inexistente volta para a lista com o motivo (08/12/2026: a leitura 61 da
+    NF 2057 foi descartada e relida; o "Voltar" do navegador reabriu /nf/leitura/61 e mostrou a página de erro 404).
+    As rotas do arquivo (Ver/Imprimir) seguem com 404."""
     reading = db.session.get(NFLeitura, reading_id)
     if reading is None or reading.status == "descartada":
-        abort(404)
+        if not voltar_para_lista:
+            abort(404)
+        flash(_motivo_leitura_indisponivel(reading_id, reading), "warning")
+        abort(redirect(url_for("nf_leitura.index")))
     return reading
+
+
+def _quando(momento) -> str:
+    return momento.strftime("%d/%m/%Y às %H:%M") if momento else ""
+
+
+def _motivo_leitura_indisponivel(reading_id: int, reading: NFLeitura | None) -> str:
+    if reading is None:
+        return f"A leitura {reading_id} não existe."
+    texto = f"Leitura descartada em {_quando(reading.atualizado_em)}." if reading.atualizado_em else "Leitura descartada."
+    numero = str(reading.numero_documento or "").strip()
+    if not numero:
+        return texto
+    outra = (
+        NFLeitura.query.filter(
+            NFLeitura.numero_documento == numero,
+            NFLeitura.id != reading.id,
+            NFLeitura.status.in_(("lancada", "arquivada", "lida")),
+        )
+        .order_by(NFLeitura.id.desc())
+        .first()
+    )
+    if outra is None:
+        return texto
+    if outra.status == "lida":
+        return f"{texto} A NF {numero} está na lista, pronta para conferir."
+    return f"{texto} A NF {numero} já foi lançada em {_quando(outra.atualizado_em)}."
 
 
 def _parse_iso(value: str | None) -> date | None:
@@ -277,7 +310,7 @@ def descartar(reading_id: int):
 def _reading_with_file(reading_id: int) -> NFLeitura:
     """Arquivo da leitura: o administrador vê todos; os outros, só a NF física de um documento, que já
     aparece para eles em Documentos Fiscais."""
-    reading = _get_reading(reading_id)
+    reading = _get_reading(reading_id, voltar_para_lista=False)
     is_proof = reading.status in service.PROOF_STATUSES and reading.documento_id
     if not (bool(getattr(current_user, "is_admin", False)) or is_proof):
         abort(403)
