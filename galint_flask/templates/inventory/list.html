@@ -84,7 +84,8 @@
 </div>
 
 {# Itens zerados (26/11/2026): fora da busca e das categorias; aqui com NFs, datas de entrada e "+ PROJEÇÃO".
-   Na mesma janela, os itens com saída contada duas vezes (services/saida_dobrada.py) e a correção. #}
+   Desde 08/12/2026 uma lista só, sem abas: zerados, saída em dobro (services/saida_dobrada.py), embalagem
+   (services/embalagens_conferir.py) e saldo a conferir (services/saldo_a_conferir.py), com as opções do que fazer. #}
 <style>
     #zeroItemsModal .zero-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid rgba(148, 163, 184, 0.22); }
     #zeroItemsModal .zero-thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #fff; }
@@ -93,10 +94,16 @@
     #zeroItemsModal .zero-meta { font-size: 0.78rem; opacity: 0.75; }
     #zeroItemsModal .zero-chip { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(148, 163, 184, 0.18); margin: 2px 4px 0 0; white-space: nowrap; }
     #zeroItemsModal .zero-chip--dobro { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+    #zeroItemsModal .zero-chip--feito { background: rgba(22, 163, 74, 0.16); color: #15803d; }
+    #zeroItemsModal .zero-row--feito { opacity: 0.7; }
     #zeroItemsModal .zero-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
     #zeroItemsModal .zero-saldo { font-weight: 800; min-width: 64px; text-align: right; }
     #zeroItemsModal .zero-saldo--neg { color: #dc2626; }
-    @media (max-width: 576px) { #zeroItemsModal .zero-row { grid-template-columns: 44px minmax(0, 1fr); } #zeroItemsModal .zero-actions { grid-column: 1 / -1; justify-content: flex-start; } }
+    #zeroItemsModal .zero-count { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; padding: 2px 0; }
+    #zeroItemsModal .zero-count input { width: 92px; }
+    #zeroItemsModal .zero-count-label { font-size: 0.8rem; font-weight: 700; }
+    #zeroItemsModal .zero-count-erro { width: 100%; text-align: right; color: #dc2626; font-size: 0.78rem; font-weight: 700; }
+    @media (max-width: 576px) { #zeroItemsModal .zero-row { grid-template-columns: 44px minmax(0, 1fr); } #zeroItemsModal .zero-actions { grid-column: 1 / -1; justify-content: flex-start; } #zeroItemsModal .zero-count { justify-content: flex-start; } #zeroItemsModal .zero-count-erro { text-align: left; } }
 </style>
 <div class="modal fade" id="zeroItemsModal" tabindex="-1" aria-labelledby="zeroItemsModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl">
@@ -107,14 +114,14 @@
             </div>
             <div class="modal-body pt-2">
                 <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
-                    <div class="btn-group btn-group-sm" role="group" aria-label="Lista">
-                        <button type="button" class="btn btn-outline-danger active" data-zero-tab="zerados">ZERADOS <span data-zero-count="zerados"></span></button>
-                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="dobradas">SAÍDA EM DOBRO <span data-zero-count="dobradas"></span></button>
-                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="embalagens">EMBALAGEM <span data-zero-count="embalagens"></span></button>
-                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="conferir">SALDO A CONFERIR <span data-zero-count="conferir"></span></button>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="O que fazer">
+                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="corrigir">CORRIGIR <span data-zero-count></span></button>
+                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="contar">CONTAR <span data-zero-count></span></button>
+                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="editar">EDITAR <span data-zero-count></span></button>
+                        <button type="button" class="btn btn-outline-danger active" data-zero-opcao="zerados">ZERADOS <span data-zero-count></span></button>
                     </div>
                     <input class="form-control form-control-sm flex-grow-1" type="search" id="zeroItemsSearch" placeholder="BUSCAR" autocomplete="off" style="max-width: 360px;">
-                    <button type="button" class="btn btn-sm btn-danger d-none" id="zeroEmbFixAll">CORRIGIR TODOS <span></span></button>
+                    <button type="button" class="btn btn-sm btn-danger d-none" id="zeroEmbFixAll">CORRIGIR UNIDADES <span></span></button>
                 </div>
                 <div id="zeroItemsStatus" class="small text-muted"></div>
                 <div id="zeroItemsList"></div>
@@ -9637,8 +9644,13 @@
         const badgeEl = document.getElementById('zeroItemsBadge');
         if (!modalEl || !listEl) return;
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-        const tabs = Array.from(modalEl.querySelectorAll('[data-zero-tab]'));
-        const state = { tab: 'zerados', data: null, loading: null };
+        // 08/12/2026, pedido do usuário: "fazer tudo que está nas abas em um único modal, sem tanta aba pra navegar...
+        // só escolhemos as opções do que vamos fazer e fazemos e corrigimos". Uma lista só: cada item aparece uma vez,
+        // com todos os problemas (zerado, saída em dobro, embalagem, saldo a conferir) e os botões do que dá para
+        // fazer. No topo, as opções (CORRIGIR, CONTAR, EDITAR, ZERADOS) ligam e desligam juntas. O que foi feito fica
+        // na linha com "✓" (antes o CORRIGIR da embalagem recarregava a lista e o item sumia sem dizer o que houve).
+        const opcoes = Array.from(modalEl.querySelectorAll('[data-zero-opcao]'));
+        const state = { data: null, loading: null, contagem: null, sujo: false, ligadas: new Set(opcoes.map((b) => b.dataset.zeroOpcao)), feitos: new Map(), ordem: new Map() };
 
         const localZeros = () => items.filter(isZeroItem).map((item) => ({
             codigo: item.codigo, descricao: item.descricao, categoria: item.categoria, saldo: Number(item.saldo || 0),
@@ -9671,8 +9683,7 @@
                 } catch (error) {
                     state.data = { zerados: localZeros(), dobradas: [], pode_corrigir: false, pode_projetar: canEditItems, offline: true };
                 }
-                // Aba EMBALAGEM (07/12/2026): unidade do estoque em desacordo com o cadastro. Sem a rota (antes de
-                // religar o servidor), a aba fica escondida.
+                // Embalagem (07/12/2026): unidade do estoque em desacordo com o cadastro. Sem a rota, fica de fora.
                 try {
                     const response = await fetch('/itens/api/embalagens-conferir', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
                     const payload = await readJsonResponse(response);
@@ -9689,9 +9700,8 @@
             return state.loading;
         };
 
-        // Aba SALDO A CONFERIR (08/12/2026): itens que precisam de contagem, com CONTAR. A conta roda no servidor em
-        // segundo plano; enquanto não fica pronta ("pronto": false), a aba mostra "..." e pergunta de novo em 4 s.
-        // Sem a rota (antes de religar), a aba fica escondida.
+        // Saldo a conferir (08/12/2026): a conta roda no servidor em segundo plano; enquanto não fica pronta
+        // ("pronto": false), o CONTAR mostra "..." e pergunta de novo em 4 s. Sem a rota, fica de fora.
         const loadConferir = async (data) => {
             try {
                 const response = await fetch('/itens/api/saldo-a-conferir', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -9713,121 +9723,289 @@
             }
         };
 
-        const embalagemHtml = (entry) => {
-            const saldo = Number(entry.saldo || 0);
-            const fator = Number(entry.fator || 0);
-            const emEmbalagem = fator > 0 && entry.embalagem ? ` = ${fmtNum(saldo / fator)} ${entry.embalagem}` : '';
-            const chips = (entry.motivos || []).map((m) => `<span class="zero-chip zero-chip--dobro">${escapeHtml(m.texto)}</span>`).join('');
-            const emb = entry.embalagem ? `<span class="zero-chip">${escapeHtml(entry.embalagem)}${fator > 0 ? ` ${escapeHtml(fmtNum(fator))}` : ''}</span>` : '';
-            let acao = '';
-            if (entry.acao === 'corrigir' && state.data?.pode_corrigir_unidade) {
-                acao = `<button type="button" class="btn btn-sm btn-danger" data-emb-fix="${escapeHtml(entry.codigo)}">CORRIGIR</button>`;
-            } else if (entry.acao === 'editar') {
-                acao = `<a class="btn btn-sm btn-outline-primary" href="/itens/${encodeURIComponent(entry.codigo)}/editar">EDITAR</a>`;
-            } else if (entry.acao === 'contar' && typeof window.galintTryOpenStockCountModal === 'function') {
-                acao = `<button type="button" class="btn btn-sm btn-outline-danger" data-emb-count="${escapeHtml(entry.codigo)}">CONTAR</button>`;
+        // Um registro por item, com os problemas que ainda faltam e o que já foi feito nesta janela.
+        const juntar = () => {
+            const data = state.data || {};
+            const mapa = new Map();
+            const pegar = (e) => {
+                const codigo = String(e.codigo);
+                if (!mapa.has(codigo)) {
+                    mapa.set(codigo, { codigo, descricao: e.descricao, categoria: e.categoria, marca: e.marca, foto_path: e.foto_path, ultima_edicao_em: e.ultima_edicao_em, zerado: null, dobro: null, embalagem: null, conferir: null });
+                }
+                const m = mapa.get(codigo);
+                m.foto_path = m.foto_path || e.foto_path;
+                m.ultima_edicao_em = m.ultima_edicao_em || e.ultima_edicao_em;
+                return m;
+            };
+            state.feitos.forEach((feito) => { pegar(feito.item); });
+            (data.zerados || []).forEach((e) => { const m = pegar(e); m.zerado = e; if (e.dobro) m.dobro = e; });
+            (data.dobradas || []).forEach((e) => { const m = pegar(e); if (!m.dobro) m.dobro = e; });
+            (data.embalagens || []).forEach((e) => { pegar(e).embalagem = e; });
+            (data.conferir || []).forEach((e, i) => { const m = pegar(e); m.conferir = e; m.ordemConferir = i; });
+            mapa.forEach((m) => {
+                if (!state.ordem.has(m.codigo)) {
+                    // embalagem e saída em dobro primeiro (correção rápida), depois a ordem do saldo a conferir, zerados no fim
+                    const faixa = m.embalagem ? 0 : (m.dobro ? 1 : (m.conferir ? 2 : 3));
+                    state.ordem.set(m.codigo, faixa * 100000 + (m.conferir ? m.ordemConferir : 99999));
+                }
+            });
+            return Array.from(mapa.values()).sort((a, b) => (state.ordem.get(a.codigo) - state.ordem.get(b.codigo))
+                || String(a.descricao || '').localeCompare(String(b.descricao || ''), 'pt-BR'));
+        };
+
+        const acoesDo = (m) => {
+            const acoes = new Set();
+            if (m.dobro || m.embalagem?.acao === 'corrigir') acoes.add('corrigir');
+            if (m.embalagem?.acao === 'editar') acoes.add('editar');
+            if (m.conferir || m.embalagem?.acao === 'contar') acoes.add('contar');
+            if (m.zerado) acoes.add('zerados');
+            return acoes;
+        };
+
+        const feito = (m, texto) => {
+            const registro = state.feitos.get(m.codigo) || { item: { codigo: m.codigo, descricao: m.descricao, categoria: m.categoria, foto_path: m.foto_path, ultima_edicao_em: m.ultima_edicao_em }, textos: [] };
+            registro.textos.push(texto);
+            state.feitos.set(m.codigo, registro);
+            state.sujo = true;
+        };
+        const tirar = (chave, codigo) => {
+            if (Array.isArray(state.data?.[chave])) state.data[chave] = state.data[chave].filter((e) => String(e.codigo) !== String(codigo));
+        };
+        const acharItem = (codigo) => juntar().find((m) => m.codigo === String(codigo));
+
+        // CONTAR na própria linha (08/12/2026, pedido do usuário: "abrir no mesmo modal, junto ao item, a opção de
+        // colocar os valores contados e aplicar ali mesmo sem fechar o modal"). Mesmas rotas do modal Contagem física
+        // (static/js/stock-count-modal.js): lê o item (embalagem e unidade) e grava a contagem.
+        const buscaTopo = document.getElementById('topbar-item-search');
+        const contagemLookupUrl = buscaTopo?.dataset.stockCountLookupUrl || '/itens/api/conferencia-estoque/item';
+        const contagemAjusteUrl = buscaTopo?.dataset.stockCountAdjustUrlTemplate || '/itens/api/conferencia-estoque/item/__CODIGO__/ajuste';
+        const contagemAberta = (m) => Boolean(state.contagem) && String(state.contagem.codigo) === String(m.codigo);
+
+        const contagemHtml = (m) => {
+            if (!contagemAberta(m)) return '';
+            const c = state.contagem;
+            if (c.carregando) return '<div class="zero-count"><span class="zero-count-label">CARREGANDO...</span></div>';
+            const erro = c.erro ? `<div class="zero-count-erro">${escapeHtml(String(c.erro).toUpperCase())}</div>` : '';
+            const item = c.item;
+            if (!item) return `<div class="zero-count">${erro}</div>`;
+            if (item.pre_cadastro_pendente || item.pode_ajustar === false) {
+                const aviso = item.pre_cadastro_pendente ? 'PRÉ-CADASTRO PENDENTE' : 'SEM PERMISSÃO PARA ALTERAR O ESTOQUE';
+                return `<div class="zero-count"><span class="zero-count-label">${aviso}</span></div>`;
             }
+            const input = item.input || {};
+            const passo = input.internal_allow_decimal ? 'any' : '1';
+            const unidade = String(input.internal_unit_display || item.unidade || 'un').toUpperCase();
+            const campo = (nome, passoCampo) =>
+                `<input class="form-control form-control-sm" type="number" min="0" step="${passoCampo}" inputmode="decimal" data-count-field="${nome}" value="${escapeHtml(c[nome] ?? '')}">`;
+            const campos = input.supports_packaging
+                ? `${campo('pacotes', '1')}<span class="zero-count-label">${escapeHtml(String(input.package_plural || 'embalagens').toUpperCase())} +</span>`
+                    + `${campo('soltas', passo)}<span class="zero-count-label">${escapeHtml(unidade)}</span>`
+                    + (input.package_content_display ? `<span class="zero-chip">${escapeHtml(String(input.package_content_display).toUpperCase())}</span>` : '')
+                : `${campo('quantidade', passo)}<span class="zero-count-label">${escapeHtml(unidade)}</span>`;
             return `
-                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
-                    <div class="zero-thumb zero-thumb--empty"><i class="bi bi-box-seam"></i></div>
-                    <div class="min-w-0">
-                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
-                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
-                        <div>${emb}${chips}</div>
-                    </div>
-                    <div class="zero-actions">
-                        <span class="zero-saldo${saldo < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(`${fmtNum(saldo)} ${entry.unidade || ''}${emEmbalagem}`)}</span>
-                        ${acao}
-                    </div>
+                <div class="zero-count">
+                    ${campos}
+                    <button type="button" class="btn btn-sm btn-primary" data-count-apply${c.salvando ? ' disabled' : ''}>${c.salvando ? 'SALVANDO...' : 'APLICAR'}</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-count-cancel>CANCELAR</button>
+                    ${erro}
                 </div>`;
         };
 
-        const conferirHtml = (entry) => {
-            const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
-            const tela = Number(entry.tela || 0);
-            const provavel = entry.provavel_texto ? `<span class="zero-chip">PROVÁVEL ${escapeHtml(String(entry.provavel_texto).toUpperCase())}</span>` : '';
-            const contagem = entry.ultima_contagem ? `<span class="zero-chip">CONTADO ${escapeHtml(fmtDate(entry.ultima_contagem))}</span>` : '';
-            const contar = state.data?.pode_contar && typeof window.galintTryOpenStockCountModal === 'function'
-                ? `<button type="button" class="btn btn-sm btn-outline-danger" data-conf-count="${escapeHtml(entry.codigo)}">CONTAR</button>` : '';
-            return `
-                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
-                    ${photo ? `<img class="zero-thumb" src="${escapeHtml(photo)}" alt="" loading="lazy">` : '<div class="zero-thumb zero-thumb--empty"><i class="bi bi-box"></i></div>'}
-                    <div class="min-w-0">
-                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
-                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
-                        <div><span class="zero-chip zero-chip--dobro">${escapeHtml(entry.motivo_texto || '')}</span>${provavel}${contagem}</div>
-                    </div>
-                    <div class="zero-actions">
-                        <span class="zero-saldo${tela < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(String(entry.tela_texto || fmtNum(tela)).toUpperCase())}</span>
-                        ${contar}
-                    </div>
-                </div>`;
+        const abrirContagem = async (codigo) => {
+            if (state.contagem && String(state.contagem.codigo) === String(codigo)) {
+                state.contagem = null;
+                render();
+                return;
+            }
+            const contagem = { codigo: String(codigo), carregando: true };
+            state.contagem = contagem;
+            render();
+            try {
+                const url = new URL(contagemLookupUrl, window.location.origin);
+                url.searchParams.set('codigo', codigo);
+                const response = await fetch(url.toString(), { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                const payload = await readJsonResponse(response);
+                if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Item não encontrado.');
+                contagem.item = payload.item || {};
+                contagem.focar = true;
+            } catch (error) {
+                contagem.erro = error?.message || String(error);
+            }
+            contagem.carregando = false;
+            if (state.contagem === contagem) render();
         };
 
-        const rowHtml = (entry) => {
-            if (state.tab === 'embalagens') return embalagemHtml(entry);
-            if (state.tab === 'conferir') return conferirHtml(entry);
-            const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
-            const saldo = Number(entry.saldo || 0);
-            const chips = (entry.entradas || []).map((e) =>
-                `<span class="zero-chip">${escapeHtml(e.nf)}${e.data ? ` · ${escapeHtml(fmtDate(e.data))}` : ''}${e.quantidade ? ` · ${escapeHtml(fmtNum(e.quantidade))}${e.unidade ? ` ${escapeHtml(e.unidade)}` : ''}` : ''}</span>`).join('');
-            const semEntrada = state.tab === 'zerados' && !(entry.entradas || []).length && !state.data?.offline ? '<span class="zero-chip">SEM ENTRADA</span>' : '';
-            const dobro = entry.dobro
-                ? `<span class="zero-chip zero-chip--dobro">SAÍDA EM DOBRO · ${escapeHtml(fmtNum(saldo))} → ${escapeHtml(fmtNum(entry.dobro.saldo_corrigido))} ${escapeHtml(String(entry.dobro.unidade || '').toUpperCase())}</span>`
-                : '';
-            const corrigir = entry.dobro && state.data?.pode_corrigir
-                ? `<button type="button" class="btn btn-sm btn-danger" data-zero-fix="${escapeHtml(entry.codigo)}">CORRIGIR</button>` : '';
-            const projetar = state.data?.pode_projetar
-                ? (entry.na_projecao
+        const aplicarContagem = async () => {
+            const c = state.contagem;
+            if (!c?.item || c.salvando || c.item.pre_cadastro_pendente || c.item.pode_ajustar === false) return;
+            const input = c.item.input || {};
+            const unidade = String(input.internal_unit_display || c.item.unidade || 'un').toUpperCase();
+            const texto = (valor) => String(valor ?? '').trim().replace(',', '.');
+            const valido = (valor) => valor !== '' && Number.isFinite(Number(valor)) && Number(valor) >= 0;
+            let dados;
+            let contado;
+            if (input.supports_packaging) {
+                const pacotes = texto(c.pacotes);
+                const soltas = texto(c.soltas);
+                if (pacotes === '' && soltas === '') { c.erro = 'Informe a contagem.'; render(); return; }
+                const p = pacotes === '' ? '0' : pacotes;
+                const u = soltas === '' ? '0' : soltas;
+                if (!valido(p) || !valido(u)) { c.erro = 'Quantidade inválida.'; render(); return; }
+                dados = { mode: 'packages_plus_internal', package_quantity: p, internal_quantity: u };
+                contado = `${fmtNum(p)} ${String(input.package_plural || 'embalagens').toUpperCase()} + ${fmtNum(u)} ${unidade}`;
+            } else {
+                const q = texto(c.quantidade);
+                if (!valido(q)) { c.erro = q === '' ? 'Informe a contagem.' : 'Quantidade inválida.'; render(); return; }
+                dados = { mode: 'direct', quantity: q };
+                contado = `${fmtNum(q)} ${unidade}`;
+            }
+            const nome = String(c.item.descricao || c.codigo).toUpperCase();
+            if (!confirm(`${nome}\n\nCONTAGEM: ${contado}. APLICAR?`)) return;
+            c.salvando = true;
+            c.erro = '';
+            render();
+            try {
+                const response = await fetch(contagemAjusteUrl.replace('__CODIGO__', encodeURIComponent(c.item.codigo || c.codigo)), {
+                    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify(dados),
+                });
+                const payload = await readJsonResponse(response);
+                if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Não foi possível salvar a contagem.');
+                const m = acharItem(c.codigo);
+                const antes = String(c.item.saldo_display || '').toUpperCase();
+                if (m) feito(m, payload.changed ? `CONTADO: ${antes} → ${contado}` : `CONTADO: JÁ ESTAVA CERTO (${contado})`);
+                tirar('conferir', c.codigo);
+                if (state.data?.embalagens) state.data.embalagens = state.data.embalagens.filter((e) => !(String(e.codigo) === c.codigo && e.acao === 'contar'));
+                state.contagem = null;
+                render();
+            } catch (error) {
+                c.salvando = false;
+                c.erro = error?.message || String(error);
+                if (state.contagem === c) render();
+            }
+        };
+
+        const rowHtml = (m) => {
+            const photo = m.foto_path ? buildStableStaticPhotoUrl(m.foto_path, m.ultima_edicao_em || '') : '';
+            const chips = [];
+            const botoes = [];
+            const dados = state.data || {};
+            if (m.zerado) {
+                const saldoZ = Number(m.zerado.saldo || 0);
+                chips.push(`<span class="zero-chip${saldoZ < -1e-9 ? ' zero-chip--dobro' : ''}">${saldoZ < -1e-9 ? 'NEGATIVO' : 'ZERADO'}</span>`);
+                (m.zerado.entradas || []).forEach((e) => chips.push(
+                    `<span class="zero-chip">${escapeHtml(e.nf)}${e.data ? ` · ${escapeHtml(fmtDate(e.data))}` : ''}${e.quantidade ? ` · ${escapeHtml(fmtNum(e.quantidade))}${e.unidade ? ` ${escapeHtml(e.unidade)}` : ''}` : ''}</span>`));
+                if (!(m.zerado.entradas || []).length && !dados.offline) chips.push('<span class="zero-chip">SEM ENTRADA</span>');
+            }
+            if (m.dobro?.dobro) {
+                const d = m.dobro.dobro;
+                chips.push(`<span class="zero-chip zero-chip--dobro">SAÍDA EM DOBRO · ${escapeHtml(fmtNum(m.dobro.saldo))} → ${escapeHtml(fmtNum(d.saldo_corrigido))} ${escapeHtml(String(d.unidade || '').toUpperCase())}</span>`);
+                if (dados.pode_corrigir) botoes.push(`<button type="button" class="btn btn-sm btn-danger" data-zero-fix="${escapeHtml(m.codigo)}">CORRIGIR SAÍDA</button>`);
+            }
+            if (m.embalagem) {
+                const e = m.embalagem;
+                const fator = Number(e.fator || 0);
+                if (e.embalagem) chips.push(`<span class="zero-chip">${escapeHtml(e.embalagem)}${fator > 0 ? ` ${escapeHtml(fmtNum(fator))}` : ''}</span>`);
+                (e.motivos || []).forEach((motivo) => chips.push(`<span class="zero-chip zero-chip--dobro">${escapeHtml(motivo.texto)}</span>`));
+                if (e.acao === 'corrigir' && dados.pode_corrigir_unidade) {
+                    botoes.push(`<button type="button" class="btn btn-sm btn-danger" data-emb-fix="${escapeHtml(m.codigo)}">CORRIGIR UNIDADE</button>`);
+                } else if (e.acao === 'editar') {
+                    botoes.push(`<a class="btn btn-sm btn-outline-primary" href="/itens/${encodeURIComponent(m.codigo)}/editar">EDITAR</a>`);
+                }
+            }
+            if (m.conferir) {
+                const c = m.conferir;
+                chips.push(`<span class="zero-chip zero-chip--dobro">${escapeHtml(c.motivo_texto || '')}</span>`);
+                if (c.provavel_texto) chips.push(`<span class="zero-chip">PROVÁVEL ${escapeHtml(String(c.provavel_texto).toUpperCase())}</span>`);
+                if (c.ultima_contagem) chips.push(`<span class="zero-chip">CONTADO ${escapeHtml(fmtDate(c.ultima_contagem))}</span>`);
+            }
+            if ((m.conferir && dados.pode_contar) || m.embalagem?.acao === 'contar') {
+                botoes.push(`<button type="button" class="btn btn-sm btn-outline-danger${contagemAberta(m) ? ' active' : ''}" data-conf-count="${escapeHtml(m.codigo)}">CONTAR</button>`);
+            }
+            if (m.zerado && dados.pode_projetar) {
+                botoes.push(m.zerado.na_projecao
                     ? '<button type="button" class="btn btn-sm btn-success" disabled>NA PROJEÇÃO ✓</button>'
-                    : `<button type="button" class="btn btn-sm btn-outline-success" data-zero-cart="${escapeHtml(entry.codigo)}">+ PROJEÇÃO</button>`)
-                : '';
+                    : `<button type="button" class="btn btn-sm btn-outline-success" data-zero-cart="${escapeHtml(m.codigo)}">+ PROJEÇÃO</button>`);
+            }
+            (state.feitos.get(m.codigo)?.textos || []).forEach((texto) => chips.push(`<span class="zero-chip zero-chip--feito">✓ ${escapeHtml(texto)}</span>`));
+
+            let saldoTexto = '';
+            let negativo = false;
+            if (m.conferir) {
+                saldoTexto = String(m.conferir.tela_texto || fmtNum(m.conferir.tela)).toUpperCase();
+                negativo = Number(m.conferir.tela || 0) < -1e-9;
+            } else if (m.embalagem) {
+                const e = m.embalagem;
+                const fator = Number(e.fator || 0);
+                const saldoE = Number(e.saldo || 0);
+                saldoTexto = `${fmtNum(saldoE)} ${e.unidade || ''}${fator > 0 && e.embalagem ? ` = ${fmtNum(saldoE / fator)} ${e.embalagem}` : ''}`;
+                negativo = saldoE < -1e-9;
+            } else if (m.zerado || m.dobro) {
+                const e = m.zerado || m.dobro;
+                const saldoZ = Number(e.saldo || 0);
+                saldoTexto = saldoZ < -1e-9 || !m.zerado ? fmtNum(saldoZ) : (e.saldo_display || '0');
+                negativo = saldoZ < -1e-9;
+            }
+            const resolvido = !acoesDo(m).size;
             return `
-                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
+                <div class="zero-row${resolvido ? ' zero-row--feito' : ''}" data-zero-code="${escapeHtml(m.codigo)}">
                     ${photo ? `<img class="zero-thumb" src="${escapeHtml(photo)}" alt="" loading="lazy">` : '<div class="zero-thumb zero-thumb--empty"><i class="bi bi-box"></i></div>'}
                     <div class="min-w-0">
-                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
-                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
-                        <div>${chips}${semEntrada}${dobro}</div>
+                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(m.codigo)}">${escapeHtml(String(m.descricao || '').toUpperCase())}</button>
+                        <div class="zero-meta">${escapeHtml(m.codigo)} · ${escapeHtml(String(m.categoria || '').toUpperCase())}</div>
+                        <div>${chips.join('')}</div>
                     </div>
                     <div class="zero-actions">
-                        <span class="zero-saldo${saldo < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(saldo < -1e-9 || state.tab === 'dobradas' ? fmtNum(saldo) : (entry.saldo_display || '0'))}</span>
-                        ${corrigir}${projetar}
+                        ${saldoTexto ? `<span class="zero-saldo${negativo ? ' zero-saldo--neg' : ''}">${escapeHtml(saldoTexto)}</span>` : ''}
+                        ${botoes.join('')}
                     </div>
+                    ${contagemHtml(m)}
                 </div>`;
         };
 
         const render = () => {
-            const data = state.data || { zerados: [], dobradas: [] };
-            tabs.forEach((tab) => {
-                const key = tab.dataset.zeroTab;
-                const total = (data[key] || []).length;
-                tab.classList.toggle('active', key === state.tab);
-                const count = tab.querySelector('[data-zero-count]');
-                const calculando = key === 'conferir' && data.conferir_calculando;
-                if (count) count.textContent = calculando ? '...' : total;
-                if (key === 'dobradas' || key === 'embalagens' || key === 'conferir') tab.classList.toggle('d-none', !total && !calculando);
+            const data = state.data || {};
+            const todos = juntar();
+            const contagem = { corrigir: 0, contar: 0, editar: 0, zerados: 0 };
+            todos.forEach((m) => acoesDo(m).forEach((a) => { contagem[a] += 1; }));
+            opcoes.forEach((botao) => {
+                const chave = botao.dataset.zeroOpcao;
+                botao.classList.toggle('active', state.ligadas.has(chave));
+                const count = botao.querySelector('[data-zero-count]');
+                if (count) count.textContent = chave === 'contar' && data.conferir_calculando ? `${contagem.contar} ...` : contagem[chave];
             });
             updateBadge((data.zerados || []).length);
             if (fixAllEl) {
-                const corrigiveis = state.tab === 'embalagens' && data.pode_corrigir_unidade ? (data.embalagens || []).filter((e) => e.acao === 'corrigir').length : 0;
+                const corrigiveis = state.ligadas.has('corrigir') && data.pode_corrigir_unidade ? (data.embalagens || []).filter((e) => e.acao === 'corrigir').length : 0;
                 fixAllEl.classList.toggle('d-none', corrigiveis < 2);
                 fixAllEl.querySelector('span').textContent = corrigiveis;
             }
             const term = normalize(searchEl?.value || '');
-            const rows = (data[state.tab] || []).filter((entry) => !term || matchesQuery(entry, term));
+            const rows = todos.filter((m) => {
+                if (term && !matchesQuery(m, term)) return false;
+                const acoes = acoesDo(m);
+                if (!acoes.size) return state.feitos.has(m.codigo);
+                return Array.from(acoes).some((a) => state.ligadas.has(a));
+            });
             listEl.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<div class="text-muted small py-3">NENHUM ITEM.</div>';
             listEl.querySelectorAll('img.zero-thumb').forEach((img) => img.addEventListener('error', () => {
                 img.replaceWith(Object.assign(document.createElement('div'), { className: 'zero-thumb zero-thumb--empty', innerHTML: '<i class="bi bi-box"></i>' }));
             }));
+            if (state.contagem?.focar) {
+                const linha = Array.from(listEl.querySelectorAll('[data-zero-code]')).find((el) => el.dataset.zeroCode === state.contagem.codigo);
+                const primeiro = linha?.querySelector('[data-count-field]');
+                if (primeiro) {
+                    state.contagem.focar = false;
+                    primeiro.focus();
+                }
+            }
         };
 
-        const findEntry = (codigo) => [...(state.data?.zerados || []), ...(state.data?.dobradas || [])].filter((e) => String(e.codigo) === String(codigo));
-
-        // CORRIGIR TODOS da aba EMBALAGEM (07/12/2026): "corrija todos".
+        // CORRIGIR UNIDADES (era o CORRIGIR TODOS da aba EMBALAGEM, 07/12/2026: "corrija todos").
         fixAllEl?.addEventListener('click', async () => {
             const lista = (state.data?.embalagens || []).filter((e) => e.acao === 'corrigir');
-            if (!lista.length || !confirm(`${lista.map((e) => `${e.descricao}: ${fmtNum(e.saldo)} ${e.unidade}`).join('\n')}\n\nCORRIGIR ${lista.length} ITENS?`)) return;
+            if (!lista.length || !confirm(`${lista.map((e) => `${e.descricao}: ${fmtNum(e.saldo)} ${e.unidade}`).join('\n')}\n\nCORRIGIR A UNIDADE DE ${lista.length} ITENS? O SALDO NÃO MUDA.`)) return;
             fixAllEl.disabled = true;
             try {
                 const response = await fetch('/itens/api/embalagens-conferir/corrigir-todos', {
@@ -9835,10 +10013,14 @@
                 });
                 const payload = await readJsonResponse(response);
                 if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
-                state.data = null;
-                await load();
+                (payload.corrigidos || []).forEach((corrigido) => {
+                    const m = acharItem(corrigido.codigo);
+                    const antes = (state.data?.embalagens || []).find((e) => String(e.codigo) === String(corrigido.codigo));
+                    if (m) feito(m, `ESTOQUE EM ${String(corrigido.unidade || '').toUpperCase()}${antes ? ` (${fmtNum(antes.saldo)} ${String(corrigido.unidade || '').toUpperCase()})` : ''}`);
+                    tirar('embalagens', corrigido.codigo);
+                });
+                statusEl.textContent = '';
                 render();
-                statusEl.textContent = `${(payload.corrigidos || []).length} ITENS CORRIGIDOS`;
             } catch (error) {
                 statusEl.textContent = String(error?.message || error).toUpperCase();
             } finally {
@@ -9867,7 +10049,7 @@
                     });
                     const payload = await readJsonResponse(response);
                     if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao enviar para a projeção.');
-                    findEntry(cart.dataset.zeroCart).forEach((entry) => { entry.na_projecao = true; });
+                    (state.data?.zerados || []).filter((e) => String(e.codigo) === String(cart.dataset.zeroCart)).forEach((e) => { e.na_projecao = true; });
                     render();
                 } catch (error) {
                     cart.disabled = false;
@@ -9875,22 +10057,24 @@
                 }
                 return;
             }
-            const contar = event.target.closest('[data-emb-count]');
+            const contar = event.target.closest('[data-conf-count]');
             if (contar) {
-                modal.hide();
-                window.galintTryOpenStockCountModal(contar.dataset.embCount, { voltarParaBusca: false });
+                abrirContagem(contar.dataset.confCount);
                 return;
             }
-            const conferir = event.target.closest('[data-conf-count]');
-            if (conferir) {
-                modal.hide();
-                window.galintTryOpenStockCountModal(conferir.dataset.confCount, { voltarParaBusca: false });
+            if (event.target.closest('[data-count-apply]')) {
+                aplicarContagem();
+                return;
+            }
+            if (event.target.closest('[data-count-cancel]')) {
+                state.contagem = null;
+                render();
                 return;
             }
             const embFix = event.target.closest('[data-emb-fix]');
             if (embFix) {
                 const entry = (state.data?.embalagens || []).find((e) => String(e.codigo) === String(embFix.dataset.embFix));
-                if (!entry || !confirm(`${entry.descricao}\n\n${fmtNum(entry.saldo)} UNIDADE → ${fmtNum(entry.saldo)} ${entry.unidade}. CORRIGIR?`)) return;
+                if (!entry || !confirm(`${entry.descricao}\n\n${fmtNum(entry.saldo)} UNIDADE → ${fmtNum(entry.saldo)} ${entry.unidade}. O SALDO NÃO MUDA. CORRIGIR?`)) return;
                 embFix.disabled = true;
                 try {
                     const response = await fetch(`/itens/api/${encodeURIComponent(embFix.dataset.embFix)}/corrigir-unidade-base`, {
@@ -9898,10 +10082,11 @@
                     });
                     const payload = await readJsonResponse(response);
                     if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
-                    state.data = null;
-                    await load();
+                    const m = acharItem(entry.codigo);
+                    const unidade = String(payload.unidade || entry.unidade || '').toUpperCase();
+                    if (m) feito(m, `ESTOQUE EM ${unidade} (${fmtNum(entry.saldo)} ${unidade})`);
+                    tirar('embalagens', entry.codigo);
                     render();
-                    statusEl.textContent = `${String(entry.descricao || '').toUpperCase()}: ESTOQUE EM ${payload.unidade}`;
                 } catch (error) {
                     embFix.disabled = false;
                     statusEl.textContent = String(error?.message || error).toUpperCase();
@@ -9910,7 +10095,8 @@
             }
             const fix = event.target.closest('[data-zero-fix]');
             if (fix) {
-                const entry = findEntry(fix.dataset.zeroFix)[0];
+                const m = acharItem(fix.dataset.zeroFix);
+                const entry = m?.dobro;
                 if (!entry?.dobro) return;
                 const quando = (entry.dobro.saidas || []).map((s) => `${fmtDate(s.data)}: ${fmtNum(s.quantidade)}${s.local ? ` (${s.local})` : ''}`).join('\n');
                 if (!confirm(`${entry.descricao}\n\nSaídas contadas duas vezes:\n${quando}\n\nSaldo ${fmtNum(entry.saldo)} → ${fmtNum(entry.dobro.saldo_corrigido)}. Corrigir?`)) return;
@@ -9923,10 +10109,16 @@
                     if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Falha ao corrigir.');
                     const local = itemsByCode.get(String(fix.dataset.zeroFix));
                     if (local) local.saldo = Number(payload.saldo_depois || 0);
-                    state.data = null;
-                    await load();
+                    feito(m, `SAÍDA CORRIGIDA: SALDO ${fmtNum(payload.saldo_antes)} → ${fmtNum(payload.saldo_depois)}`);
+                    tirar('dobradas', m.codigo);
+                    (state.data?.zerados || []).forEach((e) => {
+                        if (String(e.codigo) !== m.codigo) return;
+                        e.dobro = null;
+                        e.saldo = Number(payload.saldo_depois || 0);
+                        e.saldo_display = fmtNum(e.saldo);
+                    });
+                    if (Number(payload.saldo_depois || 0) > 1e-9) tirar('zerados', m.codigo);
                     render();
-                    statusEl.textContent = `${String(entry.descricao || '').toUpperCase()}: SALDO ${fmtNum(payload.saldo_antes)} → ${fmtNum(payload.saldo_depois)}`;
                 } catch (error) {
                     fix.disabled = false;
                     statusEl.textContent = String(error?.message || error).toUpperCase();
@@ -9934,22 +10126,61 @@
             }
         });
 
-        tabs.forEach((tab) => tab.addEventListener('click', () => {
-            state.tab = tab.dataset.zeroTab;
+        listEl.addEventListener('input', (event) => {
+            const campo = event.target.closest('[data-count-field]');
+            if (campo && state.contagem) state.contagem[campo.dataset.countField] = campo.value;
+        });
+        listEl.addEventListener('keydown', (event) => {
+            if (!event.target.closest('[data-count-field]')) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                aplicarContagem();
+            } else if (event.key === 'Escape') {
+                // Esc fecha só a contagem da linha, não o modal
+                event.preventDefault();
+                event.stopPropagation();
+                state.contagem = null;
+                render();
+            }
+        });
+
+        // Opções do que fazer: liga e desliga; sem nenhuma ligada, voltam todas.
+        opcoes.forEach((botao) => botao.addEventListener('click', () => {
+            const chave = botao.dataset.zeroOpcao;
+            if (state.ligadas.has(chave)) state.ligadas.delete(chave); else state.ligadas.add(chave);
+            if (!state.ligadas.size) opcoes.forEach((b) => state.ligadas.add(b.dataset.zeroOpcao));
+            state.contagem = null;
             render();
         }));
         searchEl?.addEventListener('input', render);
         modalEl.addEventListener('show.bs.modal', async () => {
             listEl.innerHTML = '';
+            statusEl.textContent = '';
             await load();
             render();
         });
+        modalEl.addEventListener('hidden.bs.modal', () => {
+            state.contagem = null;
+            if (state.sujo) {
+                // o que foi feito aparece de novo só se ainda faltar algo; a próxima abertura vem do servidor
+                state.sujo = false;
+                state.data = null;
+                state.feitos.clear();
+                state.ordem.clear();
+            }
+        });
 
-        window.addEventListener('galint:estoque-contado', () => { state.data = null; });
+        window.addEventListener('galint:estoque-contado', () => {
+            if (!modalEl.classList.contains('show')) {
+                state.data = null;
+                state.feitos.clear();
+                state.ordem.clear();
+            }
+        });
 
         window.openZeroItemsModal = (query = '') => {
             if (searchEl) searchEl.value = query;
-            state.tab = 'zerados';
+            opcoes.forEach((b) => state.ligadas.add(b.dataset.zeroOpcao));
             modal.show();
         };
     })();
