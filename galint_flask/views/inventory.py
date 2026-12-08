@@ -2150,6 +2150,20 @@ def embalagens_conferir_api():
     return _json_no_store({"success": True, "itens": embalagens_conferir.levantar(), "pode_corrigir": _is_admin(current_user)})
 
 
+@blueprint.get("/api/saldo-a-conferir")
+@login_required
+def saldo_a_conferir_api():
+    """Aba SALDO A CONFERIR do modal Itens zerados (08/12/2026): itens que precisam de contagem
+    (services/saldo_a_conferir.py). Sem a conta pronta, {"pronto": false} e a página pergunta de novo."""
+    from ..services import saldo_a_conferir
+
+    return _json_no_store({
+        "success": True,
+        **saldo_a_conferir.listar(esperar=4.0),
+        "pode_contar": stock_count_service.can_adjust_stock(current_user),
+    })
+
+
 @blueprint.post("/api/<path:codigo>/corrigir-unidade-base")
 @login_required
 def corrigir_unidade_base_api(codigo: str):

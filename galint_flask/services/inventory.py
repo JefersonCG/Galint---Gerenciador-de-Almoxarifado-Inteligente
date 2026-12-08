@@ -3681,56 +3681,99 @@ class InventoryService:
         default_unit: str,
         window_start: datetime | None = None,
     ) -> float:
-        pending_before_window = 0.0
-        pending_in_window = 0.0
+        """Quanto ainda falta voltar das retiradas (todas, ou só as feitas a partir de `window_start`)."""
+        withdrawals = self._alocar_devolucoes_de_material(
+            item=item,
+            timeline=timeline,
+            target_unit=target_unit,
+            default_unit=default_unit,
+        )
+        total_pending = sum(
+            self._as_positive_float(bucket.get("remaining"))
+            for bucket in withdrawals
+            if window_start is None or bucket["event_datetime"] >= window_start
+        )
+        return float(round(total_pending, 3))
 
+    def _alocar_devolucoes_de_material(
+        self,
+        *,
+        item: Item,
+        timeline: list[tuple[datetime, int, str, Any, int]],
+        target_unit: str,
+        default_unit: str,
+        excessos: list[tuple[datetime, Any, float]] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Retiradas de um colaborador num material, com o que ainda falta voltar de cada uma (08/12/2026).
+
+        `excessos`, quando vem, recebe (quando, devolução, quanto voltou a mais): a devolução repetida que entrou antes
+        desta regra (o "Saldo a conferir" mostra o item).
+
+        Pedido do usuário: "fiz a mesma devolução de novo sem ter saído novamente. isso não pode ocorrer. se não saiu,
+        não tem devolução". A LUMINÁRIA LED 300W do RAIMUNDO saiu às 09:14 (1 un), voltou às 09:32 e voltou de novo às
+        11:06; o SENSOR DE PRESENÇA dele, o mesmo em 02/12 (16:31, 16:41 e 17:00). O pendente somava a vida inteira:
+        as luminárias de outubro e novembro, instaladas, seguiam "a devolver" e a segunda devolução passava (e a linha
+        de "Saíram hoje" no app não ficava opaca).
+
+        Regra: cada devolução abate a retirada mais recente (sobrando, as anteriores). Quando a retirada mais recente
+        voltou por inteiro, as retiradas de dias anteriores contam como usadas. Sobra devolvida semanas depois continua
+        valendo (a luminária do FABRÍCIO voltou em 27/11 de uma retirada de 20/10). Nas devoluções desde 01/09, só as
+        duas repetidas acima seriam barradas.
+        """
+        withdrawals: list[dict[str, Any]] = []
         for event_datetime, _order_index, kind, row, _reference_id in timeline:
-            quantidade = 0.0
             if kind == "saida":
-                quantidade = self._resolve_saida_pending_quantity(
+                quantidade_saida = self._resolve_saida_pending_quantity(
                     item=item,
                     saida=row,
                     target_unit=target_unit,
                     default_unit=default_unit,
                 )
-            elif kind == "devolucao_material":
-                source_unit = self._extract_material_return_unit_from_text(getattr(row, "descricao", None)) or default_unit
-                quantidade = self._convert_material_quantity_between_units(
-                    item=item,
-                    quantity=self._as_positive_float(getattr(row, "quantidade", 0.0)),
-                    from_unit=source_unit,
-                    to_unit=target_unit,
-                )
-            else:
-                quantidade = self._convert_material_quantity_between_units(
-                    item=item,
-                    quantity=self._as_positive_float(getattr(row, "quantidade", 0.0)),
-                    from_unit=default_unit,
-                    to_unit=target_unit,
-                )
+                if quantidade_saida > 0:
+                    withdrawals.append(
+                        {
+                            "saida": row,
+                            "event_datetime": event_datetime,
+                            "quantity": quantidade_saida,
+                            "remaining": quantidade_saida,
+                            "ultima_devolucao": None,
+                        }
+                    )
+                continue
 
+            if kind == "devolucao_material":
+                source_unit = self._extract_material_return_unit_from_text(getattr(row, "descricao", None)) or default_unit
+            else:
+                source_unit = default_unit
+            quantidade = self._convert_material_quantity_between_units(
+                item=item,
+                quantity=self._as_positive_float(getattr(row, "quantidade", 0.0)),
+                from_unit=source_unit,
+                to_unit=target_unit,
+            )
             if quantidade <= 0:
                 continue
 
-            within_window = window_start is None or event_datetime >= window_start
-            if kind == "saida":
-                if within_window:
-                    pending_in_window += quantidade
-                else:
-                    pending_before_window += quantidade
-                continue
+            remaining_return = quantidade
+            for bucket in reversed(withdrawals):
+                bucket_pending = self._as_positive_float(bucket.get("remaining"))
+                if bucket_pending <= 0:
+                    continue
+                abatido = min(bucket_pending, remaining_return)
+                bucket["remaining"] = bucket_pending - abatido
+                bucket["ultima_devolucao"] = (event_datetime, row)
+                remaining_return -= abatido
+                if remaining_return <= 1e-9:
+                    break
+            if excessos is not None and remaining_return > 1e-6:
+                excessos.append((event_datetime, row, float(round(remaining_return, 6))))
 
-            remaining = quantidade
-            if pending_before_window > 0:
-                abatido_historico = min(pending_before_window, remaining)
-                pending_before_window -= abatido_historico
-                remaining -= abatido_historico
-
-            if remaining > 0:
-                pending_in_window = max(pending_in_window - remaining, 0.0)
-
-        total_pending = pending_in_window if window_start is not None else (pending_before_window + pending_in_window)
-        return float(round(total_pending, 3))
+            if withdrawals and self._as_positive_float(withdrawals[-1].get("remaining")) <= 1e-9:
+                inicio_do_dia = datetime.combine(event_datetime.date(), datetime.min.time())
+                for bucket in withdrawals:
+                    if bucket["event_datetime"] < inicio_do_dia:
+                        bucket["remaining"] = 0.0
+        return withdrawals
 
     def get_material_return_pending(self, *, codigo: str, matricula: str, unit_code: str | None = None) -> float:
         """Retorna quanto ainda pode ser devolvido (estornado) para um material.
@@ -3811,63 +3854,44 @@ class InventoryService:
         default_unit: str,
         end_datetime: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        withdrawals: list[dict[str, Any]] = []
         timeline = self._build_material_return_timeline(
             codigo=codigo,
             matricula=matricula,
             end_datetime=end_datetime,
         )
+        return self._alocar_devolucoes_de_material(
+            item=item,
+            timeline=timeline,
+            target_unit=target_unit,
+            default_unit=default_unit,
+        )
 
-        for event_datetime, _order_index, kind, row, _reference_id in timeline:
-            if kind == "saida":
-                quantidade_saida = self._resolve_saida_pending_quantity(
-                    item=item,
-                    saida=row,
-                    target_unit=target_unit,
-                    default_unit=default_unit,
-                )
-                if quantidade_saida > 0:
-                    withdrawals.append(
-                        {
-                            "saida": row,
-                            "event_datetime": event_datetime,
-                            "quantity": quantidade_saida,
-                            "remaining": quantidade_saida,
-                        }
-                    )
-                continue
+    def material_return_by_saida(self, *, codigo: str, matricula: str) -> dict[int, dict[str, Any]]:
+        """Por saída do colaborador neste material: quanto falta voltar e quando foi a última devolução que a abateu.
 
-            if kind == "devolucao_material":
-                source_unit = self._extract_material_return_unit_from_text(getattr(row, "descricao", None)) or default_unit
-                quantidade = self._convert_material_quantity_between_units(
-                    item=item,
-                    quantity=self._as_positive_float(getattr(row, "quantidade", 0.0)),
-                    from_unit=source_unit,
-                    to_unit=target_unit,
-                )
-            else:
-                quantidade = self._convert_material_quantity_between_units(
-                    item=item,
-                    quantity=self._as_positive_float(getattr(row, "quantidade", 0.0)),
-                    from_unit=default_unit,
-                    to_unit=target_unit,
-                )
-
-            remaining_return = quantidade
-            if remaining_return <= 0:
-                continue
-
-            for bucket in reversed(withdrawals):
-                bucket_pending = self._as_positive_float(bucket.get("remaining"))
-                if bucket_pending <= 0:
-                    continue
-                abatido = min(bucket_pending, remaining_return)
-                bucket["remaining"] = bucket_pending - abatido
-                remaining_return -= abatido
-                if remaining_return <= 1e-9:
-                    break
-
-        return withdrawals
+        Usado pela lista "Saíram hoje" do app (cada linha opaca quando a sua saída já voltou).
+        """
+        codigo_norm = (codigo or "").strip()
+        matricula_norm = (matricula or "").strip()
+        item = Item.query.get(codigo_norm) if codigo_norm else None
+        if item is None or not matricula_norm:
+            return {}
+        default_unit = self._get_default_material_return_unit_code(item)
+        resultado: dict[int, dict[str, Any]] = {}
+        for bucket in self._build_material_return_pending_withdrawals(
+            item=item,
+            codigo=codigo_norm,
+            matricula=matricula_norm,
+            target_unit=default_unit,
+            default_unit=default_unit,
+        ):
+            saida = bucket.get("saida")
+            ultima = bucket.get("ultima_devolucao")
+            resultado[int(getattr(saida, "id_saida", 0) or 0)] = {
+                "restante": float(round(self._as_positive_float(bucket.get("remaining")), 3)),
+                "devolvida_em": ultima[0] if ultima else None,
+            }
+        return resultado
 
     def _get_latest_material_return_pending_withdrawal(
         self,
@@ -4260,7 +4284,7 @@ class InventoryService:
             unidade = f"{unidade}s"
         pessoa = Usuario.query.get(str(ultima.matricula or "").strip())
         quem = (getattr(pessoa, "nome", None) or f"Mat. {ultima.matricula}").strip()
-        quando = TimeService.format_local(ultima.data_saida, "%d/%m/%Y")
+        quando = TimeService.format_local(ultima.data_saida, "%d/%m/%Y %H:%M")
         retirada = f"{quantidade:g} {unidade}, {quem}, {quando}"
         devolucao = (
             InventarioEvento.query.filter(
@@ -4273,7 +4297,12 @@ class InventoryService:
             .first()
         )
         if devolucao is not None:
-            return f"Já devolvida: a última retirada ({retirada}) voltou em {TimeService.format_local(devolucao.data_evento, '%d/%m/%Y')}."
+            # 08/12/2026: com a hora e quem devolveu ("voltou em 08/12/2026 às 09:32, por RAIMUNDO"), para a devolução
+            # repetida ficar clara na hora.
+            voltou = TimeService.format_local(devolucao.data_evento, "%d/%m/%Y às %H:%M")
+            por = re.search(r"Devolvido por:\s*([^|(]+)", devolucao.descricao or "")
+            por_quem = f", por {por.group(1).strip()}" if por and por.group(1).strip() else ""
+            return f"Já devolvida: a última retirada ({retirada}) voltou em {voltou}{por_quem}."
         return f"Devolução não permitida: nada pendente desta retirada ({retirada})."
 
     def registrar_devolucao_material(
@@ -4333,6 +4362,22 @@ class InventoryService:
                 unit_code=selected_unit,
             )
             if not retirada_info:
+                raise ValueError(self._motivo_sem_retirada_pendente(item))
+            # 08/12/2026: sem retirada pendente de quem devolve, a devolução só abate a retirada mais recente do item
+            # (ou outra do mesmo dia). Antes ia para qualquer retirada antiga com sobra: a luminária devolvida de novo
+            # pelo RAIMUNDO cairia na retirada de 20/10 do FABRÍCIO.
+            mais_recente = (
+                Saida.query.filter(Saida.codigo_item == codigo_norm)
+                .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+                .first()
+            )
+            pendente_em = retirada_info.get("ultima_saida_em")
+            if (
+                mais_recente is not None
+                and mais_recente.data_saida is not None
+                and pendente_em is not None
+                and pendente_em.date() < mais_recente.data_saida.date()
+            ):
                 raise ValueError(self._motivo_sem_retirada_pendente(item))
             retirada_matricula_norm = str(retirada_info.get("matricula") or "").strip()
             retirada_saida_id_int = int(retirada_info.get("saida_id") or 0)

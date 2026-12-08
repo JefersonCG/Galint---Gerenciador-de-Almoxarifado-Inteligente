@@ -1340,6 +1340,24 @@ class StockBalance(db.Model):
     item: Mapped[Item] = relationship("Item", back_populates="stock_balance")
 
 
+class ConferenciaSaldo(db.Model):
+    """Contagem física registrada (08/12/2026), mesmo quando o saldo já estava certo.
+
+    Marca do "Saldo a conferir" (services/saldo_a_conferir.py): a contagem que confirma o saldo não grava ajuste, e o
+    item ficaria na lista para sempre. Nada aqui entra na conta do estoque.
+    """
+
+    __tablename__ = "conferencias_saldo"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    codigo_item: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    saldo_base: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    alterou: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    matricula: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    origem: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db, index=True)
+
+
 # Bancos onde a coluna read_model_ready já foi vista. Ler a estrutura da tabela custa várias
 # consultas ao catálogo e esta checagem roda até 3 vezes por item ao calcular saldo: na lista do
 # app (1.043 itens) eram ~12 mil consultas só disso. A coluna não some depois de criada, então

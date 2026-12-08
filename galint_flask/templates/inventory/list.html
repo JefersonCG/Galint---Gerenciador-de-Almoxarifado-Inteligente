@@ -111,6 +111,7 @@
                         <button type="button" class="btn btn-outline-danger active" data-zero-tab="zerados">ZERADOS <span data-zero-count="zerados"></span></button>
                         <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="dobradas">SAÍDA EM DOBRO <span data-zero-count="dobradas"></span></button>
                         <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="embalagens">EMBALAGEM <span data-zero-count="embalagens"></span></button>
+                        <button type="button" class="btn btn-outline-danger d-none" data-zero-tab="conferir">SALDO A CONFERIR <span data-zero-count="conferir"></span></button>
                     </div>
                     <input class="form-control form-control-sm flex-grow-1" type="search" id="zeroItemsSearch" placeholder="BUSCAR" autocomplete="off" style="max-width: 360px;">
                     <button type="button" class="btn btn-sm btn-danger d-none" id="zeroEmbFixAll">CORRIGIR TODOS <span></span></button>
@@ -9680,11 +9681,36 @@
                 } catch (error) {
                     state.data.embalagens = [];
                 }
+                await loadConferir(state.data);
                 statusEl.textContent = '';
                 state.loading = null;
                 return state.data;
             })();
             return state.loading;
+        };
+
+        // Aba SALDO A CONFERIR (08/12/2026): itens que precisam de contagem, com CONTAR. A conta roda no servidor em
+        // segundo plano; enquanto não fica pronta ("pronto": false), a aba mostra "..." e pergunta de novo em 4 s.
+        // Sem a rota (antes de religar), a aba fica escondida.
+        const loadConferir = async (data) => {
+            try {
+                const response = await fetch('/itens/api/saldo-a-conferir', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                const payload = await readJsonResponse(response);
+                const ok = response.ok && payload?.success;
+                data.conferir = ok ? (payload.itens || []) : [];
+                data.conferir_calculando = Boolean(ok && payload.pronto === false);
+                data.pode_contar = Boolean(payload?.pode_contar);
+            } catch (error) {
+                data.conferir = [];
+                data.conferir_calculando = false;
+            }
+            if (data.conferir_calculando) {
+                setTimeout(async () => {
+                    if (state.data !== data || !modalEl.classList.contains('show')) return;
+                    await loadConferir(data);
+                    render();
+                }, 4000);
+            }
         };
 
         const embalagemHtml = (entry) => {
@@ -9716,8 +9742,31 @@
                 </div>`;
         };
 
+        const conferirHtml = (entry) => {
+            const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
+            const tela = Number(entry.tela || 0);
+            const provavel = entry.provavel_texto ? `<span class="zero-chip">PROVÁVEL ${escapeHtml(String(entry.provavel_texto).toUpperCase())}</span>` : '';
+            const contagem = entry.ultima_contagem ? `<span class="zero-chip">CONTADO ${escapeHtml(fmtDate(entry.ultima_contagem))}</span>` : '';
+            const contar = state.data?.pode_contar && typeof window.galintTryOpenStockCountModal === 'function'
+                ? `<button type="button" class="btn btn-sm btn-outline-danger" data-conf-count="${escapeHtml(entry.codigo)}">CONTAR</button>` : '';
+            return `
+                <div class="zero-row" data-zero-code="${escapeHtml(entry.codigo)}">
+                    ${photo ? `<img class="zero-thumb" src="${escapeHtml(photo)}" alt="" loading="lazy">` : '<div class="zero-thumb zero-thumb--empty"><i class="bi bi-box"></i></div>'}
+                    <div class="min-w-0">
+                        <button type="button" class="zero-name" data-zero-open="${escapeHtml(entry.codigo)}">${escapeHtml(String(entry.descricao || '').toUpperCase())}</button>
+                        <div class="zero-meta">${escapeHtml(entry.codigo)} · ${escapeHtml(String(entry.categoria || '').toUpperCase())}</div>
+                        <div><span class="zero-chip zero-chip--dobro">${escapeHtml(entry.motivo_texto || '')}</span>${provavel}${contagem}</div>
+                    </div>
+                    <div class="zero-actions">
+                        <span class="zero-saldo${tela < -1e-9 ? ' zero-saldo--neg' : ''}">${escapeHtml(String(entry.tela_texto || fmtNum(tela)).toUpperCase())}</span>
+                        ${contar}
+                    </div>
+                </div>`;
+        };
+
         const rowHtml = (entry) => {
             if (state.tab === 'embalagens') return embalagemHtml(entry);
+            if (state.tab === 'conferir') return conferirHtml(entry);
             const photo = entry.foto_path ? buildStableStaticPhotoUrl(entry.foto_path, entry.ultima_edicao_em || '') : '';
             const saldo = Number(entry.saldo || 0);
             const chips = (entry.entradas || []).map((e) =>
@@ -9755,8 +9804,9 @@
                 const total = (data[key] || []).length;
                 tab.classList.toggle('active', key === state.tab);
                 const count = tab.querySelector('[data-zero-count]');
-                if (count) count.textContent = total;
-                if (key === 'dobradas' || key === 'embalagens') tab.classList.toggle('d-none', !total);
+                const calculando = key === 'conferir' && data.conferir_calculando;
+                if (count) count.textContent = calculando ? '...' : total;
+                if (key === 'dobradas' || key === 'embalagens' || key === 'conferir') tab.classList.toggle('d-none', !total && !calculando);
             });
             updateBadge((data.zerados || []).length);
             if (fixAllEl) {
@@ -9829,6 +9879,12 @@
             if (contar) {
                 modal.hide();
                 window.galintTryOpenStockCountModal(contar.dataset.embCount, { voltarParaBusca: false });
+                return;
+            }
+            const conferir = event.target.closest('[data-conf-count]');
+            if (conferir) {
+                modal.hide();
+                window.galintTryOpenStockCountModal(conferir.dataset.confCount, { voltarParaBusca: false });
                 return;
             }
             const embFix = event.target.closest('[data-emb-fix]');

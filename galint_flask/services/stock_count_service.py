@@ -120,7 +120,7 @@ def apply_count(
     if extra_audit:
         audit_context.update(extra_audit)
     try:
-        return inventory_service.apply_admin_item_adjustments(
+        result = inventory_service.apply_admin_item_adjustments(
             codigo_atual=codigo,
             novo_codigo=None,
             novo_saldo=None,
@@ -133,3 +133,32 @@ def apply_count(
         raise
     except ValueError as exc:
         raise StockCountError(str(exc)) from exc
+    marcar_conferido(str(result.get("codigo_atual") or codigo), user_id=user_id, source=source, alterou=bool(result.get("changed")))
+    return result
+
+
+def marcar_conferido(codigo: str, *, user_id: str | None, source: str | None, alterou: bool) -> None:
+    """Grava que o item foi contado agora (08/12/2026), para sair do "Saldo a conferir" mesmo quando o saldo já estava
+    certo (a contagem igual não grava ajuste). Falha aqui não desfaz a contagem."""
+    import logging
+
+    from ..extensions import db
+    from ..models import ConferenciaSaldo
+    from .balance_provider import balance_provider
+
+    try:
+        item = db.session.get(Item, codigo)
+        if item is None:
+            return
+        saldo = float(balance_provider.get_balance(codigo, item=item).quantity_base or 0.0)
+        db.session.add(ConferenciaSaldo(
+            codigo_item=codigo,
+            saldo_base=saldo,
+            alterou=alterou,
+            matricula=(str(user_id or "").strip() or None),
+            origem=(str(source or "").strip()[:40] or None),
+        ))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        logging.getLogger(__name__).exception("Saldo a conferir: falha ao marcar %s como conferido", codigo)

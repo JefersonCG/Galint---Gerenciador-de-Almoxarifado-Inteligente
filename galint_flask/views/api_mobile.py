@@ -1237,6 +1237,31 @@ def mobile_stock_count_adjust():
     }), 200
 
 
+@blueprint.get("/saldo-a-conferir")
+@mobile_login_required
+def mobile_saldo_a_conferir():
+    """Saldo a conferir no app (08/12/2026): itens que precisam de contagem; o toque abre o painel de contagem da tela
+    inicial (o mesmo do "toque para ler"). Só quem pode alterar o estoque. Sem a conta pronta, {"pronto": false}."""
+    from ..services import saldo_a_conferir
+
+    if not stock_count_service.can_adjust_stock(g.mobile_user):
+        return jsonify({"success": False, "message": stock_count_service.NO_PERMISSION_MESSAGE}), 403
+    dados = saldo_a_conferir.listar(esperar=6.0)
+    itens = []
+    for linha in dados["itens"]:
+        foto = str(linha.get("foto_path") or "").strip().lstrip("/")
+        if foto.lower().startswith("static/"):
+            foto = foto[len("static/"):]
+        itens.append({
+            "codigo": linha["codigo"],
+            "descricao": linha["descricao"],
+            "motivo": linha["motivo_texto"],
+            "saldo_display": linha["tela_texto"],
+            "foto_url": operation_visual_payload_service._build_photo_url(foto) if foto else None,
+        })
+    return jsonify({"success": True, "pronto": dados["pronto"], "itens": itens}), 200
+
+
 @blueprint.get("/itens/nomes")
 @token_required
 def sugerir_nomes_item(current_user: Usuario):
@@ -3625,7 +3650,13 @@ def mobile_saidas_de_hoje(current_user: Usuario):
     if not _is_admin_or_manager(current_user):
         consulta = consulta.filter(Saida.matricula == current_user.matricula)
 
-    pendencias: dict[tuple[str, str], float | None] = {}
+    # 08/12/2026 ("as devoluções, quando eram realizadas via apk, ficavam opacas e inselecionáveis... e não fica mais"):
+    # `pendente` é da própria saída. Material: o que falta voltar dela (inventory_service.material_return_by_saida, a
+    # mesma conta que barra a devolução repetida); antes era o pendente da vida inteira da pessoa no item, e a linha da
+    # luminária do RAIMUNDO seguia acesa depois da devolução. Ferramenta: as unidades em uso vão da saída mais recente
+    # para a mais antiga. `pendente_quantidade` (preenche a devolução de vários itens) = soma do que falta voltar das
+    # saídas de hoje daquele item por aquela pessoa; `devolvida_as` = hora da devolução que fechou a saída.
+    pendencias: dict[tuple[str, str], Any] = {}
     linhas: list[dict[str, Any]] = []
     for saida in consulta.limit(400).all():
         item = saida.item
@@ -3641,14 +3672,25 @@ def mobile_saidas_de_hoje(current_user: Usuario):
                         RetiradaFerramenta.matricula == chave[1],
                         RetiradaFerramenta.status == "em_uso",
                     ).all()
-                    pendencias[chave] = float(sum(int(r.quantidade or 1) for r in em_uso))
+                    pendencias[chave] = {"em_uso": float(sum(int(r.quantidade or 1) for r in em_uso))}
                 else:
-                    pendencias[chave] = max(0.0, float(inventory_service.get_material_return_pending(
+                    pendencias[chave] = {"por_saida": inventory_service.material_return_by_saida(
                         codigo=chave[0], matricula=chave[1]
-                    ) or 0.0))
+                    )}
             except Exception:
                 logger.exception("Saídas de hoje: pendência de %s/%s", chave[0], chave[1])
                 pendencias[chave] = None
+        conta = pendencias[chave]
+        restante: float | None = None
+        devolvida_as = None
+        if conta is not None and ferramenta:
+            restante = min(float(saida.quantidade or 1), conta["em_uso"])
+            conta["em_uso"] = max(0.0, conta["em_uso"] - restante)
+        elif conta is not None:
+            desta = conta["por_saida"].get(int(saida.id_saida or 0)) or {}
+            restante = float(desta.get("restante") or 0.0)
+            if restante <= 1e-9 and desta.get("devolvida_em"):
+                devolvida_as = desta["devolvida_em"].strftime("%H:%M")
         try:
             quantidade_texto = EmbalagemService.formatar_quantidade(float(saida.quantidade or 0), item)
         except Exception:
@@ -3665,10 +3707,19 @@ def mobile_saidas_de_hoje(current_user: Usuario):
             "local": str(saida.local_servico or "").strip(),
             "hora": saida.data_saida.strftime("%H:%M") if saida.data_saida else "",
             "ferramenta": ferramenta,
-            "pendente": None if pendencias[chave] is None else pendencias[chave] > 1e-9,
-            "pendente_quantidade": None if pendencias[chave] is None else round(pendencias[chave], 3),
+            "pendente": None if restante is None else restante > 1e-9,
+            "pendente_saida": None if restante is None else round(restante, 3),
+            "devolvida_as": devolvida_as,
             "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
+            "_chave": chave,
         })
+    total_hoje: dict[tuple[str, str], float] = {}
+    for linha in linhas:
+        if linha["pendente_saida"] is not None:
+            total_hoje[linha["_chave"]] = total_hoje.get(linha["_chave"], 0.0) + linha["pendente_saida"]
+    for linha in linhas:
+        chave = linha.pop("_chave")
+        linha["pendente_quantidade"] = round(total_hoje[chave], 3) if chave in total_hoje else None
     return jsonify({"success": True, "data": linhas}), 200
 
 
