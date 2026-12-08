@@ -61,6 +61,9 @@ export default function MovimentoScreen({ navigation, route }) {
     const [destaque, setDestaque] = useState(null); // { material, pessoa } da devolução falada
     // 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): ids das saídas marcadas
     // em "Saíram hoje"; null = sem marcação (o toque abre a Devolver de um item, como antes).
+    // 2.9.8 (08/12/2026, "as devoluções, quando eram realizadas via apk, ficavam opacas e inselecionáveis... e não fica
+    // mais"): a saída que já voltou (pendente === false, conta do servidor por saída) fica opaca, com a hora da devolução,
+    // e não abre nada no toque (antes só o toque longo era barrado: a LUMINÁRIA do RAIMUNDO foi devolvida duas vezes).
     const [marcadas, setMarcadas] = useState(null);
 
     const carregarHoje = useCallback(async () => {
@@ -406,7 +409,8 @@ export default function MovimentoScreen({ navigation, route }) {
                                             <TouchableOpacity
                                                 key={String(linha.id)}
                                                 style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, escolhida && styles.hojeLinhaEscolhida, voltou && styles.hojeLinhaVoltou]}
-                                                onPress={() => (marcadas ? alternar(linha) : abrirDaLista(linha))}
+                                                onPress={() => (voltou ? null : marcadas ? alternar(linha) : abrirDaLista(linha))}
+                                                disabled={voltou}
                                                 onLongPress={() => (voltou ? null : alternar(linha))}
                                                 delayLongPress={350}
                                                 activeOpacity={0.8}
@@ -416,7 +420,7 @@ export default function MovimentoScreen({ navigation, route }) {
                                                 )}
                                                 <View style={styles.hojeTexto}>
                                                     <Text style={styles.listaNome} numberOfLines={2}>{linha.descricao}</Text>
-                                                    <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? '  ✓ devolvido' : ''}</Text>
+                                                    <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? `  ✓ devolvido${linha.devolvida_as ? ` ${linha.devolvida_as}` : ''}` : ''}</Text>
                                                     <Text style={styles.listaDetalhe} numberOfLines={1}>
                                                         {[linha.nome, linha.local, linha.hora].filter(Boolean).join(' • ')}
                                                     </Text>

@@ -856,6 +856,22 @@ class ApiService {
         }
     }
 
+    // 2.9.8 (08/12/2026): "Saldo a conferir" ({ pronto, itens: [{ codigo, descricao, motivo, saldo_display, foto_url }] }).
+    // pronto=false: o servidor ainda está fazendo a conta (a tela pergunta de novo).
+    async getSaldoAConferir() {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) return { success: false, offline: true, message: 'Sem conexão com o servidor.' };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false, message: 'Faça login novamente.' };
+            const response = await this.client.get('/api/mobile/saldo-a-conferir', { headers: { Authorization: `Bearer ${token}` }, timeout: STOCK_COUNT_TIMEOUT_MS });
+            return response.data;
+        } catch (error) {
+            const status = error?.response?.status;
+            return { success: false, status, message: status === 404 ? 'Religue o GALINT para ver o saldo a conferir.' : (error?.response?.data?.message || 'Sem resposta do servidor.') };
+        }
+    }
+
     // 2.7.6: entrar no GALINT do computador pelo QR da tela de login (como o Pipocas). ler: { computador, ip, opcoes,
     // expira_em }; confirmar: o número tocado, depois da digital.
     async qrLogin(acao, corpo) {

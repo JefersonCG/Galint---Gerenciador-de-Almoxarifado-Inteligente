@@ -46,6 +46,7 @@ function loadScreens() {
             DevolverVariosScreen: require('./src/screens/DevolverVariosScreen').default,
             LerNFScreen: require('./src/screens/LerNFScreen').default,
             PreCadastradosScreen: require('./src/screens/PreCadastradosScreen').default,
+            SaldoConferirScreen: require('./src/screens/SaldoConferirScreen').default,
             DocumentosFiscaisScreen: require('./src/screens/DocumentosFiscaisScreen').default,
             MenuScreen: require('./src/screens/MenuScreen').default,
             ProfileScreen: require('./src/screens/ProfileScreen').default,
@@ -303,6 +304,7 @@ function AppNavigator() {
                     {/* 2.9.0: NF pela chave, PDF (escolhido, digitalizado ou compartilhado) e fotos dos pré-cadastrados. */}
                     <Stack.Screen name="LerNF" component={S.LerNFScreen} options={{ title: 'Ler NF' }} />
                     <Stack.Screen name="PreCadastrados" component={S.PreCadastradosScreen} options={{ title: 'Pré-cadastrados' }} />
+                    <Stack.Screen name="SaldoConferir" component={S.SaldoConferirScreen} options={{ title: 'Saldo a conferir' }} />
                     <Stack.Screen name="Menu" component={S.MenuScreen} options={{ title: 'Painel' }} />
                     <Stack.Screen name="Profile" component={S.ProfileScreen} options={{ title: 'Perfil do Usuário' }} />
                     <Stack.Screen name="Notifications" component={S.NotificationsScreen} options={{ title: 'Avisos' }} />

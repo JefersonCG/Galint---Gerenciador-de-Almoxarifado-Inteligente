@@ -106,6 +106,8 @@ export function gruposDoMenu(user, rota) {
         { chave: 'estoque', icone: ICONES.estoque, rotulo: 'Estoque', itens: [
             { chave: 'inicio', icone: ICONES.inicio, rotulo: 'Início', tela: 'Estoque' },
             { chave: 'sera', icone: ICONES.sera, rotulo: 'Será que temos!?', tela: 'SeraQueTemos' },
+            // 2.9.8: itens que precisam de contagem (quem pode alterar o estoque, como o Ler NF)
+            nf && !soRetirada && { chave: 'conferir', icone: ICONES.estoque, rotulo: 'Saldo a conferir', tela: 'SaldoConferir' },
         ] },
         { chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', itens: [{ chave: 'avisos', icone: ICONES.avisos, rotulo: 'Avisos', tela: 'Notifications' }] },
         { chave: 'config', icone: ICONES.configuracoes, rotulo: 'Configurações', itens: [

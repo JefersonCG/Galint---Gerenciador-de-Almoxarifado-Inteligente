@@ -668,6 +668,8 @@ export default function EstoqueScreen({ navigation, route }) {
                     </View>
                     <ScrollView contentContainerStyle={[styles.menuList, { paddingBottom: insets.bottom + 24 }]}>
                         {soRetirada ? null : menuEntry('📷', 'Conferência', () => setMenuOpen(false))}
+                        {/* 2.9.8: itens que precisam de contagem; o toque abre o painel da conferência */}
+                        {podeNF && !soRetirada ? menuEntry('📋', 'Saldo a conferir', () => go('SaldoConferir')) : null}
                         {podeMovimentar ? menuEntry('📤', 'Retirada', () => go('FilaSaida'), naFila) : null}
                         {podeMovimentar ? menuEntry('📥', 'Devolução', () => go('Devolucao')) : null}
                         {menuEntry('🔎', 'Será que temos!?', () => go('SeraQueTemos'), 0, true)}

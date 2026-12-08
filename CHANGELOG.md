@@ -2,6 +2,23 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.8] - 2026-12-08 (código 54)
+
+### Corrigido
+- **Devolução repetida: a saída que já voltou fica opaca e não abre mais nada no toque.** Pedido do usuário: "fiz a
+  mesma devolução de novo sem ter saído novamente. isso não pode ocorrer. se não saiu, não tem devolução. as
+  devoluções, quando eram realizadas via apk, ficavam opacas e inselecionáveis... e não fica mais". A LUMINÁRIA LED
+  300W do RAIMUNDO (1 un às 09:14) voltou às 09:32 e de novo às 11:06; o SENSOR DE PRESENÇA dele, o mesmo em 02/12.
+  O servidor contava o pendente da vida inteira (as luminárias de outubro, instaladas, seguiam "a devolver"), então a
+  linha de "Saíram hoje" não apagava; e o toque simples na linha apagada ainda abria a devolução (só o toque longo era
+  barrado). Agora a linha mostra "✓ devolvido 09:32" e fica sem toque; o servidor recusa a repetida com o motivo.
+
+### Novo
+- **Saldo a conferir** (☰ e menu circular → Estoque; administrador ou "Pode alterar o estoque"). Pedido do usuário:
+  "ele vai mostrar quais itens têm que ter conferência, e ao clicar vai abrir como se fosse a tela de 'toque para
+  ler'". Lista do servidor com o motivo (embalagem contada como unidade, devolução repetida, negativo, cópia de 19/08,
+  contagem que não fecha); o toque abre o painel de contagem da tela inicial e, gravada a contagem, o item sai.
+
 ## [2.9.7] - 2026-12-07 (código 53)
 
 ### Mudado
