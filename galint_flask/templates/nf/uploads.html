@@ -6,6 +6,34 @@
 {% block title %}Uploads NFs{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
+<style>
+    /* 09/12/2026: a 1ª página da NF abre o arquivo ("a miniatura da imagem da NF já fará isso"); valores sem quebrar. */
+    .nf-mini { position: relative; flex: 0 0 48px; width: 48px; height: 64px; border-radius: 4px; overflow: hidden; border: 1px solid var(--gf-panel-line, #cbd5e1); background: #fff; color: var(--gf-muted, #64748b); display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; text-decoration: none; transition: box-shadow .12s ease, transform .12s ease; }
+    .nf-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; visibility: hidden; }
+    .nf-mini img.is-pronta { visibility: visible; }
+    .nf-mini:hover { transform: scale(1.06); box-shadow: 0 4px 12px rgba(15, 23, 42, .25); }
+    .nf-valor { white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>
+<script>
+// Miniatura da NF: até chegar, fica o ícone do PDF. 503 = a fila do servidor ainda está fazendo: pergunta de novo.
+(function () {
+    document.addEventListener('load', (ev) => {
+        if (ev.target.matches && ev.target.matches('.nf-mini img')) ev.target.classList.add('is-pronta');
+    }, true);
+    document.addEventListener('error', (ev) => {
+        const img = ev.target;
+        if (!img.matches || !img.matches('.nf-mini img')) return;
+        const vez = Number(img.dataset.vez || 0) + 1;
+        img.dataset.vez = vez;
+        if (vez > 40) { img.remove(); return; }
+        fetch(img.dataset.src, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then((r) => {
+            if (r.status === 503) setTimeout(() => { img.src = img.dataset.src + '?v=' + vez; }, 1500);
+            else if (r.ok) img.src = img.dataset.src + '?v=' + vez;
+            else img.remove();
+        }).catch(() => img.remove());
+    }, true);
+})();
+</script>
 {% endblock %}
 {% block content %}
 {% from 'nf/_abas.html' import nf_abas with context %}
@@ -23,19 +51,27 @@
     <div class="gf-panel p-0">
         <table class="gf-table table table-hover align-middle mb-0">
             <thead>
-                <tr><th>NF</th><th>Fornecedor</th><th class="text-end">Total</th><th>Itens</th><th>Situação</th><th>Enviada</th><th class="text-end"></th></tr>
+                <tr><th>NF</th><th>Fornecedor</th><th class="text-end text-nowrap">Total</th><th class="text-center">Itens</th><th>Situação</th><th>Enviada</th><th class="text-end"></th></tr>
             </thead>
             <tbody>
+                {% set com_miniatura = endpoint_exists('nf_leitura.miniatura') %}
                 {% for reading in readings %}
                 {% set result = results[reading.id] %}
                 <tr data-reading-id="{{ reading.id }}" data-status="{{ reading.status }}">
                     <td>
-                        <strong>{{ reading.numero_documento or '—' }}</strong>{% if (result.get('cabecalho') or {}).get('modelo') %} <span class="badge text-bg-light border">{{ result.cabecalho.modelo }}</span>{% endif %}
-                        <div class="small text-muted text-truncate" style="max-width: 16rem">{{ reading.arquivo_nome }}</div>
+                        <div class="d-flex align-items-center gap-2">
+                            {% if com_miniatura %}
+                            <a class="nf-mini" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="{{ reading.arquivo_nome or 'NF' }}"><i class="bi bi-file-earmark-pdf"></i><img src="{{ url_for('nf_leitura.miniatura', reading_id=reading.id) }}" data-src="{{ url_for('nf_leitura.miniatura', reading_id=reading.id) }}" alt="" loading="lazy"></a>
+                            {% endif %}
+                            <div style="min-width: 0">
+                                <strong>{{ reading.numero_documento or '—' }}</strong>{% if (result.get('cabecalho') or {}).get('modelo') %} <span class="badge text-bg-light border">{{ result.cabecalho.modelo }}</span>{% endif %}
+                                <div class="small text-muted text-truncate" style="max-width: 16rem">{{ reading.arquivo_nome }}</div>
+                            </div>
+                        </div>
                     </td>
                     <td>{{ reading.fornecedor_nome or '—' }}</td>
-                    <td class="text-end">{{ reading.valor_total|currency_br if reading.valor_total else '—' }}</td>
-                    <td>{{ (result.get('itens') or [])|length if reading.status in ('lida', 'arquivada') else '' }}</td>
+                    <td class="text-end nf-valor">{{ reading.valor_total|currency_br if reading.valor_total else '—' }}</td>
+                    <td class="text-center nf-valor">{{ (result.get('itens') or [])|length if reading.status in ('lida', 'arquivada') else '' }}</td>
                     <td>
                         {% if reading.status == 'lendo' and fila_pos.get(reading.id, 1) > 1 %}
                         <span class="badge bg-secondary">NA FILA · {{ fila_pos.get(reading.id) }}º</span>
@@ -68,10 +104,12 @@
                         <form class="d-inline" method="post" action="{{ url_for('nf_leitura.reler', reading_id=reading.id) }}">
                             <button class="btn btn-outline-primary btn-sm" type="submit">Ler de novo</button>
                         </form>
-                        {% elif reading.status == 'arquivada' and reading.numero_documento and endpoint_exists('nf.nf_index') %}
+                        {% elif not com_miniatura and reading.status == 'arquivada' and reading.numero_documento and endpoint_exists('nf.nf_index') %}
                         <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf.nf_index', nota=reading.numero_documento) }}">Ver NF</a>
                         {% endif %}
+                        {% if not com_miniatura %}
                         <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="Ver o arquivo"><i class="bi bi-file-earmark-pdf"></i></a>
+                        {% endif %}
                         {% if pode_conferir and reading.status not in ('lendo', 'arquivada') %}
                         <form class="d-inline" method="post" action="{{ url_for('nf_leitura.descartar', reading_id=reading.id) }}">
                             <button class="btn btn-outline-danger btn-sm" type="submit" title="Descartar"><i class="bi bi-trash"></i></button>

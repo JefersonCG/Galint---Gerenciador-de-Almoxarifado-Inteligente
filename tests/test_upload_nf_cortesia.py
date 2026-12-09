@@ -222,3 +222,64 @@ def test_ler_nf_lista_as_lancadas_e_uploads_nfs_as_que_esperam(app):
 
     _como(client, JOAO)  # sem "Pode enviar NF" e sem visita: não vê
     assert client.get("/nf/leitura/uploads").status_code == 403
+
+
+def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
+    """09/12/2026: "coloque aqui a imagem das NF digitalizadas e clicaveis. e remove o botão Ver NF"."""
+    from PIL import Image
+
+    client = app.test_client()
+    assert _entrar(client, "MARIA DA SILVA").status_code == 200
+    resposta = client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(_pdf()), "nf 12345.pdf")},
+                           content_type="multipart/form-data")
+    assert resposta.status_code == 200
+    leitura = NFLeitura.query.one()
+    leitura.status = "arquivada"  # a que já tínhamos: antes tinha o "Ver NF"
+    db.session.commit()
+
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert f'<a class="nf-mini" href="/nf/leitura/{leitura.id}/arquivo" target="_blank"' in html
+    assert f'src="/nf/leitura/{leitura.id}/miniatura"' in html
+    assert "Ver NF" not in html and 'title="Ver o arquivo"' not in html  # a miniatura abre a NF
+    assert 'class="text-end nf-valor"' in html  # o total numa linha só
+
+    primeira = client.get(f"/nf/leitura/{leitura.id}/miniatura")  # a fila faz; a página pergunta de novo
+    assert primeira.status_code == 503 and primeira.headers["Cache-Control"] == "no-store"
+    miniatura = _esperar_miniatura(client, leitura.id)
+    assert miniatura.status_code == 200 and miniatura.mimetype == "image/webp"
+    with Image.open(BytesIO(miniatura.data)) as imagem:
+        assert imagem.width == 240 and imagem.height > imagem.width  # a 1ª página, em pé
+    guardada = Path(app.instance_path) / "nf_leituras" / "miniaturas" / f"{leitura.id}.webp"
+    feita_em = guardada.stat().st_mtime
+    assert client.get(f"/nf/leitura/{leitura.id}/miniatura").status_code == 200
+    assert guardada.stat().st_mtime == feita_em  # a segunda vez vem da pasta
+
+    _como(client, JOAO)  # quem não abre o arquivo não vê a miniatura
+    assert client.get(f"/nf/leitura/{leitura.id}/miniatura").status_code == 403
+
+
+def test_miniatura_de_pdf_quebrado_fica_sem_imagem(app):
+    from galint_flask.services import nf_miniatura
+
+    pasta = Path(app.instance_path) / "nf_leituras" / "x"
+    pasta.mkdir(parents=True)
+    (pasta / "quebrado.pdf").write_bytes(b"%PDF-1.4 sem nada")
+    leitura = NFLeitura(arquivo_nome="quebrado.pdf", arquivo_path="nf_leituras/x/quebrado.pdf", status="erro",
+                        criado_por=MARIA)
+    db.session.add(leitura)
+    db.session.commit()
+    client = app.test_client()
+    _como(client, ADMIN)
+    assert _esperar_miniatura(client, leitura.id).status_code == 404  # a página fica com o ícone do PDF
+    assert (leitura.id, (pasta / "quebrado.pdf").stat().st_mtime) in nf_miniatura._FALHARAM  # não tenta a cada abertura
+
+
+def _esperar_miniatura(client, reading_id, segundos=30):
+    import time
+
+    limite = time.monotonic() + segundos
+    while True:
+        resposta = client.get(f"/nf/leitura/{reading_id}/miniatura")
+        if resposta.status_code != 503 or time.monotonic() > limite:
+            return resposta
+        time.sleep(0.2)

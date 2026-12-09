@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, flash, g, jsonify, make_response, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 
 from ..extensions import db
@@ -421,6 +421,26 @@ def _reading_with_file(reading_id: int) -> NFLeitura:
 def arquivo(reading_id: int):
     reading = _reading_with_file(reading_id)
     return send_file(service.reading_file_path(reading), download_name=reading.arquivo_nome, as_attachment=False)
+
+
+@blueprint.get("/<int:reading_id>/miniatura")
+@login_required
+def miniatura(reading_id: int):
+    """1ª página da NF em miniatura (Uploads NFs, 09/12/2026); a mesma permissão do arquivo."""
+    from ..services import nf_miniatura
+
+    reading = _reading_with_file(reading_id)
+    caminho = nf_miniatura.caminho(reading)
+    if caminho is None:
+        abort(404)
+    if caminho == nf_miniatura.ESPERANDO:  # a fila está fazendo: a página pergunta de novo
+        resposta = make_response("", 503)
+        resposta.headers["Retry-After"] = "2"
+        resposta.headers["Cache-Control"] = "no-store"
+        return resposta
+    resposta = send_file(caminho, mimetype="image/webp", max_age=3600)
+    resposta.headers["Cache-Control"] = "private, max-age=3600"
+    return resposta
 
 
 @blueprint.get("/<int:reading_id>/imprimir")
