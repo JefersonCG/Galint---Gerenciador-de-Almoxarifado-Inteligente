@@ -110,12 +110,20 @@
                         <td class="gf-muted">{{ (modo['items'] or [])|join(' · ') }}</td>
                     </tr>
                     {% endfor %}
+                    {% if endpoint_exists('nf_leitura.uploads') %}
+                    <tr>{# Upload NF (09/12/2026, services/cortesia_nf.py) #}
+                        <td class="text-nowrap"><i class="bi bi-cloud-arrow-up sobre-modulo-icone"></i><strong>Upload NF</strong></td>
+                        <td>Na tela inicial, ◆ → Upload NF: quem tem "Pode enviar NF" no cadastro entra só com o nome e manda os PDFs das NF-e e NFC-e.</td>
+                        <td class="gf-muted">Os PDFs vão para Uploads NFs · o administrador confere e lança (a lançada passa para o Ler NF) · a NF que já temos aparece com o número · depois do envio a pessoa olha o site por 30 min sem alterar nada · administrador não entra só com o nome</td>
+                    </tr>
+                    {% endif %}
                 </tbody>
             </table>
         </div>
         {% if endpoint_exists('nf.nf_index') %}
         <div class="gf-toolbar justify-content-end mt-2">
             {% if endpoint_exists('nf_leitura.index') and current_user.is_admin %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.index') }}">Ler NF</a>{% endif %}
+            {% if endpoint_exists('nf_leitura.uploads') and current_user.is_admin %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.uploads') }}">Uploads NFs</a>{% endif %}
             <a class="btn btn-outline-primary btn-sm" href="{{ url_for('nf.nf_index') }}">Abrir Documentos Fiscais</a>
         </div>
         {% endif %}

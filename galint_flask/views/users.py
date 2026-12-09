@@ -144,6 +144,7 @@ def _build_payload(form, *, matricula: str | None) -> UserPayload:
         is_standard=bool(form.get("is_standard")),
         pode_ajustar_estoque=bool(form.get("pode_ajustar_estoque")),
         app_so_retirada=bool(form.get("app_so_retirada")),
+        pode_enviar_nf=bool(form.get("pode_enviar_nf")),
         plantao_inicio=normalizar_hora(form.get("plantao_inicio")),
         plantao_fim=normalizar_hora(form.get("plantao_fim")),
     )

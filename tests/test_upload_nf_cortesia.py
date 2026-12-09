@@ -1,0 +1,224 @@
+"""Upload NF: entrada só com o nome, visita "só ver" e a página Uploads NFs (09/12/2026).
+
+Pedido do usuário (print da tela inicial e da aba Ler NF): upload de PDFs de NF-e/NFC-e pela tela inicial com "uma caixa
+de login somente com o nome", os arquivos vão para a nova página "Uploads NFs" (onde se confere), "não quero mais que se
+misture as lançadas com as conferir", e depois a pessoa navega "sem fazer alterações". Respostas dele: só quem tem "Pode
+enviar NF", pela internet e pela rede, e o site todo só vendo.
+"""
+from datetime import datetime, timedelta
+from io import BytesIO
+from pathlib import Path
+
+import pytest
+from flask import Blueprint, Flask, jsonify
+from flask_login import LoginManager
+from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.exc import CompileError
+from sqlalchemy.ext.compiler import compiles
+
+from galint_flask.extensions import db
+from galint_flask.models import NFLeitura, Usuario
+from tests.danfe_sample import build_danfe_pdf
+
+ADMIN = "9001"
+MARIA = "7001"
+JOAO = "7002"
+
+
+@compiles(JSONB, "sqlite")
+def _jsonb_as_json_on_sqlite(element, compiler, **kwargs):
+    return "JSON"
+
+
+@compiles(INET, "sqlite")
+def _inet_as_text_on_sqlite(element, compiler, **kwargs):
+    return "TEXT"
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    import galint_flask
+    from galint_flask.services import cortesia_nf, notification_router
+    from galint_flask.views import auth, nf_leitura
+
+    templates = str(Path(galint_flask.__file__).parent / "templates")
+    app = Flask(__name__, instance_path=str(tmp_path))
+    app.jinja_loader = ChoiceLoader([
+        DictLoader({"base.html": "{% block content %}{% endblock %}{% block scripts %}{% endblock %}"}),
+        FileSystemLoader(templates),
+    ])
+    app.jinja_env.filters["currency_br"] = lambda valor: f"R$ {valor}"
+    app.jinja_env.globals["endpoint_exists"] = lambda endpoint: endpoint in app.view_functions
+    app.config.update(SECRET_KEY="upload-nf", TESTING=True, SQLALCHEMY_DATABASE_URI="sqlite://",
+                      SQLALCHEMY_TRACK_MODIFICATIONS=False, GALINT_DISABLE_BACKGROUND_SERVICES=True)
+    monkeypatch.setattr(notification_router.NotificationRouterService, "route_item_created", staticmethod(lambda *a, **k: None))
+    with app.app_context():
+        db.init_app(app)
+        for table in db.metadata.sorted_tables:
+            try:
+                table.create(bind=db.engine, checkfirst=True)
+            except CompileError:
+                pass
+        db.session.add_all([
+            Usuario(matricula=ADMIN, nome="JEFERSON DOS SANTOS", is_admin=1, pode_enviar_nf=1),
+            Usuario(matricula=MARIA, nome="MARIA DA SILVA", pode_enviar_nf=1),
+            Usuario(matricula=JOAO, nome="JOÃO PEREIRA"),
+        ])
+        db.session.commit()
+        manager = LoginManager(app)
+        manager.user_loader(lambda matricula: db.session.get(Usuario, matricula))
+        app.register_blueprint(auth.blueprint)
+        app.register_blueprint(nf_leitura.blueprint)
+        documentos = Blueprint("nf", __name__, url_prefix="/nf")
+        documentos.add_url_rule("/", "nf_index", lambda: "DOCUMENTOS FISCAIS")
+        app.register_blueprint(documentos)
+
+        @app.post("/teste/gravar")
+        def gravar():  # uma ação qualquer do site
+            return jsonify({"success": True})
+
+        @app.get("/configuracoes/telegram/toggle-usuario/<int:user_id>")
+        def toggle_telegram(user_id):  # como a de verdade: grava por GET e só pede login
+            return "GRAVOU"
+
+        @app.get("/configuracoes/tema.css", endpoint="config.theme_css")
+        def tema():
+            return "body{}"
+
+        cortesia_nf.registrar(app)
+        yield app
+        db.session.remove()
+
+
+def _entrar(client, nome):
+    return client.post("/auth/cortesia/entrar", json={"nome": nome})
+
+
+def _como(client, matricula):
+    from flask import g
+
+    with client.session_transaction() as session:
+        session["_user_id"] = matricula
+        session["_fresh"] = True
+    g.pop("_login_user", None)  # os pedidos do teste dividem o app context do fixture (e o usuário guardado no g)
+
+
+def _pdf():
+    return build_danfe_pdf() + f"\n%copia {datetime.now().timestamp()}\n".encode()
+
+
+def test_so_quem_tem_pode_enviar_nf_entra_pelo_nome_e_administrador_nao(app):
+    client = app.test_client()
+    resposta = _entrar(client, "joão pereira")
+    assert resposta.status_code == 403 and resposta.get_json()["mensagem"] == "NOME SEM PERMISSÃO PARA ENVIAR NF."
+    resposta = _entrar(client, "Jeferson dos Santos")
+    assert resposta.status_code == 403 and "ADMINISTRADOR" in resposta.get_json()["mensagem"]
+    resposta = _entrar(client, "  maria  ")  # o começo do nome basta quando só ela começa assim
+    dados = resposta.get_json()
+    assert resposta.status_code == 200 and dados["ok"] and dados["nome"] == "MARIA DA SILVA"
+    assert dados["enviar"] == "/nf/leitura/uploads/arquivo" and dados["destino"] == "/nf/"
+    with client.session_transaction() as session:
+        assert session["_user_id"] == MARIA and session["galint_cortesia"]["matricula"] == MARIA
+        assert not session.permanent  # acaba ao fechar o navegador
+
+
+def test_cinco_nomes_errados_bloqueiam_por_15_minutos(app):
+    client = app.test_client()
+    for _ in range(5):
+        assert _entrar(client, "FULANO").status_code == 403
+    resposta = _entrar(client, "MARIA DA SILVA")  # o endereço ficou bloqueado
+    assert resposta.status_code == 429 and "TENTE DE NOVO" in resposta.get_json()["mensagem"]
+
+
+def test_visita_envia_pdf_olha_tudo_e_nao_grava_nada(app):
+    client = app.test_client()
+    assert _entrar(client, "MARIA DA SILVA").status_code == 200
+
+    pdf = _pdf()
+    resposta = client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(pdf), "nf 12345.pdf")},
+                           content_type="multipart/form-data")
+    assert resposta.status_code == 200 and resposta.get_json()["ok"]
+    leitura = NFLeitura.query.one()
+    assert leitura.criado_por == MARIA and leitura.status == "lida"  # em teste a leitura roda na hora
+
+    repetida = client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(pdf), "de novo.pdf")},
+                           content_type="multipart/form-data")
+    assert repetida.status_code == 409 and repetida.get_json()["repetida"]
+    assert "NF 12345" in repetida.get_json()["mensagem"]
+    foto = client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(b"\xff\xd8\xff"), "nf.jpg")},
+                       content_type="multipart/form-data")
+    assert foto.status_code == 400 and foto.get_json()["mensagem"] == "SÓ PDF."
+    falso = client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(b"nao e pdf"), "nf.pdf")},
+                        content_type="multipart/form-data")
+    assert falso.status_code == 400
+
+    pagina = client.get("/nf/leitura/uploads")
+    html = pagina.get_data(as_text=True)
+    assert pagina.status_code == 200 and "Uploads NFs" in html and "MARIA DA SILVA" in html
+    assert "Conferir" not in html and "Descartar" not in html  # a visita só olha
+    assert client.get(f"/nf/leitura/{leitura.id}/arquivo").status_code == 200  # e abre o PDF
+    assert client.get("/nf/").status_code == 200
+
+    gravar = client.post("/teste/gravar", json={"x": 1})
+    assert gravar.status_code == 403 and gravar.get_json()["message"] == "VISITA DE CORTESIA: SÓ PARA VER."
+    formulario = client.post(f"/nf/leitura/{leitura.id}/descartar", headers={"Referer": "http://localhost/nf/leitura/uploads"})
+    assert formulario.status_code == 302 and formulario.headers["Location"].endswith("/nf/leitura/uploads")
+    assert db.session.get(NFLeitura, leitura.id).status == "lida"
+
+    fechada = client.get("/configuracoes/telegram/toggle-usuario/1")  # nem para olhar
+    assert fechada.status_code == 302 and fechada.headers["Location"].endswith("/nf/")
+    assert client.get("/configuracoes/tema.css").status_code == 200  # as cores do site continuam
+
+    assert client.post("/auth/logout").status_code == 302  # Sair acaba a visita
+    with client.session_transaction() as session:
+        assert "galint_cortesia" not in session and "_user_id" not in session
+
+
+def test_visita_manda_no_maximo_60_pdfs(app, monkeypatch):
+    from galint_flask.services import cortesia_nf
+
+    monkeypatch.setattr(cortesia_nf, "LIMITE_POR_VISITA", 1)
+    client = app.test_client()
+    assert _entrar(client, "MARIA").status_code == 200
+    envio = lambda: client.post("/nf/leitura/uploads/arquivo", data={"arquivo": (BytesIO(_pdf()), "nf.pdf")},
+                                content_type="multipart/form-data")
+    assert envio().status_code == 200
+    segundo = envio()
+    assert segundo.status_code == 429 and segundo.get_json()["mensagem"] == "LIMITE DE 1 PDFs POR VISITA."
+
+
+def test_visita_acaba_em_30_minutos(app):
+    client = app.test_client()
+    assert _entrar(client, "MARIA").status_code == 200
+    with client.session_transaction() as session:
+        dados = dict(session["galint_cortesia"])
+        dados["ate"] = (datetime.utcnow() - timedelta(seconds=1)).isoformat()
+        session["galint_cortesia"] = dados
+    resposta = client.get("/nf/leitura/uploads")
+    assert resposta.status_code == 302 and resposta.headers["Location"].endswith("/auth/login")
+    with client.session_transaction() as session:
+        assert "_user_id" not in session
+        assert ("info", "VISITA DE CORTESIA ENCERRADA.") in session.get("_flashes", [])
+
+
+def test_ler_nf_lista_as_lancadas_e_uploads_nfs_as_que_esperam(app):
+    agora = datetime.now()
+    for numero, status, dias in [("1", "lendo", 0), ("2", "lida", 0), ("3", "erro", 0), ("4", "duplicada", 0),
+                                 ("5", "lancada", 0), ("6", "arquivada", 1), ("7", "arquivada", 30), ("8", "descartada", 0)]:
+        db.session.add(NFLeitura(arquivo_nome=f"nf{numero}.pdf", arquivo_path=f"x/{numero}.pdf", status=status,
+                                 numero_documento=f"99{numero}", criado_em=agora - timedelta(days=dias), criado_por=MARIA))
+    db.session.commit()
+    client = app.test_client()
+    _como(client, ADMIN)
+
+    uploads = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert [n for n in "12345678" if f"<strong>99{n}</strong>" in uploads] == ["1", "2", "3", "4", "6"]
+    assert "JÁ TEMOS · NF 996" in uploads and "Conferir" in uploads
+    assert 'badge rounded-pill text-bg-warning">4<' in uploads  # lendo, a conferir, erro e repetida
+
+    ler = client.get("/nf/leitura/").get_data(as_text=True)
+    assert [n for n in "12345678" if f"<strong>99{n}</strong>" in ler] == ["5", "6", "7"]
+
+    _como(client, JOAO)  # sem "Pode enviar NF" e sem visita: não vê
+    assert client.get("/nf/leitura/uploads").status_code == 403

@@ -1,14 +1,21 @@
 {# Ler NF e Documentos Fiscais numa página só, em duas abas (pedido do usuário em 25/11/2026).
    Uso: {% from 'nf/_abas.html' import nf_abas with context %} … {{ nf_abas('leitura') }} ou {{ nf_abas('documentos', acoes) }}.
-   Ler NF é só para administrador; a aba aparece para ele (e sempre na própria página do Ler NF). #}
+   Ler NF é só para administrador; a aba aparece para ele (e sempre na própria página do Ler NF).
+   09/12/2026: aba "Uploads NFs" (as NFs enviadas esperando conferência), para o administrador e para a visita do
+   "Upload NF"; o número é o que ainda pede alguém (lendo, a conferir, erro, repetida). #}
 {% macro nf_abas(ativa, acoes='') -%}
 {%- set admin = current_user is defined and current_user.is_authenticated and current_user.is_admin -%}
+{%- set visita = visita_de_cortesia|default(false) -%}
 <nav class="gf-tabs" aria-label="Notas fiscais">
     {% if endpoint_exists('nf_leitura.index') and (ativa == 'leitura' or admin) %}
     <a class="{{ 'active' if ativa == 'leitura' else '' }}" href="{{ url_for('nf_leitura.index') }}"><i class="bi bi-upc-scan me-1"></i>Ler NF</a>
     {% endif %}
     {% if endpoint_exists('nf.nf_index') %}
     <a class="{{ 'active' if ativa == 'documentos' else '' }}" href="{{ url_for('nf.nf_index') }}"><i class="bi bi-receipt me-1"></i>Documentos Fiscais</a>
+    {% endif %}
+    {% if endpoint_exists('nf_leitura.uploads') and (ativa == 'uploads' or admin or visita) %}
+    {% set pendentes = nf_uploads_pendentes() if nf_uploads_pendentes is defined else 0 %}
+    <a class="{{ 'active' if ativa == 'uploads' else '' }}" href="{{ url_for('nf_leitura.uploads') }}"><i class="bi bi-cloud-arrow-up me-1"></i>Uploads NFs{% if pendentes %} <span class="badge rounded-pill text-bg-warning">{{ pendentes }}</span>{% endif %}</a>
     {% endif %}
     {% if acoes %}<div class="gf-tabs-end">{{ acoes }}</div>{% endif %}
 </nav>

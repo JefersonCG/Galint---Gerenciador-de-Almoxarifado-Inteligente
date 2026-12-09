@@ -363,6 +363,7 @@
             <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="cad-padrao" name="is_standard" value="1" {{ 'checked' if c.is_standard else '' }}><label class="form-check-label" for="cad-padrao">Padrão</label></div>
             <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="cad-ajuste" name="pode_ajustar_estoque" value="1" {{ 'checked' if c.pode_ajustar_estoque else '' }}><label class="form-check-label" for="cad-ajuste">Pode alterar o estoque</label></div>
             <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="cad-so-retirada" name="app_so_retirada" value="1" {{ 'checked' if c.app_so_retirada else '' }}><label class="form-check-label" for="cad-so-retirada">App só de retirada</label></div>
+            <div class="form-check form-switch mb-0"><input class="form-check-input" type="checkbox" id="cad-enviar-nf" name="pode_enviar_nf" value="1" {{ 'checked' if c.pode_enviar_nf else '' }}><label class="form-check-label" for="cad-enviar-nf">Pode enviar NF</label></div>
             <button class="btn btn-primary ms-auto" type="submit"><i class="bi bi-check-lg me-1"></i>Salvar</button>
         </div>
     </form>

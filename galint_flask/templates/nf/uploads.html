@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{# Uploads NFs (09/12/2026): as NFs enviadas (pelo "Upload NF" da tela inicial ou pelo Ler NF) esperando leitura e
+   conferência. Pedido do usuário: "não quero mais que se misture as lançadas com as conferir ... se a nf for compatível
+   com alguma que já tenhamos ela vai dizer qual é a nf". Lançada sai daqui e fica no Ler NF; a que já tínhamos (arquivo
+   guardado) fica aqui por 7 dias dizendo qual é. A visita do "Upload NF" vê a lista e os PDFs, sem os botões. #}
+{% block title %}Uploads NFs{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
+{% endblock %}
+{% block content %}
+{% from 'nf/_abas.html' import nf_abas with context %}
+<div class="gf-page gf">
+    {% set nf_acoes %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.uploads') }}" title="Atualizar"><i class="bi bi-arrow-clockwise"></i></a>{% endset %}
+    {{ nf_abas('uploads', nf_acoes) }}
+
+    {% if pode_enviar %}
+    <form class="gf-panel d-flex flex-wrap align-items-center gap-2 mb-2" id="nfUploadForm" data-url="{{ url_for('nf_leitura.uploads_arquivo') }}">
+        <input class="form-control" style="max-width: 32rem" type="file" accept=".pdf,application/pdf" multiple required aria-label="PDF da NF">
+        <button class="btn btn-primary" type="submit"><i class="bi bi-cloud-arrow-up me-1"></i> ENVIAR</button>
+    </form>
+    {% endif %}
+
+    <div class="gf-panel p-0">
+        <table class="gf-table table table-hover align-middle mb-0">
+            <thead>
+                <tr><th>NF</th><th>Fornecedor</th><th class="text-end">Total</th><th>Itens</th><th>Situação</th><th>Enviada</th><th class="text-end"></th></tr>
+            </thead>
+            <tbody>
+                {% for reading in readings %}
+                {% set result = results[reading.id] %}
+                <tr data-reading-id="{{ reading.id }}" data-status="{{ reading.status }}">
+                    <td>
+                        <strong>{{ reading.numero_documento or '—' }}</strong>{% if (result.get('cabecalho') or {}).get('modelo') %} <span class="badge text-bg-light border">{{ result.cabecalho.modelo }}</span>{% endif %}
+                        <div class="small text-muted text-truncate" style="max-width: 16rem">{{ reading.arquivo_nome }}</div>
+                    </td>
+                    <td>{{ reading.fornecedor_nome or '—' }}</td>
+                    <td class="text-end">{{ reading.valor_total|currency_br if reading.valor_total else '—' }}</td>
+                    <td>{{ (result.get('itens') or [])|length if reading.status in ('lida', 'arquivada') else '' }}</td>
+                    <td>
+                        {% if reading.status == 'lendo' and fila_pos.get(reading.id, 1) > 1 %}
+                        <span class="badge bg-secondary">NA FILA · {{ fila_pos.get(reading.id) }}º</span>
+                        {% elif reading.status == 'lendo' %}
+                        <span class="spinner-border spinner-border-sm me-1" role="status"></span>{{ status_labels['lendo'] }}
+                        {% elif reading.status == 'lida' %}
+                        <span class="badge bg-primary">{{ status_labels['lida'] }}</span>
+                        {% if result.get('ja_lancada') %}<span class="badge bg-danger">JÁ TEMOS · NF {{ result.ja_lancada.numero }}</span>{% endif %}
+                        {% for doc in result.get('parecidas') or [] %}<span class="badge bg-warning text-dark">PARECE {{ doc.tipo|upper }} {{ doc.numero }}</span>{% endfor %}
+                        {% elif reading.status == 'erro' %}
+                        <span class="badge bg-danger">{{ status_labels['erro'] }}</span>
+                        <div class="small text-muted">{{ reading.mensagem }}</div>
+                        {% elif reading.status == 'arquivada' %}
+                        <span class="badge bg-info text-dark">JÁ TEMOS · NF {{ reading.numero_documento or '—' }}</span>
+                        {% elif reading.status == 'duplicada' %}
+                        <span class="badge bg-danger">{{ status_labels['duplicada'] }}</span>
+                        <div class="small text-danger">{{ reading.mensagem }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="small text-nowrap">{{ enviado_por.get(reading.id) or '' }}<div class="text-muted">{{ reading.criado_em.strftime('%d/%m %H:%M') if reading.criado_em else '' }}</div></td>
+                    <td class="text-end text-nowrap">
+                        {% if pode_conferir and reading.status == 'lida' %}
+                        {% if not (result.get('itens') or []) %}
+                        <form class="d-inline" method="post" action="{{ url_for('nf_leitura.reler', reading_id=reading.id) }}">
+                            <button class="btn btn-outline-primary btn-sm" type="submit">Ler de novo</button>
+                        </form>
+                        {% endif %}
+                        <a class="btn btn-primary btn-sm" href="{{ url_for('nf_leitura.conferir', reading_id=reading.id) }}">Conferir</a>
+                        {% elif pode_conferir and reading.status == 'erro' %}
+                        <form class="d-inline" method="post" action="{{ url_for('nf_leitura.reler', reading_id=reading.id) }}">
+                            <button class="btn btn-outline-primary btn-sm" type="submit">Ler de novo</button>
+                        </form>
+                        {% elif reading.status == 'arquivada' and reading.numero_documento and endpoint_exists('nf.nf_index') %}
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf.nf_index', nota=reading.numero_documento) }}">Ver NF</a>
+                        {% endif %}
+                        <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="Ver o arquivo"><i class="bi bi-file-earmark-pdf"></i></a>
+                        {% if pode_conferir and reading.status not in ('lendo', 'arquivada') %}
+                        <form class="d-inline" method="post" action="{{ url_for('nf_leitura.descartar', reading_id=reading.id) }}">
+                            <button class="btn btn-outline-danger btn-sm" type="submit" title="Descartar"><i class="bi bi-trash"></i></button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="7" class="text-center text-muted py-4">NENHUMA NF ESPERANDO.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209') }}"></script>
+<script>
+(function () {
+    // ENVIAR: a tartaruga sobe os PDFs e a lista recarrega no fim.
+    const form = document.getElementById('nfUploadForm');
+    if (form) {
+        form.addEventListener('submit', (evento) => {
+            evento.preventDefault();
+            const campo = form.querySelector('input[type="file"]');
+            if (!campo.files.length) return;
+            window.GalintNfUpload.enviar(campo.files, { url: form.dataset.url, aoTerminar: () => window.location.reload() });
+        });
+    }
+    // Enquanto houver NF sendo lida, pergunta a situação a cada 4 s e recarrega quando alguma terminar.
+    const lendo = Array.from(document.querySelectorAll('tr[data-status="lendo"]')).map((row) => row.dataset.readingId);
+    if (!lendo.length) return;
+    const url = {{ url_for('nf_leitura.situacao')|tojson }} + '?ids=' + lendo.join(',');
+    const timer = setInterval(async () => {
+        try {
+            const response = await fetch(url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            if (!response.ok) return;
+            const statuses = await response.json();
+            if (Object.values(statuses).some((status) => status !== 'lendo')) {
+                clearInterval(timer);
+                window.location.reload();
+            }
+        } catch (error) { /* tenta de novo no próximo ciclo */ }
+    }, 4000);
+})();
+</script>
+{% endblock %}

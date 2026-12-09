@@ -61,12 +61,13 @@ import unicodedata
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from flask import current_app
+from sqlalchemy import and_, or_
 
 from ..extensions import db
 from ..models import (
@@ -900,16 +901,24 @@ def _marcar_copias_guardadas() -> None:
         db.session.commit()
 
 
-def listar_leituras(limit: int = 60) -> list[NFLeitura]:
-    """Leituras ainda não descartadas, mais novas primeiro."""
+def listar_leituras(limit: int = 60, *, status: tuple[str, ...] | None = None,
+                    arquivadas_desde: datetime | None = None) -> list[NFLeitura]:
+    """Leituras ainda não descartadas, mais novas primeiro. `status` filtra (Ler NF = lançadas, Uploads NFs = a
+    conferir, 09/12/2026); `arquivadas_desde` junta as NFs que já tínhamos (arquivo guardado) enviadas desde então."""
     _resume_interrupted_readings()
     _marcar_copias_guardadas()
-    return (
-        NFLeitura.query.filter(NFLeitura.status != "descartada")
-        .order_by(NFLeitura.criado_em.desc(), NFLeitura.id.desc())
-        .limit(limit)
-        .all()
-    )
+    consulta = NFLeitura.query.filter(NFLeitura.status != "descartada")
+    if status is not None:
+        filtro = NFLeitura.status.in_(status)
+        if arquivadas_desde is not None:
+            filtro = or_(filtro, and_(NFLeitura.status == "arquivada", NFLeitura.criado_em >= arquivadas_desde))
+        consulta = consulta.filter(filtro)
+    return consulta.order_by(NFLeitura.criado_em.desc(), NFLeitura.id.desc()).limit(limit).all()
+
+
+def contar_uploads_pendentes() -> int:
+    """NFs em Uploads NFs que ainda pedem alguém: lendo, prontas para conferir, com erro ou repetidas."""
+    return NFLeitura.query.filter(NFLeitura.status.in_(("lendo", "lida", "erro", "duplicada"))).count()
 
 
 def reler(reading: NFLeitura) -> None:

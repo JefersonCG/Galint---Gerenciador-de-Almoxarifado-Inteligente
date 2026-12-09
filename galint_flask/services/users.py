@@ -29,6 +29,7 @@ class UserPayload:
     is_standard: bool
     pode_ajustar_estoque: bool = False
     app_so_retirada: bool = False
+    pode_enviar_nf: bool = False  # "Upload NF" só com o nome (services/cortesia_nf.py)
     plantao_inicio: str | None = None  # "07:00" (services/plantao.py); vazio = sem plantão
     plantao_fim: str | None = None
 
@@ -101,6 +102,7 @@ class UserService:
             is_standard=int(payload.is_standard),
             pode_ajustar_estoque=int(payload.pode_ajustar_estoque),
             app_so_retirada=int(payload.app_so_retirada),
+            pode_enviar_nf=int(payload.pode_enviar_nf),
             plantao_inicio=payload.plantao_inicio,
             plantao_fim=payload.plantao_fim,
             barcode_token=self._generate_unique_barcode(matricula),
@@ -131,6 +133,7 @@ class UserService:
         usuario.is_standard = int(payload.is_standard)
         usuario.pode_ajustar_estoque = int(payload.pode_ajustar_estoque)
         usuario.app_so_retirada = int(payload.app_so_retirada)
+        usuario.pode_enviar_nf = int(payload.pode_enviar_nf)
         usuario.plantao_inicio = payload.plantao_inicio
         usuario.plantao_fim = payload.plantao_fim
         if payload.senha:
@@ -437,6 +440,7 @@ class UserService:
             "is_standard": bool(usuario.is_standard),
             "pode_ajustar_estoque": bool(getattr(usuario, "pode_ajustar_estoque", 0)),
             "app_so_retirada": bool(getattr(usuario, "app_so_retirada", 0)),
+            "pode_enviar_nf": bool(getattr(usuario, "pode_enviar_nf", 0)),
             "plantao_inicio": getattr(usuario, "plantao_inicio", None),
             "plantao_fim": getattr(usuario, "plantao_fim", None),
             "barcode_token": usuario.barcode_token,

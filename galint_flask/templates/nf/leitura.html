@@ -1,5 +1,7 @@
 {% extends "base.html" %}
-{# Ler NF (24/11/2026): envio de PDF/foto de NF e lista das leituras. Regras em services/nf_leitura_service.py. #}
+{# Ler NF (24/11/2026): envio de PDF/foto de NF e lista das leituras. Regras em services/nf_leitura_service.py.
+   09/12/2026: a lista é só das NFs que já entraram (lançada ou arquivo guardado); o que espera leitura e conferência
+   fica em Uploads NFs (pedido do usuário: "não quero mais que se misture as lançadas com as conferir"). #}
 {% block title %}Ler NF{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
@@ -82,13 +84,14 @@
                             {% endif %}
                             {% if reading.status not in ('lancada', 'lendo') %}
                             <form class="d-inline" method="post" action="{{ url_for('nf_leitura.descartar', reading_id=reading.id) }}"{% if reading.status == 'arquivada' %} onsubmit="return confirm('TIRAR ESTE ARQUIVO DA NF {{ reading.numero_documento }}?')"{% endif %}>
+                                <input type="hidden" name="voltar" value="leitura">
                                 <button class="btn btn-outline-danger btn-sm" type="submit" title="Descartar"><i class="bi bi-trash"></i></button>
                             </form>
                             {% endif %}
                         </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="6" class="text-center text-muted py-4">Nenhuma NF lida.</td></tr>
+                    <tr><td colspan="6" class="text-center text-muted py-4">NENHUMA NF LANÇADA.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

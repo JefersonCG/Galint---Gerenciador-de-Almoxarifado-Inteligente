@@ -280,7 +280,7 @@ def test_nf_already_in_galint_is_kept_as_the_physical_nf(client):
     copy = _send_sample(client)
     assert (copy.status, copy.documento_id, copy.numero_documento) == ("arquivada", document.id_documento, "12345")
     review = client.get(f"/nf/leitura/{copy.id}")
-    assert review.status_code == 302 and review.headers["Location"].endswith("/nf/leitura/")
+    assert review.status_code == 302 and review.headers["Location"].endswith("/nf/leitura/uploads")  # 09/12/2026: volta para Uploads NFs
     assert DocumentoEntradaEstoqueItem.query.count() == 0
 
     again = _send_sample(client)
@@ -302,7 +302,7 @@ def test_reading_waiting_for_review_becomes_proof_when_the_nf_enters_first(clien
     _documento_sem_leitura()
 
     response = client.get(f"/nf/leitura/{first.id}")
-    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/")
+    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/uploads")
     assert "NF 12345 já está no GALINT: o arquivo ficou guardado como NF física." in _flashes(client)
     assert db.session.get(NFLeitura, first.id).status == "arquivada"
     assert DocumentoEntradaEstoque.query.count() == 1
@@ -468,7 +468,7 @@ def test_paper_cupom_is_suggested_and_the_pdf_becomes_its_physical_nf(client):
     assert [(doc["id"], doc["numero"], doc["total"]) for doc in load_result(reading)["parecidas"]] == [(cupom.id_documento, "555", 1501.9)]
 
     response = client.post(f"/nf/leitura/{reading.id}/unir", data={"documento_id": cupom.id_documento})
-    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/")
+    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/uploads")
     joined = db.session.get(NFLeitura, reading.id)
     assert (joined.status, joined.documento_id) == ("arquivada", cupom.id_documento)
     assert db.session.get(DocumentoEntradaEstoque, cupom.id_documento).chave_acesso == ACCESS_KEY
@@ -508,7 +508,7 @@ def test_discarded_reading_goes_back_to_the_list_with_the_reason(client):
     _flashes(client)  # limpa
 
     back = client.get(f"/nf/leitura/{first_id}")
-    assert back.status_code == 302 and back.headers["Location"].endswith("/nf/leitura/")
+    assert back.status_code == 302 and back.headers["Location"].endswith("/nf/leitura/uploads")
     messages = _flashes(client)
     assert any(message.startswith("Leitura descartada em ") for message in messages), messages
 

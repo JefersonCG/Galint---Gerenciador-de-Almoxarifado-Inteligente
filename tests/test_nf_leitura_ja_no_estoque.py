@@ -141,6 +141,6 @@ def test_nf_number_from_the_file_name_finds_the_nf_already_in_galint(client):
     db.session.commit()
 
     response = client.get(f"/nf/leitura/{reading.id}")
-    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/")
+    assert response.status_code == 302 and response.headers["Location"].endswith("/nf/leitura/uploads")
     reading = db.session.get(NFLeitura, reading.id)
     assert (reading.status, reading.documento_id, reading.numero_documento) == ("arquivada", documento.id_documento, "226340")

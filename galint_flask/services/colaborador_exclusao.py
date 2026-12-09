@@ -128,6 +128,7 @@ def excluir_colaborador(
     usuario.is_admin = 0
     usuario.pode_ajustar_estoque = 0
     usuario.app_so_retirada = 0
+    usuario.pode_enviar_nf = 0
     usuario.plantao_inicio = None
     usuario.plantao_fim = None
     DeviceSession.query.filter(DeviceSession.user_id == matricula, DeviceSession.status == "active").update(

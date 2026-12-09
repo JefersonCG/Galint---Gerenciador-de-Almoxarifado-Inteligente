@@ -1,2 +1,3 @@
 Ícones do menu circular do login (03/12/2026): Streamline Core (https://www.streamlinehq.com), licença CC BY 4.0.
 Escolhidos do zip "ICONES GALINT" do usuário: qr.png = Scanner-Bar-Code, digitavel.png = Desktop-Lock.
+upload_nf.png (09/12/2026, "Upload NF"): desenhado para o GALINT no mesmo traço (folha com seta para cima); não é da Streamline.

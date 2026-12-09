@@ -233,10 +233,34 @@ def qr_estado():
     return jsonify({"status": "entrou", "destino": url_for("dashboard.index")})
 
 
+@blueprint.post("/cortesia/entrar")
+def cortesia_entrar():
+    """"Upload NF" da tela inicial (09/12/2026, services/cortesia_nf.py): só o nome de quem tem "Pode enviar NF"."""
+    from ..services import cortesia_nf, login_tentativas
+
+    dados = request.get_json(silent=True) or request.form
+    nome = cortesia_nf.normalizar_nome(dados.get("nome"))
+    chave = f"nome:{nome}" if nome else None
+    minutos = login_tentativas.minutos_de_bloqueio(chave)
+    if minutos:
+        return jsonify({"ok": False, "mensagem": login_tentativas.aviso_de_bloqueio(minutos).upper()}), 429
+    usuario = cortesia_nf.quem_envia(nome)
+    if usuario is not None and cortesia_nf.eh_administrador(usuario):
+        return jsonify({"ok": False, "mensagem": "ADMINISTRADOR ENTRA PELO QR OU PELA SENHA."}), 403
+    if usuario is None:
+        login_tentativas.registrar_falha(chave)
+        return jsonify({"ok": False, "mensagem": "NOME SEM PERMISSÃO PARA ENVIAR NF."}), 403
+    login_tentativas.registrar_sucesso(chave)
+    cortesia_nf.entrar(usuario)
+    return jsonify({"ok": True, "nome": usuario.nome, "enviar": url_for("nf_leitura.uploads_arquivo"),
+                    "destino": url_for("nf.nf_index")})
+
+
 @blueprint.post("/logout")
 @login_required
 def logout():
     end_session()
+    session.pop("galint_cortesia", None)  # Upload NF: o Sair acaba a visita de cortesia
     flash("Sessão encerrada.", "info")
     return redirect(url_for("auth.login_form"))
 

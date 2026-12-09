@@ -1043,6 +1043,19 @@
     .login-radial-centro:hover { border-color: rgba(103, 232, 249, 0.9); }
     .login-radial.is-aberto .login-radial-centro { border-color: #fbbf24; color: #fbbf24; }
     .login-radial:not(.is-aberto) :is(.login-radial-anel, .login-radial-rotulo) { display: none; }
+    /* Upload NF (09/12/2026, services/cortesia_nf.py): 3ª fatia do menu. Pedido do usuário: "vai abrir uma caixa de
+       login somente com o nome, e após vai pedir para escolher os arquivos em pdf para enviar para a 'Uploads NFs'". */
+    .login-upload { display: none; gap: 0.6rem; padding: 0.9rem 1rem 0.85rem; text-align: center; }
+    body.auth-login-page .login-shell[data-modo="upload"] .login-upload { display: grid; }
+    body.auth-login-page .login-shell[data-modo="upload"] :is(.login-form, .login-qr) { display: none !important; }
+    .login-upload form { display: grid; gap: 0.5rem; }
+    .login-upload form[hidden] { display: none; }
+    body.auth-login-page .login-shell.login-sob-menu[data-modo="upload"] { width: min(21rem, calc(100vw - 24px)); }
+    .login-upload-topo { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; color: rgba(226, 232, 240, 0.92); }
+    .login-upload input[name="nome"] { text-transform: uppercase; text-align: center; }
+    .login-upload-ola { font-weight: 800; color: #fbbf24; }
+    .login-upload-aviso { font-size: 0.74rem; font-weight: 700; color: #fbbf24; min-height: 0.9rem; }
+    .login-upload-aviso:empty { display: none; }
 </style>
 {% endblock %}
 {% block content %}
@@ -1143,12 +1156,27 @@
             <div class="login-qr-numero" aria-label="Número para tocar no app">--</div>
             <div class="login-qr-aviso" role="status"></div>
         </div>{% endif %}
+        {% if endpoint_exists('auth.cortesia_entrar') and endpoint_exists('nf_leitura.uploads_arquivo') %}
+        <div class="login-upload" id="login-upload" data-entrar="{{ url_for('auth.cortesia_entrar') }}">
+            <div class="login-upload-topo">UPLOAD NF</div>
+            <form id="login-upload-nome" autocomplete="off">
+                <input class="form-control" name="nome" placeholder="NOME" maxlength="80" autocomplete="off" aria-label="Nome" required>
+                <button class="btn btn-primary" type="submit">ENTRAR</button>
+            </form>
+            <form id="login-upload-arquivos" hidden>
+                <div class="login-upload-ola"></div>
+                <input class="form-control" type="file" accept=".pdf,application/pdf" multiple required aria-label="PDF das NFs">
+                <button class="btn btn-primary" type="submit"><i class="bi bi-cloud-arrow-up me-1"></i>ENVIAR</button>
+            </form>
+            <div class="login-upload-aviso" role="status"></div>
+        </div>
+        {% endif %}
         <span class="login-drag-tip" aria-hidden="true"></span>
     </div>
 </div>
 {# Menu circular (03/12/2026): QR Code ou Digitável no canto de cima; começa fechado e abre no ◆. #}
 {% if endpoint_exists('auth.qr_novo') %}
-<div class="login-radial" id="login-radial" data-so-qr="0" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}">
+<div class="login-radial" id="login-radial" data-so-qr="0" data-icone-qr="{{ url_for('static', filename='img/menu/qr.png') }}" data-icone-digitavel="{{ url_for('static', filename='img/menu/digitavel.png') }}"{% if endpoint_exists('auth.cortesia_entrar') and endpoint_exists('nf_leitura.uploads_arquivo') %} data-icone-upload="{{ url_for('static', filename='img/menu/upload_nf.png') }}"{% endif %}>
     <div class="login-radial-anel"><svg viewBox="0 0 312 312" aria-hidden="true"></svg></div>
     <button type="button" class="login-radial-centro" aria-label="Formas de entrar" aria-expanded="false">◆</button>
 </div>
@@ -1760,10 +1788,16 @@ document.addEventListener('DOMContentLoaded', function () {
     const soQr = menu.dataset.soQr === '1';
     const OPCOES = soQr
         ? [{ modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 88, ate: 182 }]
-        : [
-            { modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 135, ate: 182 },
-            { modo: 'digitavel', rotulo: 'Digitável', icone: menu.dataset.iconeDigitavel, de: 88, ate: 135 },
-        ];
+        : menu.dataset.iconeUpload
+            ? [  // Upload NF (09/12/2026): o quarto de círculo vira três fatias
+                { modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 150.7, ate: 182 },
+                { modo: 'digitavel', rotulo: 'Digitável', icone: menu.dataset.iconeDigitavel, de: 119.3, ate: 150.7 },
+                { modo: 'upload', rotulo: 'Upload NF', icone: menu.dataset.iconeUpload, de: 88, ate: 119.3 },
+            ]
+            : [
+                { modo: 'qr', rotulo: 'QR Code', icone: menu.dataset.iconeQr, de: 135, ate: 182 },
+                { modo: 'digitavel', rotulo: 'Digitável', icone: menu.dataset.iconeDigitavel, de: 88, ate: 135 },
+            ];
     const anel = menu.querySelector('.login-radial-anel');
     const centro = menu.querySelector('.login-radial-centro');
     const svg = anel.querySelector('svg');
@@ -1792,6 +1826,12 @@ document.addEventListener('DOMContentLoaded', function () {
         menu.querySelectorAll('.login-radial-fatia').forEach((el) => el.classList.toggle('is-ativa', el.dataset.modo === modo));
         menu.querySelectorAll('.login-radial-icone').forEach((el) => el.classList.toggle('is-sobre-fatia-normal', el.dataset.modo !== modo));
         window.dispatchEvent(new CustomEvent('galint:modo-login', { detail: modo }));
+        if (modo === 'upload') {
+            const nome = document.querySelector('#login-upload-nome input[name="nome"]');
+            if (nome && !nome.closest('form').hidden) {
+                setTimeout(() => nome.focus(), 50);
+            }
+        }
         if (modo === 'digitavel') {
             const campo = document.getElementById('matricula');
             if (campo) {
@@ -1918,6 +1958,71 @@ document.addEventListener('DOMContentLoaded', function () {
                 }
             }
             abrirWhatsApp('APP GALINT\n' + url);
+        });
+    });
+})();
+</script>
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209') }}"></script>
+<script>
+// Upload NF (09/12/2026, services/cortesia_nf.py): o nome de quem tem "Pode enviar NF" abre a visita de cortesia; os PDFs
+// sobem com a tartaruga para Uploads NFs e, no fim, abre Documentos Fiscais para olhar (sem alterar nada).
+(function () {
+    const caixa = document.getElementById('login-upload');
+    if (!caixa || !window.GalintNfUpload) {
+        return;
+    }
+    const formNome = document.getElementById('login-upload-nome');
+    const formArquivos = document.getElementById('login-upload-arquivos');
+    const aviso = caixa.querySelector('.login-upload-aviso');
+    const campoNome = formNome.querySelector('input[name="nome"]');
+    let sessao = null;
+
+    campoNome.addEventListener('input', () => {
+        const inicio = campoNome.selectionStart;
+        const fim = campoNome.selectionEnd;
+        campoNome.value = campoNome.value.toUpperCase();
+        try { campoNome.setSelectionRange(inicio, fim); } catch (erro) { /* campo sem cursor */ }
+        aviso.textContent = '';
+    });
+
+    formNome.addEventListener('submit', async (evento) => {
+        evento.preventDefault();
+        const botao = formNome.querySelector('button');
+        botao.disabled = true;
+        aviso.textContent = '';
+        try {
+            const resposta = await fetch(caixa.dataset.entrar, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ nome: campoNome.value }),
+            });
+            const dados = await resposta.json().catch(() => ({}));
+            if (!resposta.ok || !dados.ok) {
+                aviso.textContent = dados.mensagem || 'NÃO DEU PARA ENTRAR.';
+                return;
+            }
+            sessao = dados;
+            formNome.hidden = true;
+            formArquivos.hidden = false;
+            formArquivos.querySelector('.login-upload-ola').textContent = dados.nome;
+            formArquivos.querySelector('input[type="file"]').focus();
+        } catch (erro) {
+            aviso.textContent = 'SEM CONEXÃO.';
+        } finally {
+            botao.disabled = false;
+        }
+    });
+
+    formArquivos.addEventListener('submit', (evento) => {
+        evento.preventDefault();
+        const campo = formArquivos.querySelector('input[type="file"]');
+        if (!sessao || !campo.files.length) {
+            return;
+        }
+        window.GalintNfUpload.enviar(campo.files, {
+            url: sessao.enviar,
+            aoTerminar: () => { window.location.href = sessao.destino; },
         });
     });
 })();

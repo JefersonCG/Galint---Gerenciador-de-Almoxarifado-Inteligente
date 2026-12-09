@@ -141,6 +141,14 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
             "UPDATE usuarios SET app_so_retirada = 1 WHERE upper(trim(nome)) IN ('RAPHAEL', 'ISAÍAS', 'ISAIAS', 'FELIPE', 'ANDERSON')",
         ),
     ),
+    # Upload NF (09/12/2026): quem pode entrar só com o nome para mandar os PDFs das NFs (services/cortesia_nf.py).
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("pode_enviar_nf",),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS pode_enviar_nf integer NOT NULL DEFAULT 0",
+        ),
+    ),
     # Plantão (27/11/2026). Pedido do usuário: supervisão e zeladoria são "plantonista 12 por 36, pegam de 07h às
     # 19h"; no fim do plantão o app desloga. Nasce 07:00–19:00 para quem tem "App só de retirada", uma vez, quando a
     # coluna é criada; depois se muda em Usuários (vazio = sem plantão).

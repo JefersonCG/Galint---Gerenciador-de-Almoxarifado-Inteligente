@@ -12,7 +12,7 @@ Regras e motor: services/nf_leitura_service.py e services/nf_ocr.py.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
@@ -35,11 +35,42 @@ STATUS_LABELS = {
     "arquivada": "Já no GALINT · arquivo guardado",
     "duplicada": "Já consta no sistema",
 }
+# Uploads NFs (09/12/2026): pedido do usuário "não quero mais que se misture as lançadas com as conferir". O que ainda
+# espera leitura ou conferência fica em Uploads NFs; o Ler NF lista só o que já entrou (lançada ou arquivo guardado).
+# A NF que já tínhamos (arquivo guardado) aparece também em Uploads NFs por 7 dias, dizendo qual é.
+STATUS_UPLOADS = ("lendo", "lida", "erro", "duplicada")
+STATUS_LANCADAS = ("lancada", "arquivada")
+UPLOADS_JA_TEMOS_DIAS = 7
 
 
 def _require_admin() -> None:
     if not bool(getattr(current_user, "is_admin", False)):
         abort(403)
+
+
+def _visita() -> bool:
+    from ..services.cortesia_nf import ativa
+
+    return ativa()
+
+
+def _pode_enviar() -> bool:
+    return bool(getattr(current_user, "is_admin", False)) or _visita() or bool(getattr(current_user, "pode_enviar_nf", 0))
+
+
+def _require_admin_ou_visita() -> None:
+    """Uploads NFs: o administrador confere; quem envia (a visita do "Upload NF", só com o nome) olha a lista."""
+    if not _pode_enviar():
+        abort(403)
+
+
+def _voltar(reading: NFLeitura | None = None):
+    """Depois de ler, reler, descartar ou lançar: volta para a lista de onde a pessoa veio."""
+    if (request.form.get("voltar") or request.args.get("voltar")) == "leitura":
+        return redirect(url_for("nf_leitura.index"))
+    if reading is not None and reading.status in STATUS_LANCADAS:
+        return redirect(url_for("nf_leitura.index"))
+    return redirect(url_for("nf_leitura.uploads"))
 
 
 def _user_id() -> str | None:
@@ -55,7 +86,7 @@ def _get_reading(reading_id: int, *, voltar_para_lista: bool = True) -> NFLeitur
         if not voltar_para_lista:
             abort(404)
         flash(_motivo_leitura_indisponivel(reading_id, reading), "warning")
-        abort(redirect(url_for("nf_leitura.index")))
+        abort(redirect(url_for("nf_leitura.uploads")))
     return reading
 
 
@@ -93,22 +124,87 @@ def _parse_iso(value: str | None) -> date | None:
         return None
 
 
+def _lista(readings: list[NFLeitura]) -> dict:
+    # Fila: a mais antiga é a que está sendo lida; as outras esperam a vez (1 = lendo agora).
+    reading_ids = sorted(reading.id for reading in readings if reading.status == "lendo")
+    matriculas = {str(reading.criado_por) for reading in readings if reading.criado_por}
+    from ..models import Usuario
+
+    nomes = {u.matricula: u.nome for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
+    return {
+        "readings": readings,
+        "results": {reading.id: service.load_result(reading) for reading in readings},
+        "fila_pos": {reading_id: position for position, reading_id in enumerate(reading_ids, start=1)},
+        "enviado_por": {reading.id: nomes.get(str(reading.criado_por or "")) for reading in readings},
+        "status_labels": STATUS_LABELS,
+    }
+
+
 @blueprint.get("/")
 @login_required
 def index():
+    """Ler NF: o envio do administrador (PDF ou foto) e as NFs que já entraram (lançadas ou arquivo guardado)."""
     _require_admin()
-    readings = service.listar_leituras()
-    # Fila: a mais antiga é a que está sendo lida; as outras esperam a vez (1 = lendo agora).
-    reading_ids = sorted(reading.id for reading in readings if reading.status == "lendo")
     return render_template(
         "nf/leitura.html",
-        readings=readings,
-        results={reading.id: service.load_result(reading) for reading in readings},
-        fila_pos={reading_id: position for position, reading_id in enumerate(reading_ids, start=1)},
-        status_labels=STATUS_LABELS,
+        **_lista(service.listar_leituras(status=STATUS_LANCADAS)),
         ocr=nf_ocr.ocr_status(),
         accept=",".join(sorted(nf_ocr.ACCEPTED_SUFFIXES)),
     )
+
+
+@blueprint.get("/uploads")
+@login_required
+def uploads():
+    """Uploads NFs (09/12/2026): as NFs enviadas esperando leitura e conferência; a que já tínhamos diz qual é."""
+    _require_admin_ou_visita()
+    from ..utils.time_service import TimeService
+
+    desde = TimeService.now_db() - timedelta(days=UPLOADS_JA_TEMOS_DIAS)
+    return render_template(
+        "nf/uploads.html",
+        **_lista(service.listar_leituras(100, status=STATUS_UPLOADS, arquivadas_desde=desde)),
+        pode_conferir=bool(getattr(current_user, "is_admin", False)) and not _visita(),
+        pode_enviar=_pode_enviar(),
+    )
+
+
+@blueprint.post("/uploads/arquivo")
+@login_required
+def uploads_arquivo():
+    """Um PDF por vez (a barra da tartaruga mostra cada um subindo). Só PDF: NF-e ou NFC-e."""
+    if not _pode_enviar():
+        return jsonify({"ok": False, "mensagem": "SEM PERMISSÃO PARA ENVIAR NF."}), 403
+    arquivo = request.files.get("arquivo")
+    nome = str(getattr(arquivo, "filename", "") or "").strip()
+    if arquivo is None or not nome:
+        return jsonify({"ok": False, "mensagem": "ESCOLHA O PDF DA NF."}), 400
+    if Path(nome).suffix.lower() not in nf_ocr.PDF_SUFFIXES or arquivo.stream.read(5) != b"%PDF-":
+        return jsonify({"ok": False, "mensagem": "SÓ PDF."}), 400
+    arquivo.stream.seek(0)
+    from ..services import cortesia_nf
+
+    visita = _visita()
+    if visita and not cortesia_nf.pode_mandar_mais():
+        return jsonify({"ok": False, "mensagem": f"LIMITE DE {cortesia_nf.LIMITE_POR_VISITA} PDFs POR VISITA."}), 429
+    repetidos: list[str] = []
+    try:
+        created = service.enviar_arquivos([arquivo], usuario=_user_id(), repetidos=repetidos)
+    except ValueError as exc:
+        return jsonify({"ok": False, "repetida": bool(repetidos), "mensagem": str(exc)}), (409 if repetidos else 400)
+    if visita:
+        cortesia_nf.contar_envio()
+    return jsonify({"ok": True, "leituras": [reading.id for reading in created], "avisos": repetidos})
+
+
+@blueprint.app_template_global("nf_uploads_pendentes")
+def nf_uploads_pendentes() -> int:
+    """Número na aba Uploads NFs (lendo, a conferir, com erro ou repetidas)."""
+    try:
+        return service.contar_uploads_pendentes()
+    except Exception:  # a aba não pode derrubar a página
+        db.session.rollback()
+        return 0
 
 
 @blueprint.post("/enviar")
@@ -124,13 +220,13 @@ def enviar():
     for aviso in repetidos:  # mesmo arquivo enviado de novo (26/11/2026): não entra
         flash(aviso, "danger")
     flash(f"{len(created)} arquivo(s) enviado(s). A leitura leva de alguns segundos a 1 minuto por página.", "info")
-    return redirect(url_for("nf_leitura.index"))
+    return redirect(url_for("nf_leitura.uploads"))
 
 
 @blueprint.get("/situacao")
 @login_required
 def situacao():
-    _require_admin()
+    _require_admin_ou_visita()
     ids = [int(part) for part in str(request.args.get("ids") or "").split(",") if part.strip().isdigit()]
     rows = NFLeitura.query.filter(NFLeitura.id.in_(ids)).all() if ids else []
     return jsonify({str(row.id): row.status for row in rows})
@@ -143,17 +239,17 @@ def conferir(reading_id: int):
     reading = _get_reading(reading_id)
     if reading.status == "duplicada":
         flash(reading.mensagem or "Esta NF já consta no sistema.", "danger")
-        return redirect(url_for("nf_leitura.index"))
+        return redirect(url_for("nf_leitura.uploads"))
     found = service.verificar_nf_existente(reading)  # a NF pode ter entrado por outro caminho depois da leitura
     if found and found.get("duplicada"):
         flash(found["duplicada"], "danger")
-        return redirect(url_for("nf_leitura.index"))
+        return redirect(url_for("nf_leitura.uploads"))
     if found:
         flash(f"NF {found['numero']} já está no GALINT: o arquivo ficou guardado como NF física.", "info")
-        return redirect(url_for("nf_leitura.index"))
+        return redirect(url_for("nf_leitura.uploads"))
     if reading.status != "lida":
         flash(STATUS_LABELS.get(reading.status, reading.status) + (f": {reading.mensagem}" if reading.mensagem else "."), "warning")
-        return redirect(url_for("nf_leitura.index"))
+        return redirect(url_for("nf_leitura.uploads"))
     result = service.load_result(reading)
     service.suggest_catalog_items(result)
     items = sorted(
@@ -267,7 +363,7 @@ def lancar(reading_id: int):
         flash(warning, "warning")
     if novos:
         return redirect(url_for("inventory.list_items", open_pre_registered=1, pre_registered_document_number=launched["numero"]))
-    return redirect(url_for("nf_leitura.index"))
+    return redirect(url_for("nf_leitura.uploads"))  # a próxima NF a conferir
 
 
 @blueprint.post("/<int:reading_id>/unir")
@@ -282,18 +378,19 @@ def unir(reading_id: int):
         flash(str(exc), "danger")
         return redirect(url_for("nf_leitura.conferir", reading_id=reading.id))
     flash(f"Guardada como NF física de {documento.tipo_documento.upper()} {documento.numero_documento}.", "success")
-    return redirect(url_for("nf_leitura.index"))
+    return redirect(url_for("nf_leitura.uploads"))
 
 
 @blueprint.post("/<int:reading_id>/reler")
 @login_required
 def reler(reading_id: int):
     _require_admin()
+    reading = _get_reading(reading_id)
     try:
-        service.reler(_get_reading(reading_id))
+        service.reler(reading)
     except ValueError as exc:
         flash(str(exc), "danger")
-    return redirect(url_for("nf_leitura.index"))
+    return _voltar(reading)
 
 
 @blueprint.post("/<int:reading_id>/descartar")
@@ -304,7 +401,7 @@ def descartar(reading_id: int):
         service.descartar(_get_reading(reading_id))
     except ValueError as exc:
         flash(str(exc), "danger")
-    return redirect(url_for("nf_leitura.index"))
+    return _voltar()
 
 
 def _reading_with_file(reading_id: int) -> NFLeitura:
@@ -312,7 +409,7 @@ def _reading_with_file(reading_id: int) -> NFLeitura:
     aparece para eles em Documentos Fiscais."""
     reading = _get_reading(reading_id, voltar_para_lista=False)
     is_proof = reading.status in service.PROOF_STATUSES and reading.documento_id
-    if not (bool(getattr(current_user, "is_admin", False)) or is_proof):
+    if not (bool(getattr(current_user, "is_admin", False)) or is_proof or _visita()):  # a visita vê o PDF enviado
         abort(403)
     if not service.reading_file_path(reading).is_file():
         abort(404)

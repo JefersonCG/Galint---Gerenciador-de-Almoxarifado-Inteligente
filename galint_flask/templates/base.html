@@ -240,6 +240,7 @@
                 <i class="bi bi-stars"></i> {{ 'Pesquisa Administração' if general_search_mode == 'administracao' else 'Pesquisa geral' }}
             </button>
             {% endif %}
+            {% if visita_de_cortesia|default(false) %}<span class="badge text-bg-warning">SÓ VER</span>{% endif %}{# Upload NF (09/12/2026, services/cortesia_nf.py) #}
             <span class="topbar-user text-light">{{ current_user.nome }}</span>
             <form method="post" action="{{ url_for('auth.logout') }}">
                 <button class="btn btn-sm btn-outline-light" type="submit">Sair</button>

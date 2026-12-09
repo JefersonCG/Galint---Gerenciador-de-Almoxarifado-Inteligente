@@ -191,6 +191,12 @@ def create_app(config_name: str | None = None) -> Flask:
     # Middleware de monitoramento de inatividade
     _register_inactivity_middleware(app)
 
+    # Upload NF (09/12/2026): a visita que entrou só com o nome olha o site e não grava nada (services/cortesia_nf.py).
+    # Depois da inatividade, para valer o "fecha com o navegador" da visita.
+    from .services.cortesia_nf import registrar as _registrar_cortesia_nf
+
+    _registrar_cortesia_nf(app)
+
     @app.get("/api/health")
     def api_health():
         return jsonify({"status": "ok"}), 200
