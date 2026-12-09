@@ -206,8 +206,10 @@ function Start-Galint {
     }
 
     try {
+        # 09/12/2026 ("o galint está muito lento ... mesmo sendo o localhost"): o padrão do waitress são 4 threads e
+        # uma página com muitas imagens ou um celular sincronizando ocupava todas; 12 cabem nas 15 conexões do banco.
         $server = Start-Process -FilePath $python `
-            -ArgumentList @('-u', '-m', 'waitress', '--host=0.0.0.0', '--port=5000', '--call', 'galint_flask:create_app') `
+            -ArgumentList @('-u', '-m', 'waitress', '--host=0.0.0.0', '--port=5000', '--threads=12', '--call', 'galint_flask:create_app') `
             -WorkingDirectory $script:projectRoot -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput 'NUL' -RedirectStandardError '\\.\NUL'
     }

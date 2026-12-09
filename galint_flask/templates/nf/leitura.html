@@ -8,7 +8,7 @@
 {% block title %}Ler NF{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
-{{ nf_mini.estilo() }}
+{% if endpoint_exists('nf_leitura.miniaturas_situacao') %}{{ nf_mini.estilo() }}{% endif %}
 {% endblock %}
 {% block content %}
 {% set fila_pos = fila_pos|default({}) %}
@@ -35,13 +35,13 @@
                     <tr><th>NF</th><th>Fornecedor</th><th class="text-end text-nowrap">Total</th><th class="text-center">Itens</th><th>Situação</th><th class="text-end"></th></tr>
                 </thead>
                 <tbody>
-                    {% set com_miniatura = endpoint_exists('nf_leitura.miniatura') %}
+                    {% set com_miniatura = endpoint_exists('nf_leitura.miniaturas_situacao') %}{% set prontas = miniaturas_prontas|default([]) %}
                     {% for reading in readings %}
                     {% set result = results[reading.id] %}
                     <tr data-reading-id="{{ reading.id }}" data-status="{{ reading.status }}">
                         <td>
                             <div class="d-flex align-items-center gap-2">
-                                {% if com_miniatura %}{{ nf_mini.miniatura(reading) }}{% endif %}
+                                {% if com_miniatura %}{{ nf_mini.miniatura(reading, reading.id in prontas) }}{% endif %}
                                 <div style="min-width: 0">
                                     <strong>{{ reading.numero_documento or '—' }}</strong>{% if (result.get('cabecalho') or {}).get('modelo') %} <span class="badge text-bg-light border">{{ result.cabecalho.modelo }}</span>{% endif %}
                                     <div class="small text-muted text-truncate" style="max-width: 16rem">{{ reading.arquivo_nome }}</div>

@@ -95,6 +95,8 @@ def test_list_page_renders_statuses(env, result):
     assert "/nf_leitura.imprimir/5" in html
     # 09/12/2026: a miniatura abre a NF ("coloca essas miniaturas em Lêr NF também"); Ver NF e o botão do PDF saíram.
     assert html.count('class="nf-mini"') == 5 and 'data-src="/nf_leitura.miniatura/5"' in html
+    # Lentidão de 09/12/2026: uma pergunta só pelas que faltam, a cada 2 s; nada de HEAD + GET por imagem.
+    assert '"/nf_leitura.miniaturas_situacao/"' in html and "setTimeout(perguntar, 2000)" in html and "'HEAD'" not in html
     assert "/nf.nf_index/3891" not in html and "Ver NF" not in html and 'title="Ver o arquivo"' not in html
     assert "/nf_leitura.conferir/5" not in html
     # Ler NF e Documentos Fiscais numa página só, em abas (25/11/2026).

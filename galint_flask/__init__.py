@@ -198,6 +198,12 @@ def create_app(config_name: str | None = None) -> Flask:
     # Middleware de monitoramento de inatividade
     _register_inactivity_middleware(app)
 
+    # 09/12/2026 ("o galint está muito lento ... mesmo sendo o localhost"): requisição de 2 s ou mais vai para
+    # instance/logs/lentas.jsonl (a porta 5000 não tem log).
+    from .services.lentidao import registrar as _registrar_lentidao
+
+    _registrar_lentidao(app)
+
     # Upload NF (09/12/2026): a visita que entrou só com o nome olha o site e não grava nada (services/cortesia_nf.py).
     # Depois da inatividade, para valer o "fecha com o navegador" da visita.
     from .services.cortesia_nf import registrar as _registrar_cortesia_nf

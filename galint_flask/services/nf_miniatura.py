@@ -11,6 +11,10 @@ mesma regra da rota "arquivo").
   tempo e o OCR da fila já o usa. Um PDF que derrube o PDFium derruba só esse processo, não o GALINT.
 - Cada miniatura leva cerca de 1 s. A página pede várias juntas e o waitress tem poucas threads, então elas são feitas
   uma por vez numa fila própria. A rota responde na hora com ESPERANDO (HTTP 503) e a página pergunta de novo.
+- Mesmo dia, "o galint está muito lento ... mesmo sendo o localhost": cada imagem perguntava sozinha a cada 1,5 s
+  (HEAD + GET), e o Ler NF tem 34 NFs. Isso dava dezenas de requisições por segundo nas 4 threads da porta 5000.
+  Agora a página põe direto as prontas (pronta()) e pergunta pelas outras numa requisição só, a cada 2 s
+  (rota nf_leitura.miniaturas_situacao). O desenho roda com prioridade baixa.
 """
 from __future__ import annotations
 
@@ -68,12 +72,14 @@ def _e_pdf(origem: Path) -> bool:
 
 
 def _desenhar_pdf(origem: Path, destino: Path) -> None:
+    # Prioridade baixa: as páginas do GALINT passam na frente da miniatura (lentidão de 09/12/2026).
+    bandeiras = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     subprocess.run(
         [sys.executable, "-I", "-c", _DESENHAR_PDF, str(origem), str(destino), str(LARGURA), str(QUALIDADE)],
         check=True,
         capture_output=True,
         timeout=ESPERA_SEGUNDOS,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        creationflags=bandeiras,
     )
 
 
@@ -103,14 +109,28 @@ def _fazer(reading_id: int, origem: Path, destino: Path, marca: tuple[int, float
             _NA_FILA.discard(reading_id)
 
 
+def _destino(reading: NFLeitura) -> Path:
+    return Path(current_app.instance_path) / "nf_leituras" / "miniaturas" / f"{int(reading.id)}.webp"
+
+
+def pronta(reading: NFLeitura) -> bool:
+    """A miniatura já existe e é do arquivo atual (a página põe a imagem direto, sem perguntar)."""
+    try:
+        origem = nf_leitura_service.reading_file_path(reading)
+        destino = _destino(reading)
+        return destino.is_file() and origem.is_file() and destino.stat().st_mtime >= origem.stat().st_mtime
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def caminho(reading: NFLeitura) -> Path | str | None:
     """A miniatura pronta; ESPERANDO enquanto a fila a faz; None sem arquivo ou se ele não abre."""
     origem = nf_leitura_service.reading_file_path(reading)
     if not origem.is_file():
         return None
-    pasta = Path(current_app.instance_path) / "nf_leituras" / "miniaturas"
-    destino = pasta / f"{int(reading.id)}.webp"
-    if destino.is_file() and destino.stat().st_mtime >= origem.stat().st_mtime:
+    destino = _destino(reading)
+    pasta = destino.parent
+    if pronta(reading):
         return destino
     marca = (int(reading.id), origem.stat().st_mtime)
     if marca in _FALHARAM:

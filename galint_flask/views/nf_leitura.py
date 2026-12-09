@@ -131,12 +131,16 @@ def _lista(readings: list[NFLeitura]) -> dict:
     from ..models import Usuario
 
     nomes = {u.matricula: u.nome for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
+    from ..services import nf_miniatura
+
     return {
         "readings": readings,
         "results": {reading.id: service.load_result(reading) for reading in readings},
         "fila_pos": {reading_id: position for position, reading_id in enumerate(reading_ids, start=1)},
         "enviado_por": {reading.id: nomes.get(str(reading.criado_por or "")) for reading in readings},
         "status_labels": STATUS_LABELS,
+        # A miniatura pronta vai direto na página; as outras a página pede de uma vez (miniaturas_situacao).
+        "miniaturas_prontas": {reading.id for reading in readings if nf_miniatura.pronta(reading)},
     }
 
 
@@ -404,12 +408,16 @@ def descartar(reading_id: int):
     return _voltar()
 
 
+def _pode_ver_arquivo(reading: NFLeitura) -> bool:
+    is_proof = reading.status in service.PROOF_STATUSES and reading.documento_id
+    return bool(getattr(current_user, "is_admin", False)) or bool(is_proof) or _visita()  # a visita vê o PDF enviado
+
+
 def _reading_with_file(reading_id: int) -> NFLeitura:
     """Arquivo da leitura: o administrador vê todos; os outros, só a NF física de um documento, que já
     aparece para eles em Documentos Fiscais."""
     reading = _get_reading(reading_id, voltar_para_lista=False)
-    is_proof = reading.status in service.PROOF_STATUSES and reading.documento_id
-    if not (bool(getattr(current_user, "is_admin", False)) or is_proof or _visita()):  # a visita vê o PDF enviado
+    if not _pode_ver_arquivo(reading):
         abort(403)
     if not service.reading_file_path(reading).is_file():
         abort(404)
@@ -440,6 +448,34 @@ def miniatura(reading_id: int):
         return resposta
     resposta = send_file(caminho, mimetype="image/webp", max_age=3600)
     resposta.headers["Cache-Control"] = "private, max-age=3600"
+    return resposta
+
+
+@blueprint.get("/miniaturas")
+@login_required
+def miniaturas_situacao():
+    """Situação de várias miniaturas numa pergunta só (09/12/2026, lentidão no localhost): a página manda os ids das que
+    faltam a cada 2 s; as que faltam entram na fila. Antes, cada imagem perguntava sozinha a cada 1,5 s (duas requisições
+    por vez) e uma página com 30 NFs ocupava as 4 threads do waitress da rede."""
+    from ..services import nf_miniatura
+
+    ids: list[int] = []
+    for parte in (request.args.get("ids") or "").split(",")[:100]:
+        if parte.strip().isdigit():
+            ids.append(int(parte))
+    prontas: list[int] = []
+    esperando: list[int] = []
+    leituras = {r.id: r for r in NFLeitura.query.filter(NFLeitura.id.in_(ids)).all()} if ids else {}
+    for reading_id in ids:
+        reading = leituras.get(reading_id)
+        situacao = nf_miniatura.caminho(reading) if reading is not None and _pode_ver_arquivo(reading) else None
+        if situacao == nf_miniatura.ESPERANDO:
+            esperando.append(reading_id)
+        elif situacao is not None:
+            prontas.append(reading_id)
+    sem = [reading_id for reading_id in ids if reading_id not in prontas and reading_id not in esperando]
+    resposta = jsonify({"prontas": prontas, "esperando": esperando, "sem": sem})
+    resposta.headers["Cache-Control"] = "no-store"
     return resposta
 
 

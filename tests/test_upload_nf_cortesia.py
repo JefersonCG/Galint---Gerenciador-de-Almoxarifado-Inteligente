@@ -239,14 +239,19 @@ def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
 
     html = client.get("/nf/leitura/uploads").get_data(as_text=True)
     assert f'<a class="nf-mini" href="/nf/leitura/{leitura.id}/arquivo" target="_blank"' in html
-    assert f'src="/nf/leitura/{leitura.id}/miniatura"' in html
+    # Ainda sem miniatura: a imagem espera, sem src, e a página pergunta por todas de uma vez (lentidão de 09/12/2026).
+    assert f'<img data-espera="{leitura.id}" data-src="/nf/leitura/{leitura.id}/miniatura" alt="">' in html
     assert "Ver NF" not in html and 'title="Ver o arquivo"' not in html  # a miniatura abre a NF
     assert 'class="text-end nf-valor"' in html  # o total numa linha só
 
-    primeira = client.get(f"/nf/leitura/{leitura.id}/miniatura")  # a fila faz; a página pergunta de novo
-    assert primeira.status_code == 503 and primeira.headers["Cache-Control"] == "no-store"
+    situacao = client.get(f"/nf/leitura/miniaturas?ids={leitura.id},999999,x")
+    assert situacao.get_json() == {"prontas": [], "esperando": [leitura.id], "sem": [999999]}  # entrou na fila
+    assert situacao.headers["Cache-Control"] == "no-store"
     miniatura = _esperar_miniatura(client, leitura.id)
     assert miniatura.status_code == 200 and miniatura.mimetype == "image/webp"
+    assert client.get(f"/nf/leitura/miniaturas?ids={leitura.id}").get_json()["prontas"] == [leitura.id]
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert f'<img src="/nf/leitura/{leitura.id}/miniatura" alt="" loading="lazy">' in html  # pronta: vai direto
     with Image.open(BytesIO(miniatura.data)) as imagem:
         assert imagem.width == 240 and imagem.height > imagem.width  # a 1ª página, em pé
     guardada = Path(app.instance_path) / "nf_leituras" / "miniaturas" / f"{leitura.id}.webp"
@@ -264,6 +269,20 @@ def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
 
     _como(client, JOAO)  # quem não abre o arquivo não vê a miniatura
     assert client.get(f"/nf/leitura/{leitura.id}/miniatura").status_code == 403
+    assert client.get(f"/nf/leitura/miniaturas?ids={leitura.id}").get_json()["sem"] == [leitura.id]
+
+
+def test_sem_a_rota_nova_as_paginas_ficam_sem_miniatura(app):
+    """Antes de religar, o template novo chega sem a rota nf_leitura.miniaturas_situacao: voltam o Ver NF e o PDF, e
+    nada pergunta repetido ao servidor."""
+    app.jinja_env.globals["endpoint_exists"] = lambda endpoint: endpoint in app.view_functions and endpoint != "nf_leitura.miniaturas_situacao"
+    db.session.add(NFLeitura(arquivo_nome="nf.pdf", arquivo_path="x/1.pdf", status="arquivada", numero_documento="321",
+                             criado_em=datetime.now(), criado_por=MARIA))
+    db.session.commit()
+    client = app.test_client()
+    _como(client, ADMIN)
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert "nf-mini" not in html and "Ver NF" in html and 'title="Ver o arquivo"' in html
 
 
 def test_miniatura_de_pdf_quebrado_fica_sem_imagem(app):

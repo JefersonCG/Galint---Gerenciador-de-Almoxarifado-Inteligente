@@ -1,7 +1,10 @@
 {# Miniatura da 1ª página da NF (09/12/2026, services/nf_miniatura.py), em Uploads NFs e no Ler NF. Pedidos do usuário:
    "coloque aqui a imagem das NF digitalizadas e clicaveis. e remove o botão Ver NF, pois a miniatura da imagem da NF já
-   fará isso" e "coloca essas miniaturas em Lêr NF também". O clique abre o arquivo. Até chegar a imagem, fica o ícone do
-   PDF; 503 = a fila do servidor ainda está fazendo, e a página pergunta de novo. estilo() vai no extra_css (head). #}
+   fará isso" e "coloca essas miniaturas em Lêr NF também". O clique abre o arquivo; até chegar a imagem, fica o ícone do
+   PDF. estilo() vai no extra_css (head).
+   Mesmo dia, "o galint está muito lento ... mesmo sendo o localhost": a miniatura pronta vem direto na página, e as que
+   faltam a página pede todas numa requisição só, a cada 2 s, por até 3 min (nf_leitura.miniaturas_situacao). Antes,
+   cada imagem perguntava sozinha a cada 1,5 s, e o Ler NF (34 NFs) enchia as 4 threads da porta 5000. #}
 {% macro estilo() %}
 <style>
     .nf-mini { position: relative; flex: 0 0 48px; width: 48px; height: 64px; border-radius: 4px; overflow: hidden; border: 1px solid var(--gf-panel-line, #cbd5e1); background: #fff; color: var(--gf-muted, #64748b); display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; text-decoration: none; transition: box-shadow .12s ease, transform .12s ease; }
@@ -12,26 +15,37 @@
 </style>
 <script>
 (function () {
+    const situacao = {{ url_for('nf_leitura.miniaturas_situacao')|tojson }};
     document.addEventListener('load', (ev) => {
         if (ev.target.matches && ev.target.matches('.nf-mini img')) ev.target.classList.add('is-pronta');
     }, true);
     document.addEventListener('error', (ev) => {
-        const img = ev.target;
-        if (!img.matches || !img.matches('.nf-mini img')) return;
-        const vez = Number(img.dataset.vez || 0) + 1;
-        img.dataset.vez = vez;
-        if (vez > 40) { img.remove(); return; }
-        fetch(img.dataset.src, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then((r) => {
-            if (r.status === 503) setTimeout(() => { img.src = img.dataset.src + '?v=' + vez; }, 1500);
-            else if (r.ok) img.src = img.dataset.src + '?v=' + vez;
-            else img.remove();
-        }).catch(() => img.remove());
+        if (ev.target.matches && ev.target.matches('.nf-mini img')) ev.target.remove();  // fica o ícone do PDF
     }, true);
+    document.addEventListener('DOMContentLoaded', () => {
+        const faltam = new Map();
+        document.querySelectorAll('.nf-mini img[data-espera]').forEach((img) => faltam.set(img.dataset.espera, img));
+        let vezes = 0;
+        async function perguntar() {
+            if (!faltam.size || vezes++ >= 90) return;
+            try {
+                const ids = Array.from(faltam.keys()).slice(0, 100).join(',');
+                const r = await fetch(situacao + '?ids=' + ids, { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                if (r.ok) {
+                    const d = await r.json();
+                    (d.prontas || []).forEach((id) => { const img = faltam.get(String(id)); if (img) { img.src = img.dataset.src; faltam.delete(String(id)); } });
+                    (d.sem || []).forEach((id) => { const img = faltam.get(String(id)); if (img) { img.remove(); faltam.delete(String(id)); } });
+                }
+            } catch (e) { /* sem resposta: tenta na próxima */ }
+            if (faltam.size) setTimeout(perguntar, 2000);
+        }
+        perguntar();
+    });
 })();
 </script>
 {% endmacro %}
 
-{% macro miniatura(reading) %}
+{% macro miniatura(reading, pronta=False) %}
 {%- set fonte = url_for('nf_leitura.miniatura', reading_id=reading.id) -%}
-<a class="nf-mini" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="{{ reading.arquivo_nome or 'NF' }}"><i class="bi bi-file-earmark-pdf"></i><img src="{{ fonte }}" data-src="{{ fonte }}" alt="" loading="lazy"></a>
+<a class="nf-mini" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="{{ reading.arquivo_nome or 'NF' }}"><i class="bi bi-file-earmark-pdf"></i>{% if pronta %}<img src="{{ fonte }}" alt="" loading="lazy">{% else %}<img data-espera="{{ reading.id }}" data-src="{{ fonte }}" alt="">{% endif %}</a>
 {%- endmacro %}
