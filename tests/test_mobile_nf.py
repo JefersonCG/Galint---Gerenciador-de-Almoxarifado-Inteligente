@@ -189,3 +189,23 @@ def test_login_do_app_diz_quem_pode_enviar_nf():
     assert not nf_mobile.pode_enviar_nf(SimpleNamespace(is_admin=0, pode_ajustar_estoque=0, pode_enviar_nf=0))
     assert not nf_mobile.pode_enviar_nf(None)
     assert "_pode_enviar_nf_no_app(user)" in open(api_mobile.__file__, encoding="utf-8").read()
+
+
+def test_foto_que_nao_abriu_no_app_fica_registrada(client):
+    """App 2.9.9 (components/FotoItem.js): a foto que não abriu nem sem cache nem pelo outro endereço vem com o motivo."""
+    import json
+    from pathlib import Path
+
+    from flask import current_app
+
+    url = "https://galint-almoxarifado.com.br/static/uploads/itens/273169302241_20260928_103905.webp"
+    assert client.post("/api/mobile/foto-falhou", json={"url": url}).status_code == 401
+    assert client.post("/api/mobile/foto-falhou", json={}, headers=_auth("zelador")).status_code == 400
+    resposta = client.post("/api/mobile/foto-falhou", headers=_auth("zelador"),
+                           json={"url": url, "erro": "Unexpected HTTP code Response{code=404}", "tentativas": 3,
+                                 "base": "https://galint-almoxarifado.com.br"})
+    assert resposta.status_code == 200
+    linhas = (Path(current_app.instance_path) / "fotos_app_falhas.jsonl").read_text(encoding="utf-8").splitlines()
+    registro = json.loads(linhas[-1])
+    assert registro["matricula"] == "8001" and registro["url"] == url and registro["tentativas"] == 3
+    assert "404" in registro["erro"] and registro["quando"]

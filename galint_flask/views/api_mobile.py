@@ -4888,6 +4888,45 @@ def mobile_nf_upload(current_user: Usuario):
     return jsonify({"success": True, "data": {"leituras": [reading.id for reading in criadas], "avisos": repetidos}}), 200
 
 
+# ---------- Foto de item que não abriu no app (09/12/2026) ----------
+# Pedido do usuário: "o apk está com um problema, as fotos dos itens não estão aparecendo, e esses itens tem imagem".
+# No servidor as fotos chegam inteiras (rede e domínio, conferido em 09/12); a causa no celular não ficou provada. O app
+# 2.9.9 (components/FotoItem.js) tenta de novo sem cache e pelo outro endereço, e o que nem assim abriu vem para cá com o
+# motivo do Android: fica em instance/fotos_app_falhas.jsonl (uma linha por falha, o arquivo gira em 512 KB).
+FOTOS_FALHAS_ARQUIVO = "fotos_app_falhas.jsonl"
+FOTOS_FALHAS_LIMITE = 512 * 1024
+
+
+@blueprint.post("/foto-falhou")
+@token_required
+def mobile_foto_falhou(current_user: Usuario):
+    import json as _json
+    from pathlib import Path
+
+    dados = request.get_json(silent=True) or {}
+    linha = {
+        "quando": TimeService.now_local().strftime("%d/%m/%Y %H:%M:%S"),
+        "matricula": current_user.matricula,
+        "url": str(dados.get("url") or "")[:500],
+        "erro": str(dados.get("erro") or "")[:300],
+        "tentativas": dados.get("tentativas") if isinstance(dados.get("tentativas"), int) else None,
+        "base": str(dados.get("base") or "")[:200],
+        "ip": request.headers.get("CF-Connecting-IP") or request.remote_addr,
+    }
+    if not linha["url"]:
+        return jsonify({"success": False, "message": "Sem endereço."}), 400
+    arquivo = Path(current_app.instance_path) / FOTOS_FALHAS_ARQUIVO
+    try:
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        if arquivo.exists() and arquivo.stat().st_size > FOTOS_FALHAS_LIMITE:
+            arquivo.replace(arquivo.with_suffix(".jsonl.1"))
+        with arquivo.open("a", encoding="utf-8") as saida:
+            saida.write(_json.dumps(linha, ensure_ascii=False) + "\n")
+    except OSError:
+        current_app.logger.warning("foto do app falhou (sem gravar): %s", linha)
+    return jsonify({"success": True}), 200
+
+
 @blueprint.get("/pre-cadastrados")
 @token_required
 def mobile_pre_cadastrados(current_user: Usuario):
