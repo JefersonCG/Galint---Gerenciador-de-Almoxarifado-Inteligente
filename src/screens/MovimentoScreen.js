@@ -7,7 +7,7 @@
 // 2.4.0 (25/11/2026): "Vários itens" virou "Fila de saída" (FilaSaidaScreen), a fila do site por
 // colaborador, guardada no celular; o cartão mostra quantos itens esperam a saída.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Keyboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 
@@ -21,6 +21,7 @@ import { listarTodosItens } from '../services/localDb';
 import { pessoasParaVoz } from '../services/pessoasVoz';
 import { acharPessoa, buscarComNota, buscarMaterial, interpretarComando } from '../utils/buscaFalada';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 
 // ---------- Saídas de hoje na Devolução (2.7.5) ----------
@@ -415,9 +416,7 @@ export default function MovimentoScreen({ navigation, route }) {
                                                 delayLongPress={350}
                                                 activeOpacity={0.8}
                                             >
-                                                {foto ? <Image source={{ uri: foto }} style={styles.hojeFoto} /> : (
-                                                    <View style={[styles.hojeFoto, styles.hojeSemFoto]}><Text style={styles.hojeSemFotoIcone}>{linha.ferramenta ? '🔧' : '📦'}</Text></View>
-                                                )}
+                                                <FotoItem uri={foto} style={styles.hojeFoto} icone={linha.ferramenta ? '🔧' : '📦'} />
                                                 <View style={styles.hojeTexto}>
                                                     <Text style={styles.listaNome} numberOfLines={2}>{linha.descricao}</Text>
                                                     <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? `  ✓ devolvido${linha.devolvida_as ? ` ${linha.devolvida_as}` : ''}` : ''}</Text>

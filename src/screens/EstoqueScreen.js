@@ -85,7 +85,7 @@ import StockCountPanel from '../components/StockCountPanel';
 import ItemPhotoLinkModal from '../components/ItemPhotoLinkModal';
 import { ENTRADAS_FISCAIS_NO_APP } from '../config/features';
 import { isRegistrableCode } from '../utils/itemCode';
-import { extrairChave, podeLerNF } from '../utils/chaveNF';
+import { extrairChave, podeEnviarNF, podeLerNF } from '../utils/chaveNF';
 import { documentoCompartilhado } from '../services/documento';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { SEMICIRCULO, TRACOS, definirTipoMenu, useTipoMenu } from '../services/tipoMenu';
@@ -173,6 +173,8 @@ export default function EstoqueScreen({ navigation, route }) {
     const podeAlterar = !soRetirada;
     // 2.9.0: Ler NF pelo app (chave na conferência, PDF, pré-cadastrados): administrador ou "Pode alterar o estoque".
     const podeNF = podeLerNF(user);
+    // 2.9.9: Upload NFs (quem lê NF e quem tem "Pode enviar NF").
+    const podeEnviar = podeEnviarNF(user);
     const cameraActive = Boolean(permission?.granted) && isFocused && appActive && !menuOpen && !panel && !search && !soRetirada;
 
     // ---------- sessão e sincronização ----------
@@ -439,6 +441,12 @@ export default function EstoqueScreen({ navigation, route }) {
             const arquivo = await documentoCompartilhado();
             if (!vivo || !arquivo) return;
             if (!podeNF) {
+                // 2.9.9: quem só pode enviar NF manda o PDF compartilhado para a fila Uploads NFs.
+                const pdf = String(arquivo?.tipo || '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(String(arquivo?.nome || ''));
+                if (podeEnviar && pdf) {
+                    navigation.navigate('UploadNFs', { user, arquivos: [arquivo], envioId: Date.now() });
+                    return;
+                }
                 Alert.alert('Ler NF', 'Só administrador ou quem pode alterar o estoque.');
                 return;
             }
@@ -452,7 +460,7 @@ export default function EstoqueScreen({ navigation, route }) {
             vivo = false;
             sub.remove();
         };
-    }, [navigation, podeNF, user]);
+    }, [navigation, podeEnviar, podeNF, user]);
 
     // ---------- comandos de voz (2.6.1) ----------
     // Pedido do usuário em 27/11/2026: "eu falo 'Retirada lâmpada bolbo 9w kian 6 unidades' e ele abre a retirada com
@@ -676,6 +684,7 @@ export default function EstoqueScreen({ navigation, route }) {
                         {menuGrupo('fiscal', '🧾', 'Fiscal', [
                             podeNF ? menuEntry('🧾', 'Ler NF', () => go('LerNF')) : null,
                             podeNF ? menuEntry('🖼️', 'Pré-cadastrados', () => go('PreCadastrados')) : null,
+                            podeEnviar ? menuEntry('📨', 'Upload NFs', () => go('UploadNFs')) : null,
                             ENTRADAS_FISCAIS_NO_APP && !soRetirada ? menuEntry('📑', 'Entradas fiscais', () => go('DocumentosFiscais')) : null,
                             canLaunchEntry && !soRetirada ? menuEntry('📊', 'Relatórios', () => go('Reports')) : null,
                         ])}

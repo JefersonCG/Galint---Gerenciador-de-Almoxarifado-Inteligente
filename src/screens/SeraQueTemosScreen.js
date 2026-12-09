@@ -15,6 +15,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette } from '../theme/heroTheme';
 
 const ESPERA_MS = 2500;
@@ -259,11 +260,7 @@ export default function SeraQueTemosScreen({ navigation, route }) {
                         activeOpacity={0.85}
                     >
                         <View style={styles.cartaoTopo}>
-                            {fotoItem ? (
-                                <Image source={{ uri: fotoItem }} style={styles.fotoItem} resizeMode="cover" />
-                            ) : (
-                                <View style={[styles.fotoItem, styles.fotoVazia]}><Text style={styles.fotoVaziaTexto}>📦</Text></View>
-                            )}
+                            <FotoItem uri={fotoItem} style={styles.fotoItem} />
                             <View style={styles.cartaoTexto}>
                                 <Text style={styles.nome} numberOfLines={3}>{item.descricao}</Text>
                                 <Text style={styles.meta} numberOfLines={1}>{[codigo, item.localizacao].filter(Boolean).join(' • ')}</Text>

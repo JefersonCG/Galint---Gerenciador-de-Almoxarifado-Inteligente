@@ -1116,6 +1116,7 @@ class ApiService {
             if (!token) return { success: false, message: 'Faça login novamente.' };
             const headers = { Authorization: `Bearer ${token}`, ...(extra.headers || {}) };
             const config = { headers, timeout: extra.timeout || 30000 };
+            if (extra.onUploadProgress) config.onUploadProgress = extra.onUploadProgress; // 2.9.9: tartaruga do Upload NFs
             const response = metodo === 'get'
                 ? await this.client.get(caminho, config)
                 : await this.client.post(caminho, corpo ?? {}, config);
@@ -1146,6 +1147,30 @@ class ApiService {
         const form = new FormData();
         form.append('arquivo', { uri: arquivo.uri, name: arquivo.nome || 'nf.pdf', type: arquivo.tipo || 'application/pdf' });
         return this.nfPedido('post', '/api/mobile/nf/ler', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120000 });
+    }
+
+    // ---------- Upload NFs pelo app (2.9.9, 09/12/2026) ----------
+    // Pedido do usuário: "coloca o upload NFs no apk!". A mesma fila da página Uploads NFs do site: um PDF por pedido,
+    // com o progresso do envio (a tartaruga). 409 = NF que já consta no sistema.
+    nfUploads() {
+        return this.nfPedido('get', '/api/mobile/nf/uploads');
+    }
+
+    nfUploadEnviar(arquivo, aoProgredir = null) {
+        const form = new FormData();
+        form.append('arquivo', { uri: arquivo.uri, name: arquivo.nome || 'nf.pdf', type: 'application/pdf' });
+        return this.nfPedido('post', '/api/mobile/nf/uploads', form, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 300000,
+            onUploadProgress: aoProgredir
+                ? (evento) => aoProgredir(evento?.total ? Math.min(1, evento.loaded / evento.total) : null)
+                : null,
+        });
+    }
+
+    // 2.9.9: foto de item que não abriu nem pelo outro endereço (components/FotoItem.js), para achar a causa.
+    fotoFalhou(dados) {
+        return this.nfPedido('post', '/api/mobile/foto-falhou', dados, { timeout: 8000 });
     }
 
     nfLeitura(id) {

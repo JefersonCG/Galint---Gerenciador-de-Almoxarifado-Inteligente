@@ -3,13 +3,14 @@
 // imagem do item". Lista os itens no pré-cadastro por NF (todos, ou só os da NF que acabou de entrar: params.codigos);
 // o toque no item abre a câmera ou a galeria e a foto vai direto para o item (/api/mobile/itens/<codigo>/foto).
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 
 export default function PreCadastradosScreen({ route }) {
@@ -97,7 +98,7 @@ export default function PreCadastradosScreen({ route }) {
                         const foto = item.foto_url ? resolvePhotoUri({ foto_url: item.foto_url }) || item.foto_url : null;
                         return (
                             <TouchableOpacity key={item.codigo} style={styles.linha} onPress={() => escolher(item)} activeOpacity={0.8} disabled={enviando === item.codigo}>
-                                {foto ? <Image source={{ uri: foto }} style={styles.foto} /> : (
+                                {foto ? <FotoItem uri={foto} style={styles.foto} /> : (
                                     <View style={[styles.foto, styles.semFoto]}><Text style={styles.semFotoIcone}>📷</Text></View>
                                 )}
                                 <View style={styles.texto}>

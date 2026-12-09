@@ -4,12 +4,13 @@
 // negativo, cópia de 19/08, contagem que não fecha); o toque abre o mesmo painel de contagem da tela inicial
 // (StockCountPanel) e, gravada a contagem, o item sai da lista. Só quem pode alterar o estoque.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import StockCountPanel, { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 
 const DE_NOVO_MS = 3000;
@@ -90,9 +91,7 @@ export default function SaldoConferirScreen() {
                 const foto = linha.foto_url ? resolvePhotoUri({ foto_url: linha.foto_url }) || linha.foto_url : null;
                 return (
                     <TouchableOpacity key={linha.codigo} style={styles.linha} onPress={() => abrir(linha)} activeOpacity={0.8}>
-                        {foto ? <Image source={{ uri: foto }} style={styles.foto} /> : (
-                            <View style={[styles.foto, styles.semFoto]}><Text style={styles.semFotoIcone}>📦</Text></View>
-                        )}
+                        <FotoItem uri={foto} style={styles.foto} />
                         <View style={styles.texto}>
                             <Text style={styles.nome} numberOfLines={2}>{linha.descricao}</Text>
                             <Text style={styles.motivo} numberOfLines={1}>{linha.motivo}</Text>

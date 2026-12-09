@@ -12,6 +12,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -26,6 +27,8 @@ import java.io.File
  * - digitalizar(): o scanner de documentos do Google (ML Kit, o mesmo do "Digitalizar" do Google Drive): acha as
  *   bordas, corta, endireita, melhora e gera o PDF, com várias páginas; roda no celular e precisa do Google Play;
  * - compartilhado(): o arquivo que chegou por "Compartilhar → GALINT" ou "Abrir com GALINT" e ainda não foi usado.
+ * - escolherPdfs() (2.9.9, Upload NFs pelo app): o mesmo seletor, só PDF, marcando vários; devolve a lista (vazia se
+ *   cancelou). Pedido do usuário: "coloca o upload NFs no apk!".
  * Cada um copia o arquivo para o cache do app e devolve { uri: "file://...", nome, tipo, tamanho } ou null (cancelado).
  */
 class GalintDocumentoModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context), ActivityEventListener {
@@ -56,6 +59,28 @@ class GalintDocumentoModule(private val context: ReactApplicationContext) : Reac
         }
         try {
             activity.startActivityForResult(intent, ESCOLHER)
+        } catch (erro: ActivityNotFoundException) {
+            pendente = null
+            promise.reject("sem_arquivos", "Este celular não abriu o seletor de arquivos.", erro)
+        }
+    }
+
+    @ReactMethod
+    fun escolherPdfs(promise: Promise) {
+        val activity = context.currentActivity
+        if (activity == null) {
+            promise.reject("sem_tela", "Abra o app e tente de novo.")
+            return
+        }
+        pendente?.resolve(null)
+        pendente = promise
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        try {
+            activity.startActivityForResult(intent, ESCOLHER_PDFS)
         } catch (erro: ActivityNotFoundException) {
             pendente = null
             promise.reject("sem_arquivos", "Este celular não abriu o seletor de arquivos.", erro)
@@ -120,15 +145,17 @@ class GalintDocumentoModule(private val context: ReactApplicationContext) : Reac
     }
 
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode != ESCOLHER && requestCode != DIGITALIZAR) return
+        if (requestCode != ESCOLHER && requestCode != DIGITALIZAR && requestCode != ESCOLHER_PDFS) return
         val promise = pendente ?: return
         pendente = null
         if (resultCode != Activity.RESULT_OK || data == null) {
-            promise.resolve(null)
+            promise.resolve(if (requestCode == ESCOLHER_PDFS) Arguments.createArray() else null)
             return
         }
         try {
-            if (requestCode == ESCOLHER) {
+            if (requestCode == ESCOLHER_PDFS) {
+                promise.resolve(copiarVarios(data))
+            } else if (requestCode == ESCOLHER) {
                 val uri = data.data
                 promise.resolve(if (uri != null) copiar(uri, null, null) else null)
             } else {
@@ -164,6 +191,20 @@ class GalintDocumentoModule(private val context: ReactApplicationContext) : Reac
         Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         Intent.ACTION_VIEW -> intent.data
         else -> null
+    }
+
+    // Vários PDFs marcados (clipData) ou um só (data).
+    private fun copiarVarios(data: Intent): WritableArray {
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        val lista = Arguments.createArray()
+        uris.distinct().forEach { uri -> lista.pushMap(copiar(uri, "application/pdf", null)) }
+        return lista
     }
 
     private fun copiar(uri: Uri, tipoSugerido: String?, nomeFixo: String?): WritableMap {
@@ -202,5 +243,6 @@ class GalintDocumentoModule(private val context: ReactApplicationContext) : Reac
     companion object {
         private const val ESCOLHER = 4531
         private const val DIGITALIZAR = 4532
+        private const val ESCOLHER_PDFS = 4533
     }
 }

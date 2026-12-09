@@ -47,6 +47,7 @@ function loadScreens() {
             LerNFScreen: require('./src/screens/LerNFScreen').default,
             PreCadastradosScreen: require('./src/screens/PreCadastradosScreen').default,
             SaldoConferirScreen: require('./src/screens/SaldoConferirScreen').default,
+            UploadNFsScreen: require('./src/screens/UploadNFsScreen').default,
             DocumentosFiscaisScreen: require('./src/screens/DocumentosFiscaisScreen').default,
             MenuScreen: require('./src/screens/MenuScreen').default,
             ProfileScreen: require('./src/screens/ProfileScreen').default,
@@ -305,6 +306,8 @@ function AppNavigator() {
                     <Stack.Screen name="LerNF" component={S.LerNFScreen} options={{ title: 'Ler NF' }} />
                     <Stack.Screen name="PreCadastrados" component={S.PreCadastradosScreen} options={{ title: 'Pré-cadastrados' }} />
                     <Stack.Screen name="SaldoConferir" component={S.SaldoConferirScreen} options={{ title: 'Saldo a conferir' }} />
+                    {/* 2.9.9: os PDFs das NFs para a fila Uploads NFs do site (admin, "Pode alterar o estoque" ou "Pode enviar NF"). */}
+                    <Stack.Screen name="UploadNFs" component={S.UploadNFsScreen} options={{ title: 'Upload NFs' }} />
                     <Stack.Screen name="Menu" component={S.MenuScreen} options={{ title: 'Painel' }} />
                     <Stack.Screen name="Profile" component={S.ProfileScreen} options={{ title: 'Perfil do Usuário' }} />
                     <Stack.Screen name="Notifications" component={S.NotificationsScreen} options={{ title: 'Avisos' }} />

@@ -27,7 +27,7 @@ import Svg, { Path } from 'react-native-svg';
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import { contarFila } from '../services/filaSaida';
-import { podeLerNF } from '../utils/chaveNF';
+import { podeEnviarNF, podeLerNF } from '../utils/chaveNF';
 import { heroPalette } from '../theme/heroTheme';
 import { SEMICIRCULO, TRACOS, definirTipoMenu, useTipoMenu } from '../services/tipoMenu';
 
@@ -90,6 +90,7 @@ export function gruposDoMenu(user, rota) {
     const soRetirada = sim(user?.app_so_retirada);
     const movimenta = podeMovimentar(user);
     const nf = podeLerNF(user);
+    const enviaNF = podeEnviarNF(user);
     const admin = sim(user?.is_admin);
     const grupos = [
         { chave: 'mov', icone: ICONES.movimento, rotulo: 'Movimento', itens: [
@@ -101,6 +102,8 @@ export function gruposDoMenu(user, rota) {
             nf && { chave: 'digitalizar', icone: ICONES.digitalizar, rotulo: 'Digitalizar NF', tela: 'LerNF', params: { acao: 'digitalizar' } },
             nf && { chave: 'lernf', icone: ICONES.lernf, rotulo: 'Ler NF', tela: 'LerNF' },
             nf && { chave: 'pre', icone: ICONES.precadastro, rotulo: 'Pré-cadastrados', tela: 'PreCadastrados' },
+            // 2.9.9: PDFs das NFs para a fila Uploads NFs (também quem só tem "Pode enviar NF")
+            enviaNF && { chave: 'uploadnf', icone: ICONES.notas, rotulo: 'Upload NFs', tela: 'UploadNFs' },
             admin && !soRetirada && { chave: 'relatorios', icone: ICONES.relatorios, rotulo: 'Relatórios', tela: 'Reports' },
         ] },
         { chave: 'estoque', icone: ICONES.estoque, rotulo: 'Estoque', itens: [

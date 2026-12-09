@@ -36,7 +36,6 @@ import {
     ActivityIndicator,
     Alert,
     FlatList,
-    Image,
     Keyboard,
     KeyboardAvoidingView,
     Modal,
@@ -58,6 +57,7 @@ import { pedirTelaInicialLimpa } from '../services/telaInicial';
 import DoneModal from '../components/DoneModal';
 import ItemPhotoLinkModal from '../components/ItemPhotoLinkModal';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { computeProof, factorFromItem, unitLabel } from '../utils/provaReal';
 
@@ -478,7 +478,7 @@ export default function EntradaNFScreen({ navigation, route }) {
                 ) : (
                 <View style={styles.itemRow}>
                     {photoUri ? (
-                        <Image source={{ uri: photoUri }} style={styles.photo} resizeMode="cover" onError={() => setPhotoFailed(true)} />
+                        <FotoItem uri={photoUri} style={styles.photo} onFalhou={() => setPhotoFailed(true)} />
                     ) : (
                         <TouchableOpacity style={[styles.photo, styles.photoEmpty]} onPress={() => setPhotoModal(true)} activeOpacity={0.8} accessibilityLabel="Pôr foto no item">
                             <Text style={styles.photoEmptyText}>📷</Text>

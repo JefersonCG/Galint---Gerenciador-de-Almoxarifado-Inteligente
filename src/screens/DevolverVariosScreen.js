@@ -5,13 +5,14 @@
 // administrador/gerente devolve em nome próprio, como na Devolver). Grava item por item pelas mesmas rotas da
 // Devolver (ferramenta: /api/mobile/devolver; material: /api/mobile/devolver_material, na unidade do servidor).
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import TextInput from '../components/UpperTextInput';
 import DoneModal from '../components/DoneModal';
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { faltaNaQuantidade, parseQuantidade, quantidadeBase, quantidadeTexto, tipoSemServidor } from '../utils/devolucaoConta';
 import { agruparSelecionadas, quantidadeInicial, somar, unidadeDoCampo } from '../utils/devolucaoVarios';
@@ -164,9 +165,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
                     return (
                         <View key={linha.chave} style={[styles.linha, linha.tipo && falta ? styles.linhaFalta : null]}>
                             <View style={styles.topo}>
-                                {foto ? <Image source={{ uri: foto }} style={styles.foto} /> : (
-                                    <View style={[styles.foto, styles.semFoto]}><Text style={styles.semFotoIcone}>{linha.ferramenta ? '🔧' : '📦'}</Text></View>
-                                )}
+                                <FotoItem uri={foto} style={styles.foto} icone={linha.ferramenta ? '🔧' : '📦'} />
                                 <View style={styles.texto}>
                                     <Text style={styles.nome} numberOfLines={2}>{linha.descricao}</Text>
                                     <Text style={styles.quem} numberOfLines={1}>{quem.nome || quem.matricula}</Text>

@@ -8,7 +8,6 @@
 import React, { useCallback, useState } from 'react';
 import {
     ActivityIndicator,
-    Image,
     Keyboard,
     StyleSheet,
     Text,
@@ -17,6 +16,7 @@ import {
     View,
 } from 'react-native';
 import TextInput from './UpperTextInput';
+import FotoItem from './FotoItem';
 
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
@@ -95,7 +95,7 @@ export default function StockCountPanel({ item, detailsLoading, note, onSaved, o
             ) : null}
             <View style={styles.photoBox}>
                 {photoUri ? (
-                    <Image source={{ uri: photoUri }} style={styles.photo} resizeMode="contain" onError={() => setPhotoFailed(true)} />
+                    <FotoItem uri={photoUri} style={styles.photo} resizeMode="contain" onFalhou={() => setPhotoFailed(true)} />
                 ) : onAddPhoto ? (
                     <TouchableOpacity style={styles.photoEmpty} onPress={onAddPhoto} activeOpacity={0.8} accessibilityLabel="Pôr foto no item">
                         <Text style={styles.photoEmptyIcon}>📷</Text>

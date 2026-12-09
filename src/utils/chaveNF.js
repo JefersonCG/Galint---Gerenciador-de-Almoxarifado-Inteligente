@@ -51,3 +51,10 @@ export function podeLerNF(user) {
     const sim = (valor) => valor === true || valor === 1 || String(valor ?? '').trim() === '1';
     return sim(user?.is_admin) || sim(user?.pode_ajustar_estoque);
 }
+
+// 2.9.9: Upload NFs pelo app. Quem lê NF e quem tem "Pode enviar NF" no cadastro (o mesmo do Upload NF do site; o
+// login do app manda "pode_enviar_nf" desde o GALINT de 09/12/2026).
+export function podeEnviarNF(user) {
+    const sim = (valor) => valor === true || valor === 1 || String(valor ?? '').trim() === '1';
+    return podeLerNF(user) || sim(user?.pode_enviar_nf);
+}

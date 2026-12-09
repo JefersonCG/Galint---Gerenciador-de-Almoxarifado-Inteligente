@@ -10,13 +10,13 @@ import {
     Platform,
     ActivityIndicator,
     FlatList,
-    Image,
     Keyboard,
 } from 'react-native';
 import TextInput from '../components/UpperTextInput';
 import ApiService from '../services/api';
 import { formatQuantityWithPackaging } from '../utils/formatQuantity';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroShadow, heroSoftShadow } from '../theme/heroTheme';
 import { returnMessage } from '../utils/shareWhatsApp';
 import {
@@ -323,7 +323,7 @@ export default function DevolverScreen({ navigation, route }) {
                     <View style={styles.itemBox}>
                         <View style={styles.itemRow}>
                             {photoUri ? (
-                                <Image source={{ uri: photoUri }} style={styles.itemPhoto} resizeMode="cover" onError={() => setPhotoFailed(true)} />
+                                <FotoItem uri={photoUri} style={styles.itemPhoto} onFalhou={() => setPhotoFailed(true)} />
                             ) : (
                                 <View style={[styles.itemPhoto, styles.itemPhotoEmpty]}>
                                     <Text style={styles.itemPhotoEmptyText}>Sem foto</Text>

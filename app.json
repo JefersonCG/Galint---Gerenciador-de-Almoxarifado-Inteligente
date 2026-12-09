@@ -2,7 +2,7 @@
   "expo": {
     "name": "GALINT - Sublime Max",
     "slug": "galint-mobile",
-    "version": "2.9.8",
+    "version": "2.9.9",
     "runtimeVersion": "2.9.8",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "com.galint.mobile",
-      "versionCode": 54,
+      "versionCode": 55,
       "adaptiveIcon": {
         "foregroundImage": "./assets/icone1.png",
         "backgroundColor": "#0d6efd"

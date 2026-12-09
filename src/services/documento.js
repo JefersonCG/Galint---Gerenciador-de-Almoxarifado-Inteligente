@@ -16,6 +16,14 @@ export async function escolherDocumento() {
     return modulo.escolher();
 }
 
+// 2.9.9 (Upload NFs): vários PDFs de uma vez; [] se cancelou.
+export async function escolherPdfs() {
+    const modulo = nativo();
+    if (!modulo?.escolherPdfs) throw new Error('Atualize o app para escolher os PDFs.');
+    const lista = await modulo.escolherPdfs();
+    return Array.isArray(lista) ? lista.filter(Boolean) : [];
+}
+
 export async function digitalizarDocumento() {
     const modulo = nativo();
     if (!modulo) throw new Error('Atualize o app para digitalizar.');

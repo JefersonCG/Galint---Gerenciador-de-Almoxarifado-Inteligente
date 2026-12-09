@@ -2,6 +2,25 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.9.9] - 2026-12-09 (código 55)
+
+### Novo
+- **Upload NFs** (☰ e menu circular → Fiscal; administrador, "Pode alterar o estoque" ou "Pode enviar NF"). Pedido do
+  usuário: "coloca o upload NFs no apk!". 📄 PDF (vários de uma vez, módulo nativo `GalintDocumento.escolherPdfs`) ou
+  📷 Digitalizar; sobem um por vez com a tartaruga andando conforme o envio; embaixo, a mesma fila da página Uploads
+  NFs do site (lendo, pronta para conferir, erro, já consta). Quem lê NF toca na pronta e abre o Ler NF com ela. O PDF
+  compartilhado para o GALINT vai para cá quando a pessoa só pode enviar NF. Rotas `/api/mobile/nf/uploads` (GALINT
+  aad3727d, vale ao religar); quem só tem "Pode enviar NF" precisa entrar de novo no app depois da religada.
+
+### Corrigido
+- **Fotos dos itens em branco.** Pedido do usuário (print da Retirada: PÁ DE PICO, PICARETA e BLOCO DE ESPUMA em
+  quadrado branco, NOBREAK e BALDE com foto): "as fotos dos itens não estão aparecendo, e esses itens tem imagem". No
+  servidor as fotos existem e chegam inteiras pela rede e pelo domínio; a causa no celular não ficou provada. A foto de
+  item (`components/FotoItem.js`: Retirada, Devolução, painel de contagem, Saldo a conferir, Será que temos!?,
+  Pré-cadastrados e Lançar entrada) não desiste mais na primeira falha: tenta de novo
+  sem cache, depois pelo outro endereço do GALINT; enquanto carrega ou se nada abrir, mostra 📦 em vez do quadrado
+  branco, e a falha vai ao servidor com o motivo (`/api/mobile/foto-falhou`, GALINT 2d8f4793).
+
 ## [2.9.8] - 2026-12-08 (código 54)
 
 ### Corrigido

@@ -24,7 +24,6 @@ import {
     Alert,
     AppState,
     FlatList,
-    Image,
     Keyboard,
     KeyboardAvoidingView,
     Modal,
@@ -41,6 +40,7 @@ import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import DoneModal from '../components/DoneModal';
 import { resolvePhotoUri } from '../components/StockCountPanel';
+import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { unitLabel } from '../utils/provaReal';
 import { baseQty, baseQtyAccepted, fmt, isTool, onlyWholePackages, qtyText, quantidadeDaFala, snapshot, stockWarning } from '../utils/filaSaidaConta';
@@ -674,11 +674,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             </View>
                         ) : null}
                         <View style={styles.atualTopo}>
-                            {fotoAtual ? (
-                                <Image source={{ uri: fotoAtual }} style={styles.foto} resizeMode="cover" />
-                            ) : (
-                                <View style={[styles.foto, styles.fotoVazia]}><Text style={styles.fotoVaziaTexto}>📦</Text></View>
-                            )}
+                            <FotoItem uri={fotoAtual} style={styles.foto} />
                             <View style={{ flex: 1 }}>
                                 <Text style={styles.atualNome} numberOfLines={2}>{atual.descricao}</Text>
                                 <Text style={styles.atualMeta}>{atual.codigo}</Text>
@@ -830,11 +826,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
                                     const foto = resolvePhotoUri(linha);
                                     return (
                                         <View key={linha.id} style={[styles.linha, (aviso || linha.erro) && styles.linhaAlerta]}>
-                                            {foto ? (
-                                                <Image source={{ uri: foto }} style={styles.thumb} resizeMode="cover" />
-                                            ) : (
-                                                <View style={[styles.thumb, styles.fotoVazia]}><Text>📦</Text></View>
-                                            )}
+                                            <FotoItem uri={foto} style={styles.thumb} />
                                             <View style={{ flex: 1 }}>
                                                 <Text style={[styles.linhaNome, (aviso || linha.erro) && styles.linhaNomeAlerta]} numberOfLines={2}>{linha.descricao}</Text>
                                                 <Text style={styles.linhaQtd}>
