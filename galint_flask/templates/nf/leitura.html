@@ -8,7 +8,7 @@
 {% block title %}Ler NF{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
-{% if endpoint_exists('nf_leitura.miniaturas_situacao') %}{{ nf_mini.estilo() }}{% endif %}
+{{ nf_mini.estilo() }}
 {% endblock %}
 {% block content %}
 {% set fila_pos = fila_pos|default({}) %}
@@ -35,7 +35,7 @@
                     <tr><th>NF</th><th>Fornecedor</th><th class="text-end text-nowrap">Total</th><th class="text-center">Itens</th><th>Situação</th><th class="text-end"></th></tr>
                 </thead>
                 <tbody>
-                    {% set com_miniatura = endpoint_exists('nf_leitura.miniaturas_situacao') %}{% set prontas = miniaturas_prontas|default([]) %}
+                    {% set com_miniatura = endpoint_exists('nf_leitura.miniatura') %}{% set prontas = miniaturas_prontas|default([]) %}
                     {% for reading in readings %}
                     {% set result = results[reading.id] %}
                     <tr data-reading-id="{{ reading.id }}" data-status="{{ reading.status }}">
@@ -49,8 +49,8 @@
                             </div>
                         </td>
                         <td>{{ reading.fornecedor_nome or '—' }}</td>
-                        <td class="text-end nf-valor">{{ reading.valor_total|currency_br if reading.valor_total else '—' }}</td>
-                        <td class="text-center nf-valor">{{ (result.get('itens') or [])|length if reading.status in ('lida', 'lancada', 'arquivada') else '' }}</td>
+                        <td class="text-end text-nowrap nf-valor">{{ reading.valor_total|currency_br if reading.valor_total else '—' }}</td>
+                        <td class="text-center text-nowrap nf-valor">{{ (result.get('itens') or [])|length if reading.status in ('lida', 'lancada', 'arquivada') else '' }}</td>
                         <td>
                             {% if reading.status == 'lendo' and fila_pos.get(reading.id, 1) > 1 %}
                             <span class="badge bg-secondary">Na fila · {{ fila_pos.get(reading.id) }}º</span>
