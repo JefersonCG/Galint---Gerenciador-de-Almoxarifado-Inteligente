@@ -89,10 +89,13 @@ def test_list_page_renders_statuses(env, result):
     assert "Pronta para conferir" in html and "R$ 1.501,90" in html
     assert 'data-status="lendo"' in html and "Tesseract não encontrado" in html
     assert "/nf_leitura.conferir/1" in html
-    # Fila (25/11/2026): a 2ª espera a vez; NF já no GALINT fica guardada, com Ver NF e Imprimir.
+    # Fila (25/11/2026): a 2ª espera a vez; NF já no GALINT fica guardada, com Imprimir.
     assert html.count("Lendo…") == 1 and "Na fila · 2º" in html
     assert "Já no GALINT · arquivo guardado" in html
-    assert "/nf.nf_index/3891" in html and "/nf_leitura.imprimir/5" in html
+    assert "/nf_leitura.imprimir/5" in html
+    # 09/12/2026: a miniatura abre a NF ("coloca essas miniaturas em Lêr NF também"); Ver NF e o botão do PDF saíram.
+    assert html.count('class="nf-mini"') == 5 and 'data-src="/nf_leitura.miniatura/5"' in html
+    assert "/nf.nf_index/3891" not in html and "Ver NF" not in html and 'title="Ver o arquivo"' not in html
     assert "/nf_leitura.conferir/5" not in html
     # Ler NF e Documentos Fiscais numa página só, em abas (25/11/2026).
     assert '<a class="active" href="/nf_leitura.index/">' in html and 'href="/nf.nf_index/">' in html

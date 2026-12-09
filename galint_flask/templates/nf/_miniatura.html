@@ -1,0 +1,37 @@
+{# Miniatura da 1ª página da NF (09/12/2026, services/nf_miniatura.py), em Uploads NFs e no Ler NF. Pedidos do usuário:
+   "coloque aqui a imagem das NF digitalizadas e clicaveis. e remove o botão Ver NF, pois a miniatura da imagem da NF já
+   fará isso" e "coloca essas miniaturas em Lêr NF também". O clique abre o arquivo. Até chegar a imagem, fica o ícone do
+   PDF; 503 = a fila do servidor ainda está fazendo, e a página pergunta de novo. estilo() vai no extra_css (head). #}
+{% macro estilo() %}
+<style>
+    .nf-mini { position: relative; flex: 0 0 48px; width: 48px; height: 64px; border-radius: 4px; overflow: hidden; border: 1px solid var(--gf-panel-line, #cbd5e1); background: #fff; color: var(--gf-muted, #64748b); display: inline-flex; align-items: center; justify-content: center; font-size: 1.4rem; text-decoration: none; transition: box-shadow .12s ease, transform .12s ease; }
+    .nf-mini img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; visibility: hidden; }
+    .nf-mini img.is-pronta { visibility: visible; }
+    .nf-mini:hover { transform: scale(1.06); box-shadow: 0 4px 12px rgba(15, 23, 42, .25); }
+    .nf-valor { white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>
+<script>
+(function () {
+    document.addEventListener('load', (ev) => {
+        if (ev.target.matches && ev.target.matches('.nf-mini img')) ev.target.classList.add('is-pronta');
+    }, true);
+    document.addEventListener('error', (ev) => {
+        const img = ev.target;
+        if (!img.matches || !img.matches('.nf-mini img')) return;
+        const vez = Number(img.dataset.vez || 0) + 1;
+        img.dataset.vez = vez;
+        if (vez > 40) { img.remove(); return; }
+        fetch(img.dataset.src, { method: 'HEAD', credentials: 'same-origin', cache: 'no-store' }).then((r) => {
+            if (r.status === 503) setTimeout(() => { img.src = img.dataset.src + '?v=' + vez; }, 1500);
+            else if (r.ok) img.src = img.dataset.src + '?v=' + vez;
+            else img.remove();
+        }).catch(() => img.remove());
+    }, true);
+})();
+</script>
+{% endmacro %}
+
+{% macro miniatura(reading) %}
+{%- set fonte = url_for('nf_leitura.miniatura', reading_id=reading.id) -%}
+<a class="nf-mini" href="{{ url_for('nf_leitura.arquivo', reading_id=reading.id) }}" target="_blank" title="{{ reading.arquivo_nome or 'NF' }}"><i class="bi bi-file-earmark-pdf"></i><img src="{{ fonte }}" data-src="{{ fonte }}" alt="" loading="lazy"></a>
+{%- endmacro %}

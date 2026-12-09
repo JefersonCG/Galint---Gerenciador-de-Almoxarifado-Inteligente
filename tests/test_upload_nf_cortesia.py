@@ -254,6 +254,14 @@ def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
     assert client.get(f"/nf/leitura/{leitura.id}/miniatura").status_code == 200
     assert guardada.stat().st_mtime == feita_em  # a segunda vez vem da pasta
 
+    leitura.status = "lancada"  # "coloca essas miniaturas em Lêr NF também"
+    db.session.commit()
+    admin = app.test_client()
+    _como(admin, ADMIN)
+    ler = admin.get("/nf/leitura/").get_data(as_text=True)
+    assert f'<a class="nf-mini" href="/nf/leitura/{leitura.id}/arquivo" target="_blank"' in ler and "Ver NF" not in ler
+    assert 'title="Ver o arquivo"' not in ler and 'class="text-end nf-valor"' in ler and 'title="Imprimir"' in ler
+
     _como(client, JOAO)  # quem não abre o arquivo não vê a miniatura
     assert client.get(f"/nf/leitura/{leitura.id}/miniatura").status_code == 403
 

@@ -15,6 +15,7 @@ mesma regra da rota "arquivo").
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -84,7 +85,8 @@ def _desenhar_foto(origem: Path, destino: Path) -> None:
 
 
 def _fazer(reading_id: int, origem: Path, destino: Path, marca: tuple[int, float]) -> None:
-    temporario = destino.with_name(f"{destino.stem}.tmp.webp")
+    # O GALINT da rede (5000) e o da internet (5010) gravam na mesma pasta: cada processo no seu temporário.
+    temporario = destino.with_name(f"{destino.stem}.{os.getpid()}.tmp.webp")
     try:
         if _e_pdf(origem):
             _desenhar_pdf(origem, temporario)
