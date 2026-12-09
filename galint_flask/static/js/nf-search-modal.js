@@ -435,6 +435,63 @@
         parent.appendChild(wrapper);
     }
 
+    // 09/12/2026 ("fui buscar ela não achou!"): a NF que ainda não é documento, mas foi enviada (Uploads NFs ou Ler
+    // NF). Mostra onde está, com a miniatura (abre o arquivo) e Conferir; sem o "Cadastrar esta NF", que duplicaria.
+    function renderLeituras(leituras, query) {
+        title.textContent = `NF ${leituras[0].numero_documento || query}`;
+        subtitle.textContent = leituras[0].fornecedor_nome || '';
+        content.replaceChildren();
+        const lista = document.createElement('div');
+        lista.className = 'd-flex flex-column gap-2';
+        leituras.forEach((leitura) => {
+            const linha = document.createElement('div');
+            linha.className = 'd-flex align-items-center gap-3 border rounded p-2';
+            const mini = document.createElement('a');
+            mini.href = leitura.arquivo_url;
+            mini.target = '_blank';
+            mini.rel = 'noopener';
+            mini.title = 'ABRIR A NF';
+            mini.className = 'd-inline-flex align-items-center justify-content-center border rounded bg-white text-secondary flex-shrink-0 overflow-hidden';
+            mini.style.cssText = 'width:48px;height:64px;font-size:1.4rem;text-decoration:none;position:relative';
+            const icone = document.createElement('i');
+            icone.className = 'bi bi-file-earmark-pdf';
+            mini.appendChild(icone);
+            if (leitura.miniatura_url) {
+                const img = document.createElement('img');
+                img.alt = '';
+                img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top';
+                img.addEventListener('error', () => img.remove());
+                img.src = leitura.miniatura_url;
+                mini.appendChild(img);
+            }
+            linha.appendChild(mini);
+            const texto = document.createElement('div');
+            texto.className = 'flex-grow-1';
+            texto.style.minWidth = '0';
+            const topo = document.createElement('div');
+            addText(topo, 'strong', 'me-2', `NF ${leitura.numero_documento || query}`);
+            addText(topo, 'span', 'badge text-bg-info me-1', leitura.onde);
+            addText(topo, 'span', `badge ${leitura.status === 'duplicada' || leitura.status === 'erro' ? 'text-bg-danger' : 'text-bg-secondary'}`, String(leitura.situacao || '').toUpperCase());
+            texto.appendChild(topo);
+            addText(texto, 'div', 'small text-muted text-truncate', [leitura.fornecedor_nome, leitura.valor_total ? formatCurrency(leitura.valor_total) : ''].filter(Boolean).join(' · ') || ' ');
+            if (leitura.mensagem) addText(texto, 'div', 'small text-danger', leitura.mensagem);
+            linha.appendChild(texto);
+            const acoes = document.createElement('div');
+            acoes.className = 'd-flex gap-2 flex-shrink-0';
+            if (leitura.conferir_url) {
+                const conferir = addText(acoes, 'a', 'btn btn-primary btn-sm', 'CONFERIR');
+                conferir.href = leitura.conferir_url;
+            }
+            const abrir = addText(acoes, 'a', 'btn btn-outline-secondary btn-sm', 'ABRIR');
+            abrir.href = leitura.lista_url;
+            abrir.title = leitura.onde;
+            linha.appendChild(acoes);
+            lista.appendChild(linha);
+        });
+        content.appendChild(lista);
+        content.classList.remove('d-none');
+    }
+
     function renderDocument(invoice) {
         const documentType = String(invoice.tipo_documento || 'NF').toUpperCase();
         title.textContent = `${documentType} ${invoice.numero_documento || ''}`.trim();
@@ -1157,6 +1214,12 @@
                 credentials: 'same-origin',
             });
             const payload = await response.json();
+            if (Array.isArray(payload.leituras) && payload.leituras.length && (response.status === 404 || !payload.success)) {
+                feedback.textContent = '';
+                feedback.className = 'small text-muted';
+                renderLeituras(payload.leituras, query);
+                return;
+            }
             if (payload.can_register && (response.status === 404 || !payload.success)) {
                 feedback.textContent = createPrompt
                     ? ''

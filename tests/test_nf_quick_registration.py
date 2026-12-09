@@ -176,7 +176,48 @@ def test_missing_access_key_can_be_registered_from_global_search(nf_client):
         "success": False,
         "message": "Nota fiscal não encontrada.",
         "can_register": True,
+        "leituras": [],  # nem nas NFs enviadas (aqui sem a tabela: a busca segue respondendo)
     }
+
+
+def test_busca_acha_a_nf_que_esta_em_uploads_nfs(nf_client):
+    """09/12/2026, print da NF 58488 em Uploads NFs e a busca do topo dizendo "Não encontramos": "fui buscar ela não
+    achou!"."""
+    from galint_flask.models import Entrada, NFLeitura
+    from galint_flask.views import nf_leitura
+
+    app = nf_client.application
+    app.register_blueprint(nf_leitura.blueprint)
+    with app.app_context():
+        db.metadata.create_all(bind=db.engine, tables=[NFLeitura.__table__, Entrada.__table__])
+        db.session.add_all([
+            NFLeitura(arquivo_nome="nf.pdf", arquivo_path="x/1.pdf", status="lida", numero_documento="58488",
+                      fornecedor_nome="FERRAGENS DO BOSQUE LTDA", valor_total=None),
+            NFLeitura(arquivo_nome="nf.pdf", arquivo_path="x/2.pdf", status="duplicada", numero_documento="58488",
+                      mensagem="NF 58488 já está na lista."),
+            NFLeitura(arquivo_nome="nf.pdf", arquivo_path="x/3.pdf", status="descartada", numero_documento="58488"),
+            NFLeitura(arquivo_nome="nf.pdf", arquivo_path="x/4.pdf", status="lancada", numero_documento="777"),
+        ])
+        db.session.commit()
+    _login(nf_client)
+
+    resposta = nf_client.get("/nf/api/documentos/busca-modal?q=058488")  # zero à esquerda também acha
+    dados = resposta.get_json()
+    assert resposta.status_code == 404 and dados["can_register"] is True
+    # a descartada não entra
+    assert sorted((l["status"], l["onde"]) for l in dados["leituras"]) == [("duplicada", "UPLOADS NFs"), ("lida", "UPLOADS NFs")]
+    lida = next(l for l in dados["leituras"] if l["status"] == "lida")
+    assert lida["conferir_url"] == f"/nf/leitura/{lida['id']}" and lida["lista_url"] == "/nf/leitura/uploads"
+    assert lida["arquivo_url"] == f"/nf/leitura/{lida['id']}/arquivo" and lida["miniatura_url"] is None  # sem arquivo
+    assert lida["fornecedor_nome"] == "FERRAGENS DO BOSQUE LTDA"
+    duplicada = next(l for l in dados["leituras"] if l["status"] == "duplicada")
+    assert duplicada["conferir_url"] is None and duplicada["mensagem"] == "NF 58488 já está na lista."
+
+    lancada = nf_client.get("/nf/api/documentos/busca-modal?q=777").get_json()["leituras"]
+    assert [(l["onde"], l["lista_url"]) for l in lancada] == [("LER NF", "/nf/leitura/")]
+    with app.app_context():
+        db.session.remove()
+        db.metadata.drop_all(bind=db.engine, tables=[NFLeitura.__table__, Entrada.__table__])
 
 
 def test_quick_registration_imports_xml_items_and_matches_existing_inventory_item(nf_client):

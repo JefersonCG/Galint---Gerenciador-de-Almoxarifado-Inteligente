@@ -1620,6 +1620,51 @@ def autocomplete_documentos():
     return jsonify({"success": True, "results": finance_service.search_stock_documents(term, limit=8)})
 
 
+def _leituras_da_busca(query: str, access_key: str) -> list[dict[str, Any]]:
+    """A NF que ainda não é documento, mas foi enviada (Uploads NFs ou Ler NF), 09/12/2026.
+
+    Print do usuário com a NF 58488 em Uploads NFs: "fui buscar ela não achou!". A busca do topo só olhava os
+    documentos e a caixa da SEFAZ, dizia "Não encontramos" e oferecia cadastrar de novo (uma duplicata).
+    """
+    from ..models import NFLeitura
+    from ..services import nf_miniatura
+    from .nf_leitura import STATUS_LABELS, STATUS_UPLOADS
+
+    consulta = NFLeitura.query.filter(NFLeitura.status != "descartada")
+    if len(access_key) == 44:
+        consulta = consulta.filter(NFLeitura.resultado_json.contains(access_key))
+    else:
+        numero = query.lstrip("0") or query
+        consulta = consulta.filter(or_(NFLeitura.numero_documento == query, func.ltrim(NFLeitura.numero_documento, "0") == numero))
+    saida = []
+    for leitura in consulta.order_by(NFLeitura.criado_em.desc()).limit(5).all():
+        nos_uploads = leitura.status in STATUS_UPLOADS
+        saida.append({
+            "id": leitura.id,
+            "numero_documento": leitura.numero_documento,
+            "fornecedor_nome": leitura.fornecedor_nome,
+            "valor_total": leitura.valor_total,
+            "status": leitura.status,
+            "situacao": STATUS_LABELS.get(leitura.status, leitura.status),
+            "mensagem": leitura.mensagem if leitura.status in ("erro", "duplicada") else None,
+            "onde": "UPLOADS NFs" if nos_uploads else "LER NF",
+            "lista_url": url_for("nf_leitura.uploads" if nos_uploads else "nf_leitura.index"),
+            "conferir_url": url_for("nf_leitura.conferir", reading_id=leitura.id) if leitura.status == "lida" else None,
+            "arquivo_url": url_for("nf_leitura.arquivo", reading_id=leitura.id),
+            "miniatura_url": url_for("nf_leitura.miniatura", reading_id=leitura.id) if nf_miniatura.pronta(leitura) else None,
+        })
+    return saida
+
+
+def _leituras_da_busca_seguro(query: str, access_key: str) -> list[dict[str, Any]]:
+    try:
+        return _leituras_da_busca(query, access_key)
+    except Exception:  # noqa: BLE001 - a busca continua respondendo como antes
+        current_app.logger.exception("Busca da NF %s nas leituras", query)
+        db.session.rollback()
+        return []
+
+
 @blueprint.get("/api/documentos/busca-modal")
 @login_required
 def buscar_documento_modal():
@@ -1686,6 +1731,7 @@ def buscar_documento_modal():
             "success": False,
             "message": "Nota fiscal não encontrada.",
             "can_register": bool(getattr(current_user, "is_admin", False)),
+            "leituras": _leituras_da_busca_seguro(query, access_key) if bool(getattr(current_user, "is_admin", False)) else [],
         }), 404
 
     def _isoformat(value: Any) -> str | None:
