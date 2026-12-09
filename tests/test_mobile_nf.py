@@ -142,3 +142,50 @@ def test_pdf_from_phone_is_read_checked_launched_and_gets_a_photo(client):
                            data={"foto": (BytesIO(imagem.getvalue()), "foto.jpg")})
     assert resposta.status_code == 200, resposta.get_json()
     assert db.session.get(Item, codigo).foto_path and resposta.get_json()["foto_url"]
+
+
+# ---------- Uploads NFs pelo app (09/12/2026) ----------
+# Pedido do usuário: "coloca o upload NFs no apk!". Mesma fila e mesmo envio da página Uploads NFs do site: só PDF, um
+# por pedido; manda quem é administrador, "Pode alterar o estoque" ou "Pode enviar NF"; conferir é de quem lê NF.
+
+def test_upload_nfs_pelo_app_manda_pdf_e_mostra_a_fila(client, monkeypatch):
+    db.session.add(Usuario(matricula="6001", nome="JENIFER", pode_enviar_nf=1))
+    db.session.commit()
+    monkeypatch.setitem(TOKENS, "nf", "6001")
+    enviar = lambda quem, conteudo, nome="nf.pdf": client.post(
+        "/api/mobile/nf/uploads", data={"arquivo": (BytesIO(conteudo), nome)},
+        content_type="multipart/form-data", headers=_auth(quem))
+
+    assert client.get("/api/mobile/nf/uploads", headers=_auth("zelador")).status_code == 403
+    assert enviar("zelador", build_danfe_pdf()).status_code == 403
+
+    pdf = build_danfe_pdf()
+    resposta = enviar("nf", pdf)
+    assert resposta.status_code == 200 and resposta.get_json()["success"]
+    repetida = enviar("nf", pdf, "de novo.pdf")
+    assert repetida.status_code == 409 and repetida.get_json()["repetida"] and "12345" in repetida.get_json()["message"]
+    assert enviar("nf", b"\xff\xd8\xff", "nf.jpg").get_json()["message"] == "Só PDF."
+    assert enviar("nf", b"nao e pdf", "nf.pdf").status_code == 400
+
+    dados = client.get("/api/mobile/nf/uploads", headers=_auth("nf")).get_json()["data"]
+    assert dados["pode_conferir"] is False and dados["pendentes"] == 1
+    linha = dados["itens"][0]
+    assert linha["enviado_por"] == "JENIFER" and linha["numero"] == "12345" and linha["status"] == "lida"
+    assert linha["situacao"] == "PRONTA PARA CONFERIR" and linha["itens"] >= 1 and linha["quando"]
+    assert client.get("/api/mobile/nf/uploads", headers=_auth("admin")).get_json()["data"]["pode_conferir"] is True
+    assert client.get("/api/mobile/nf/uploads", headers=_auth("estoque")).status_code == 200
+
+    lancada = db.session.get(NFLeitura, linha["id"])
+    lancada.status = "lancada"
+    db.session.commit()
+    assert client.get("/api/mobile/nf/uploads", headers=_auth("nf")).get_json()["data"]["itens"] == []  # lançada sai da fila
+
+
+def test_login_do_app_diz_quem_pode_enviar_nf():
+    from types import SimpleNamespace
+
+    assert nf_mobile.pode_enviar_nf(SimpleNamespace(is_admin=0, pode_ajustar_estoque=0, pode_enviar_nf=1))
+    assert nf_mobile.pode_enviar_nf(SimpleNamespace(is_admin=1, pode_ajustar_estoque=0, pode_enviar_nf=0))
+    assert not nf_mobile.pode_enviar_nf(SimpleNamespace(is_admin=0, pode_ajustar_estoque=0, pode_enviar_nf=0))
+    assert not nf_mobile.pode_enviar_nf(None)
+    assert "_pode_enviar_nf_no_app(user)" in open(api_mobile.__file__, encoding="utf-8").read()

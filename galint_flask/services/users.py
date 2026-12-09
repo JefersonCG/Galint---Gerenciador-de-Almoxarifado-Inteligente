@@ -32,6 +32,9 @@ class UserPayload:
     pode_enviar_nf: bool = False  # "Upload NF" só com o nome (services/cortesia_nf.py)
     plantao_inicio: str | None = None  # "07:00" (services/plantao.py); vazio = sem plantão
     plantao_fim: str | None = None
+    # Avatar (09/12/2026, services/avatares.py): só muda quando o formulário traz o campo (avatar_informado).
+    avatar: str | None = None
+    avatar_informado: bool = False
 
 
 class UserService:
@@ -105,6 +108,7 @@ class UserService:
             pode_enviar_nf=int(payload.pode_enviar_nf),
             plantao_inicio=payload.plantao_inicio,
             plantao_fim=payload.plantao_fim,
+            avatar=self._avatar_escolhido(payload),
             barcode_token=self._generate_unique_barcode(matricula),
         )
         db.session.add(usuario)
@@ -136,6 +140,8 @@ class UserService:
         usuario.pode_enviar_nf = int(payload.pode_enviar_nf)
         usuario.plantao_inicio = payload.plantao_inicio
         usuario.plantao_fim = payload.plantao_fim
+        if payload.avatar_informado:
+            usuario.avatar = self._avatar_escolhido(payload)
         if payload.senha:
             usuario.senha_hash = generate_password_hash(payload.senha)
 
@@ -430,6 +436,12 @@ class UserService:
         return codigo[-1] == esperado
 
     @staticmethod
+    def _avatar_escolhido(payload: UserPayload) -> str | None:
+        from . import avatares
+
+        return payload.avatar if payload.avatar_informado and avatares.valido(payload.avatar) else None
+
+    @staticmethod
     def _to_dict(usuario: Usuario) -> dict[str, Any]:
         return {
             "matricula": usuario.matricula,
@@ -441,6 +453,7 @@ class UserService:
             "pode_ajustar_estoque": bool(getattr(usuario, "pode_ajustar_estoque", 0)),
             "app_so_retirada": bool(getattr(usuario, "app_so_retirada", 0)),
             "pode_enviar_nf": bool(getattr(usuario, "pode_enviar_nf", 0)),
+            "avatar": getattr(usuario, "avatar", None),
             "plantao_inicio": getattr(usuario, "plantao_inicio", None),
             "plantao_fim": getattr(usuario, "plantao_fim", None),
             "barcode_token": usuario.barcode_token,

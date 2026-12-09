@@ -895,6 +895,8 @@ def mobile_login():
                     # Celular da supervisão e zeladoria (26/11/2026): tela inicial só com Retirada, Devolução e
                     # "Será que temos!?".
                     "app_so_retirada": bool(getattr(user, "app_so_retirada", 0)),
+                    # Upload NFs pelo app (09/12/2026): administrador, "Pode alterar o estoque" ou "Pode enviar NF".
+                    "pode_enviar_nf": _pode_enviar_nf_no_app(user),
                     # Plantão (27/11/2026): o app desloga sozinho em "ate" (milissegundos) e pede a digital no login.
                     "plantao": {
                         "inicio": plantao_service.normalizar_hora(user.plantao_inicio),
@@ -4832,6 +4834,58 @@ def mobile_nf_descartar(current_user: Usuario, reading_id: int):
     except ValueError as erro:
         return jsonify({"success": False, "message": str(erro)}), 400
     return jsonify({"success": True}), 200
+
+
+# ---------- Uploads NFs pelo app (09/12/2026) ----------
+# Pedido do usuário: "coloca o upload NFs no apk!". A mesma fila e o mesmo envio da página Uploads NFs do site
+# (views/nf_leitura.py): só PDF, um por pedido (o app mostra a tartaruga subindo cada um). Quem pode: administrador,
+# "Pode alterar o estoque" ou "Pode enviar NF"; conferir continua com quem lê NF (Ler NF do app).
+def _pode_enviar_nf_no_app(user) -> bool:
+    from ..services.nf_mobile import pode_enviar_nf
+
+    return pode_enviar_nf(user)
+
+
+@blueprint.get("/nf/uploads")
+@token_required
+def mobile_nf_uploads(current_user: Usuario):
+    from ..services import nf_mobile
+
+    if not nf_mobile.pode_enviar_nf(current_user):
+        return jsonify({"success": False, "message": "Sem permissão para enviar NF."}), 403
+    itens = nf_mobile.uploads_para_o_app()
+    return jsonify({
+        "success": True,
+        "data": {
+            "itens": itens,
+            "pode_conferir": nf_mobile.pode_ler_nf(current_user),
+            "pendentes": sum(1 for item in itens if item["status"] != "arquivada"),
+        },
+    }), 200
+
+
+@blueprint.post("/nf/uploads")
+@token_required
+def mobile_nf_upload(current_user: Usuario):
+    from pathlib import Path
+
+    from ..services import nf_leitura_service, nf_mobile, nf_ocr
+
+    if not nf_mobile.pode_enviar_nf(current_user):
+        return jsonify({"success": False, "message": "Sem permissão para enviar NF."}), 403
+    arquivo = request.files.get("arquivo")
+    nome = str(getattr(arquivo, "filename", "") or "").strip()
+    if arquivo is None or not nome:
+        return jsonify({"success": False, "message": "Escolha o PDF da NF."}), 400
+    if Path(nome).suffix.lower() not in nf_ocr.PDF_SUFFIXES or arquivo.stream.read(5) != b"%PDF-":
+        return jsonify({"success": False, "message": "Só PDF."}), 400
+    arquivo.stream.seek(0)
+    repetidos: list[str] = []
+    try:
+        criadas = nf_leitura_service.enviar_arquivos([arquivo], usuario=current_user.matricula, repetidos=repetidos)
+    except ValueError as erro:
+        return jsonify({"success": False, "repetida": bool(repetidos), "message": str(erro)}), (409 if repetidos else 400)
+    return jsonify({"success": True, "data": {"leituras": [reading.id for reading in criadas], "avisos": repetidos}}), 200
 
 
 @blueprint.get("/pre-cadastrados")

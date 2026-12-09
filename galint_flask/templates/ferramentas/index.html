@@ -3,7 +3,7 @@
    Perdas e quebras e Custódia Diária (07/12/2026: quem está com ferramenta, histórico de cada um, valores por mês e o
    PDF com fotos; dados em services/custodia_ferramentas.py). Padrão claro de galint-form.css, no molde da Documentos Fiscais; as cores seguem a Aparência.
    Dados em services/ferramentas_painel.py; as ações continuam nas rotas de cada parte. #}
-{% block title %}Ferramentas{% endblock %}
+{% block title %}{{ 'Equipe e Ferramentas' if equipe is defined else 'Ferramentas' }}{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
@@ -23,18 +23,22 @@
         {% elif aba == 'perdas' and endpoint_exists('tool_custody.lost_broken_report_xlsx') %}
         <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.lost_broken_report_xlsx') }}"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
         {% endif %}
+        {% if aba == 'colaboradores' and equipe is defined and pode_gerir and endpoint_exists('users.new_user_form') %}
+        <a class="btn btn-primary btn-sm" href="{{ url_for('users.new_user_form') }}"><i class="bi bi-person-plus me-1"></i>Novo usuário</a>
+        {% endif %}
         {% if pode_gerir and endpoint_exists('ferramentas.retirar_page') %}
         <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('ferramentas.retirar_page') }}" title="Retirar ferramenta"><i class="bi bi-box-arrow-up-right"></i></a>
         {% endif %}
     {% endset %}
     <nav class="gf-tabs" aria-label="Ferramentas">
-        <a class="{{ 'active' if aba == 'colaboradores' else '' }}" href="{{ url_for('ferramentas.index', aba='colaboradores') }}"><i class="bi bi-people me-1"></i>Colaboradores</a>
+        <a class="{{ 'active' if aba == 'colaboradores' else '' }}" href="{{ url_for('ferramentas.index', aba='colaboradores') }}"><i class="bi bi-people me-1"></i>{% if equipe is defined %}Equipe <span class="gf-chip">{{ equipe.total }}</span>{% else %}Colaboradores{% endif %}</a>
         <a class="{{ 'active' if aba == 'reparo' else '' }}" href="{{ url_for('ferramentas.index', aba='reparo') }}"><i class="bi bi-wrench-adjustable me-1"></i>Em reparo{% if r.reparo_abertos %} <span class="gf-chip warn">{{ r.reparo_abertos }}</span>{% endif %}</a>
         <a class="{{ 'active' if aba == 'perdas' else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><i class="bi bi-exclamation-octagon me-1"></i>Perdas e quebras{% if r.perdas %} <span class="gf-chip">{{ r.perdas }}</span>{% endif %}</a>
         <a class="{{ 'active' if aba == 'custodia' else '' }}" href="{{ url_for('ferramentas.index', aba='custodia') }}"><i class="bi bi-clipboard-check me-1"></i>Custódia Diária</a>
         <div class="gf-tabs-end">{{ acoes }}</div>
     </nav>
 
+    {% if not (aba == 'colaboradores' and equipe is defined) %}{# a aba Equipe tem os números dela (_equipe.html) #}
     <div class="gf-stats">
         <div class="gf-stat"><span>Com ferramenta</span><strong>{{ r.colaboradores }}</strong></div>
         <div class="gf-stat"><span>Ferramentas em uso</span><strong>{{ r.ferramentas }}</strong></div>
@@ -43,6 +47,7 @@
         <a class="gf-stat {{ 'is-warn' if r.reparo_abertos else '' }}" href="{{ url_for('ferramentas.index', aba='reparo', abertos=1) }}"><span>Em reparo</span><strong>{{ r.reparo_abertos }}</strong></a>
         <a class="gf-stat {{ 'is-danger' if r.perdas else '' }}" href="{{ url_for('ferramentas.index', aba='perdas') }}"><span>Perdas e quebras</span><strong>{{ r.perdas }}{% if r.perdas_valor %} · {{ r.perdas_valor|currency_br }}{% endif %}</strong></a>
     </div>
+    {% endif %}
 
     {% if pode_gerir %}
     <div class="modal fade" id="reportRangeModal" tabindex="-1" aria-hidden="true">
@@ -80,7 +85,9 @@
     </div>
     {% endif %}
 
-    {% if aba == 'colaboradores' %}
+    {% if aba == 'colaboradores' and equipe is defined %}
+    {% include 'ferramentas/_equipe.html' %}
+    {% elif aba == 'colaboradores' %}{# lista antiga: só enquanto o GALINT não religa com a Equipe (09/12/2026) #}
     {% set f = filtros %}
     <form class="gf-panel gf-toolbar mb-2" method="get" action="{{ url_for('ferramentas.index') }}">
         <input type="hidden" name="aba" value="colaboradores">

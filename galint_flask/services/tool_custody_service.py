@@ -224,11 +224,29 @@ class ToolCustodyService:
 
     @classmethod
     def get_employee_photo_path(cls, matricula: str) -> str | None:
+        """Foto do colaborador; sem foto, o avatar escolhido no cadastro (09/12/2026, services/avatares.py)."""
+        return cls.get_employee_real_photo_path(matricula) or cls.get_employee_avatar_path(matricula)
+
+    @classmethod
+    def get_employee_real_photo_path(cls, matricula: str) -> str | None:
         candidatos = cls._employee_photo_candidates(matricula)
         if not candidatos:
             return None
 
         return "/".join([*cls._EMPLOYEE_PHOTO_DIR, candidatos[0].name])
+
+    @classmethod
+    def get_employee_avatar_path(cls, matricula: str) -> str | None:
+        from . import avatares
+
+        chave = str(matricula or "").strip()
+        if not chave:
+            return None
+        try:
+            usuario = db.session.get(Usuario, chave)
+        except Exception:  # banco ainda sem a coluna (antes de religar) ou sessão com erro: fica sem avatar
+            return None
+        return avatares.do_usuario(usuario) if usuario is not None else None
 
     @classmethod
     def delete_employee_photo(cls, matricula: str) -> bool:

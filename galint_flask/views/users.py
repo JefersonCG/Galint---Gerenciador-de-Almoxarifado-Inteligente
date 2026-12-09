@@ -147,6 +147,8 @@ def _build_payload(form, *, matricula: str | None) -> UserPayload:
         pode_enviar_nf=bool(form.get("pode_enviar_nf")),
         plantao_inicio=normalizar_hora(form.get("plantao_inicio")),
         plantao_fim=normalizar_hora(form.get("plantao_fim")),
+        avatar=(form.get("avatar") or "").strip() or None,
+        avatar_informado="avatar" in form,
     )
 
 
@@ -245,6 +247,13 @@ def _render_users_list(*, selected_sector: str | None = None, sector_page: bool 
 @login_required
 def list_users():
     selected_sector = (request.args.get("setor") or "").strip() or None
+    # 09/12/2026: Usuários e Ferramentas numa página só (aba Equipe de "Equipe e Ferramentas"). Pedido do usuário:
+    # "quando vou em usuários e clico em um usuário ele abre a página de ferramentas. temos que centralizar isso".
+    # ?lista=1 mantém a lista antiga, só para conferência.
+    from flask import current_app
+
+    if "ferramentas.index" in current_app.view_functions and request.args.get("lista") != "1":
+        return redirect(url_for("ferramentas.index", aba="colaboradores", setor=selected_sector))
     sector_page = bool(selected_sector) or (request.args.get("visualizacao") == "setor")
     return _render_users_list(selected_sector=selected_sector, sector_page=sector_page)
 
@@ -310,6 +319,7 @@ def edit_user_form(matricula: str):
         flash("Usuário não encontrado.", "danger")
         return redirect(url_for("users.list_users"))
     usuario["photo_path"] = user_service.get_photo_path(matricula)
+    usuario["foto_real"] = tool_custody_service.get_employee_real_photo_path(matricula)
     setores = user_service.get_distinct_setores()
     return render_template("users/form.html", usuario=usuario, setores_existentes=setores)
 
@@ -343,6 +353,48 @@ def update_user(matricula: str):
 def matricula_sugerida():
     _require_admin()
     return jsonify({"matricula": user_service.generate_unique_matricula("")})
+
+
+# ---------- Avatares (09/12/2026, services/avatares.py) ----------
+# Pedido do usuário: "crie lugar para entrar imagens de avatares quando o usuário não tiver foto, o avatar vai entrar
+# quando for escolhido". A galeria abre pelo campo Foto do cadastro; o administrador acrescenta e apaga os avatares.
+@blueprint.app_template_global("avatares_galeria")
+def avatares_galeria() -> list[dict[str, Any]]:
+    from ..services import avatares
+
+    return [
+        {**avatar, "url": url_for("static", filename=avatar["caminho"])}
+        for avatar in avatares.listar()
+    ]
+
+
+@blueprint.post("/avatares")
+@login_required
+def avatares_enviar():
+    _require_admin()
+    from ..services import avatares
+
+    try:
+        gravados, erros = avatares.acrescentar(request.files.getlist("avatares"))
+    except ValueError as exc:
+        return jsonify({"ok": False, "mensagem": str(exc), "galeria": avatares_galeria()}), 400
+    return jsonify({"ok": bool(gravados), "gravados": gravados, "erros": erros, "galeria": avatares_galeria()}), 200
+
+
+@blueprint.post("/avatares/remover")
+@login_required
+def avatares_remover():
+    _require_admin()
+    from ..extensions import db
+    from ..models import Usuario
+    from ..services import avatares
+
+    caminho = str((request.get_json(silent=True) or {}).get("caminho") or request.form.get("caminho") or "").strip()
+    if not avatares.remover(caminho):
+        return jsonify({"ok": False, "mensagem": "SÓ SAEM OS AVATARES ACRESCENTADOS.", "galeria": avatares_galeria()}), 400
+    Usuario.query.filter(Usuario.avatar == caminho).update({"avatar": None}, synchronize_session=False)
+    db.session.commit()
+    return jsonify({"ok": True, "galeria": avatares_galeria()}), 200
 
 
 @blueprint.post("/<matricula>/excluir")

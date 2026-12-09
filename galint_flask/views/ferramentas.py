@@ -101,24 +101,23 @@ def index():
     }
 
     if aba == "colaboradores":
+        # 09/12/2026: a aba virou "Equipe" (Usuários + Ferramentas, ferramentas_painel.equipe). Os filtros correm na
+        # tela; os do endereço (links antigos, /usuarios/?setor=…) só chegam como ponto de partida.
         filtros = {
             "busca": (request.args.get("busca") or "").strip(),
             "grupo": (request.args.get("grupo") or "todos").strip() or "todos",
             "custodia": (request.args.get("custodia") or "todos").strip() or "todos",
             "so_pendencias": _sim(request.args.get("pendencias")),
+            "setor": (request.args.get("setor") or "").strip(),
+            "perfil": (request.args.get("perfil") or "").strip(),
         }
         contexto["filtros"] = filtros
-        contexto["painel"] = ferramentas_painel.colaboradores(**filtros, employees=employees_ativos)
-        busca_ex_colaboradores = filtros["busca"]
-        ex_colaboradores_query = Usuario.query.filter(Usuario.excluido_em.isnot(None))
-        if busca_ex_colaboradores:
-            termo = f"%{busca_ex_colaboradores}%"
-            ex_colaboradores_query = ex_colaboradores_query.filter(or_(
-                Usuario.nome.ilike(termo),
-                Usuario.matricula.ilike(termo),
-                Usuario.setor.ilike(termo),
-            ))
-        ex_colaboradores = ex_colaboradores_query.order_by(Usuario.excluido_em.desc(), Usuario.nome).all()
+        contexto["equipe"] = ferramentas_painel.equipe(employees=employees_ativos)
+        ex_colaboradores = (
+            Usuario.query.filter(Usuario.excluido_em.isnot(None))
+            .order_by(Usuario.excluido_em.desc(), Usuario.nome)
+            .all()
+        )
         contexto["ex_colaboradores"] = ex_colaboradores
         contexto["ex_ferramentas_por_matricula"] = {
             str(emp.get("matricula")): emp for emp in employees if emp.get("matricula")

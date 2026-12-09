@@ -36,6 +36,59 @@ def pode_ler_nf(user: Any) -> bool:
     return bool(getattr(user, "is_admin", 0)) or bool(getattr(user, "pode_ajustar_estoque", 0))
 
 
+def pode_enviar_nf(user: Any) -> bool:
+    """Upload NFs pelo app (09/12/2026): quem lê NF e quem tem "Pode enviar NF" (o mesmo do Upload NF do site)."""
+    return pode_ler_nf(user) or bool(getattr(user, "pode_enviar_nf", 0) if user is not None else 0)
+
+
+# Uploads NFs pelo app (09/12/2026). Pedido do usuário: "coloca o upload NFs no apk!". A mesma fila da página Uploads
+# NFs do site (views/nf_leitura.py): lendo, pronta para conferir, erro e repetida; a NF que já tínhamos (arquivo
+# guardado) aparece por 7 dias dizendo qual é.
+SITUACOES_UPLOAD = {
+    "lendo": "LENDO",
+    "lida": "PRONTA PARA CONFERIR",
+    "erro": "ERRO",
+    "duplicada": "JÁ CONSTA NO SISTEMA",
+    "arquivada": "JÁ TEMOS",
+}
+
+
+def uploads_para_o_app(*, limite: int = 100, dias_ja_temos: int = 7) -> list[dict[str, Any]]:
+    from datetime import timedelta
+
+    from ..models import Usuario
+    from ..utils.time_service import TimeService
+
+    desde = TimeService.now_db() - timedelta(days=dias_ja_temos)
+    readings = leitura.listar_leituras(limite, status=("lendo", "lida", "erro", "duplicada"), arquivadas_desde=desde)
+    na_fila = sorted(reading.id for reading in readings if reading.status == "lendo")
+    matriculas = {str(reading.criado_por) for reading in readings if reading.criado_por}
+    nomes = {u.matricula: u.nome for u in Usuario.query.filter(Usuario.matricula.in_(matriculas)).all()} if matriculas else {}
+    saida: list[dict[str, Any]] = []
+    for reading in readings:
+        resultado = leitura.load_result(reading) or {}
+        ja_lancada = resultado.get("ja_lancada") or {}
+        numero = str(reading.numero_documento or "").strip()
+        saida.append({
+            "id": reading.id,
+            "status": reading.status,
+            "situacao": SITUACOES_UPLOAD.get(reading.status, str(reading.status or "").upper()),
+            "fila": (na_fila.index(reading.id) + 1) if reading.id in na_fila else None,
+            "numero": numero or None,
+            "modelo": (resultado.get("cabecalho") or {}).get("modelo"),
+            "arquivo": reading.arquivo_nome,
+            "fornecedor": reading.fornecedor_nome,
+            "total": float(reading.valor_total) if reading.valor_total is not None else None,
+            "itens": len(resultado.get("itens") or []) if reading.status in ("lida", "arquivada") else None,
+            "ja_temos": (ja_lancada.get("numero") or numero or None) if (ja_lancada or reading.status == "arquivada") else None,
+            "parecidas": [f"{str(doc.get('tipo') or '').upper()} {doc.get('numero') or ''}".strip() for doc in resultado.get("parecidas") or []],
+            "mensagem": reading.mensagem if reading.status in ("erro", "duplicada") else None,
+            "enviado_por": nomes.get(str(reading.criado_por or "")),
+            "quando": reading.criado_em.strftime("%d/%m %H:%M") if reading.criado_em else "",
+        })
+    return saida
+
+
 def extrair_chave(texto: Any) -> str | None:
     """A chave de 44 dígitos que vale (dígito verificador certo): do código de barras do DANFE (só a chave), do QR
     da NFC-e (endereço da SEFAZ com ?p=CHAVE|2|1|...) ou digitada com espaços e pontos."""

@@ -880,6 +880,9 @@ class Usuario(UserMixin, db.Model):
     # Upload NF (09/12/2026, services/cortesia_nf.py): entra só com o NOME pelo "Upload NF" da tela inicial, manda os
     # PDFs das NFs para a página Uploads NFs e navega pelo site só vendo. Administrador não entra assim.
     pode_enviar_nf: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Avatar (09/12/2026, services/avatares.py): caminho dentro de /static de um avatar da galeria; só aparece quando a
+    # pessoa não tem foto. Vazio = iniciais.
+    avatar: Mapped[str | None] = mapped_column(String(160), nullable=True)
     # Plantão (27/11/2026, services/plantao.py): "07:00" e "19:00"; vazio = sem plantão. O app só entra dentro dele e
     # desloga no fim ("plantonista 12 por 36 … sempre que encerrar essa carga horária o sistema deslogará o usuário").
     plantao_inicio: Mapped[str | None] = mapped_column(String(5), nullable=True)

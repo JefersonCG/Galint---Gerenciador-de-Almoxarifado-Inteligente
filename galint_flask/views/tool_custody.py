@@ -106,6 +106,7 @@ def employee_detail(matricula: str):
         valor_em_posse=round(valor_em_posse, 2),
         extrato=montar_extrato(matricula) if aba == "movimentos" else None,
         cadastro=user_service.get_user(matricula) if aba == "cadastro" else None,
+        foto_real=tool_custody_service.get_employee_real_photo_path(matricula) if aba == "cadastro" else None,
         setores=user_service.get_distinct_setores() if aba == "cadastro" else [],
         telegram_ativo=not telegram_em_espera(),
         relatorio_inicio_padrao=TimeService.now_local().date().replace(day=1).isoformat(),

@@ -31,6 +31,12 @@ def _norm(value: Any) -> str:
     return "".join(ch for ch in text if not unicodedata.combining(ch))
 
 
+def _iso(valor: Any) -> str | None:
+    if not valor:
+        return None
+    return valor.isoformat() if hasattr(valor, "isoformat") else str(valor)
+
+
 def _custodia(employees: list[dict[str, Any]]) -> dict[str, Any]:
     today_start = TimeService.now_db().replace(hour=0, minute=0, second=0, microsecond=0)
     devolucoes_hoje = (
@@ -105,6 +111,7 @@ def colaboradores(
             "ocorrencias": int(kit.get("critical_occurrences") or 0),
             "valor": float(kit.get("total_value") or 0.0),
             "ultimo_movimento": kit.get("last_movement_label"),
+            "ultimo_movimento_em": _iso(kit.get("last_movement")),
             "tem_kit": True,
             "tem_custodia": bool(emp),
         })
@@ -147,6 +154,83 @@ def colaboradores(
         "grupos": dashboard["groups"],
         "valor_total": round(sum(float(linha["valor"] or 0.0) for linha in linhas), 2),
         "bolsas": sum(1 for linha in linhas if linha["bolsa"]),
+    }
+
+
+def _fotos_por_matricula() -> dict[str, str]:
+    """Fotos de static/uploads/funcionarios lidas de uma vez (a mais nova de cada matrícula), em vez de uma busca por linha."""
+    pasta = tool_custody_service._employee_photo_folder()
+    escolhidas: dict[str, tuple[float, str]] = {}
+    for arquivo in pasta.iterdir():
+        if not arquivo.is_file():
+            continue
+        data = arquivo.stat().st_mtime
+        atual = escolhidas.get(arquivo.stem)
+        if atual is None or data > atual[0]:
+            escolhidas[arquivo.stem] = (data, "/".join([*tool_custody_service._EMPLOYEE_PHOTO_DIR, arquivo.name]))
+    return {matricula: caminho for matricula, (_data, caminho) in escolhidas.items()}
+
+
+def equipe(*, employees: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Usuários e Ferramentas numa lista só (09/12/2026): uma linha por pessoa ativa, com o cadastro e a custódia.
+
+    Pedido do usuário: "quando vou em usuários e clico em um usuário ele abre a página de ferramentas. temos que
+    centralizar isso. concentrar usuários e ferramentas em uma única página, altamente gerencial e dinâmica, que seja de
+    fácil entendimento visual e sem excessos de verbosidade". Quem não tem ferramenta também aparece (era só em
+    Usuários); filtros e ordem ficam na tela (templates/ferramentas/_equipe.html).
+    """
+    from ..models import Usuario
+    from . import avatares
+
+    painel = colaboradores(employees=employees)
+    por_matricula = {str(linha["matricula"]): linha for linha in painel["linhas"]}
+    fotos = _fotos_por_matricula()
+    linhas: list[dict[str, Any]] = []
+    for usuario in Usuario.ativos().order_by(Usuario.nome).all():
+        matricula = str(usuario.matricula)
+        custodia = por_matricula.get(matricula) or {}
+        foto = fotos.get(matricula)
+        avatar = None if foto else avatares.do_usuario(usuario)
+        permanentes = int(custodia.get("permanentes") or 0)
+        diarias = int(custodia.get("diarias") or 0)
+        pendencias = int(custodia.get("pendencias") or 0)
+        ultimo = custodia.get("ultimo_movimento")
+        linhas.append({
+            "matricula": matricula,
+            "nome": usuario.nome,
+            "cargo": (usuario.cargo or "").strip(),
+            "setor": (usuario.setor or "").strip(),
+            "foto": foto or avatar,
+            "sem_foto": not foto and not avatar,
+            "iniciais": tool_custody_service._build_employee_initials(usuario.nome),
+            "admin": bool(usuario.is_admin),
+            "padrao": bool(usuario.is_standard),
+            "app_so_retirada": bool(getattr(usuario, "app_so_retirada", 0)),
+            "altera_estoque": bool(getattr(usuario, "pode_ajustar_estoque", 0)),
+            "envia_nf": bool(getattr(usuario, "pode_enviar_nf", 0)),
+            "plantao": f"{usuario.plantao_inicio}–{usuario.plantao_fim}" if usuario.plantao_inicio and usuario.plantao_fim else None,
+            "permanentes": permanentes,
+            "diarias": diarias,
+            "ferramentas": permanentes + diarias,
+            "pendencias": pendencias,
+            "ocorrencias": int(custodia.get("ocorrencias") or 0),
+            "dias_mais_antiga": custodia.get("dias_mais_antiga"),
+            "valor": float(custodia["valor"]) if custodia.get("valor") else None,
+            "ultimo_movimento": ultimo if ultimo and custodia.get("ultimo_movimento_em") else None,
+            "ultimo_movimento_em": custodia.get("ultimo_movimento_em"),
+            "bolsa": custodia.get("bolsa"),
+            "tem_kit": bool(custodia.get("tem_kit")),
+            "situacao": "pendencia" if pendencias else ("diaria" if diarias else ("permanente" if permanentes else "livre")),
+        })
+    return {
+        "linhas": linhas,
+        "setores": sorted({linha["setor"] for linha in linhas if linha["setor"]}, key=_norm),
+        "total": len(linhas),
+        "com_ferramenta": sum(1 for linha in linhas if linha["ferramentas"]),
+        "pendencias": sum(1 for linha in linhas if linha["pendencias"]),
+        "ferramentas": sum(linha["ferramentas"] for linha in linhas),
+        "valor_total": round(sum(linha["valor"] or 0.0 for linha in linhas), 2),
+        "sem_foto": sum(1 for linha in linhas if linha["sem_foto"]),
     }
 
 

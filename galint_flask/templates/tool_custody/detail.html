@@ -13,6 +13,7 @@
 <style>
     .colab-id { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
     .colab-foto { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: 0 0 44px; }
+    img.colab-foto { background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
     .colab-iniciais { display: inline-flex; align-items: center; justify-content: center; background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; }
     .colab-nome { font-size: 1.1rem; font-weight: 700; line-height: 1.2; }
     .colab-nome-excluido { color: #dc2626; }
@@ -28,6 +29,7 @@
     .colab-lote { display: none; }
     .colab-lote.show { display: block; }
 </style>
+{% if endpoint_exists('users.avatares_enviar') %}{% import 'users/_avatar.html' as av %}{{ av.estilo() }}{% endif %}
 {% endblock %}
 
 {% block page_header %}{% endblock %}
@@ -348,11 +350,15 @@
                 <label class="form-label" for="cad-plantao-fim">até</label>
                 <input class="form-control" id="cad-plantao-fim" name="plantao_fim" type="time" value="{{ c.plantao_fim or '' }}">
             </div>
+            {% set com_avatar = endpoint_exists('users.avatares_enviar') %}
+            {% set foto_real = foto_real if foto_real is defined else e.photo_path %}
+            {% if com_avatar %}{% import 'users/_avatar.html' as av %}{% endif %}
             <div class="col-md-5">
-                <label class="form-label" for="cad-foto">Foto</label>
+                <label class="form-label" for="cad-foto">Foto{% if com_avatar %} ou avatar{% endif %}</label>
                 <div class="d-flex gap-2 align-items-center">
+                    {% if com_avatar %}{{ av.campo(c.avatar or '', foto_real or '', e.initials, c.setor or '') }}{% endif %}
                     <input class="form-control" id="cad-foto" name="photo" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-                    {% if e.photo_path %}
+                    {% if foto_real %}
                     <div class="form-check text-nowrap mb-0"><input class="form-check-input" type="checkbox" id="cad-foto-remover" name="remove_photo" value="1"><label class="form-check-label" for="cad-foto-remover">Remover</label></div>
                     {% endif %}
                 </div>
@@ -367,6 +373,7 @@
             <button class="btn btn-primary ms-auto" type="submit"><i class="bi bi-check-lg me-1"></i>Salvar</button>
         </div>
     </form>
+    {% if com_avatar %}{{ av.modal() }}{% endif %}
     <div class="gf-panel d-flex flex-wrap gap-3 align-items-center">
         <img src="{{ url_for('users.user_qrcode_png', matricula=c.matricula) }}" alt="QR Code" style="width: 110px; background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px; image-rendering: pixelated;">
         <img src="/usuarios/{{ c.matricula }}/barcode.png?v=2" alt="Código de barras" style="width: 240px; background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px;">

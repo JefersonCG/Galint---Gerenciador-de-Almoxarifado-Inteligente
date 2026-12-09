@@ -149,6 +149,14 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS pode_enviar_nf integer NOT NULL DEFAULT 0",
         ),
     ),
+    # Avatar de quem não tem foto (09/12/2026, services/avatares.py).
+    SchemaCompatRule(
+        table_name="usuarios",
+        required_columns=("avatar",),
+        ddl_statements=(
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS avatar varchar(160)",
+        ),
+    ),
     # Plantão (27/11/2026). Pedido do usuário: supervisão e zeladoria são "plantonista 12 por 36, pegam de 07h às
     # 19h"; no fim do plantão o app desloga. Nasce 07:00–19:00 para quem tem "App só de retirada", uma vez, quando a
     # coluna é criada; depois se muda em Usuários (vazio = sem plantão).

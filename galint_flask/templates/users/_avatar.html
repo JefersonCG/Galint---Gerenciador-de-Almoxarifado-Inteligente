@@ -1,0 +1,183 @@
+{# Avatar de quem não tem foto (09/12/2026, services/avatares.py). Pedido do usuário: "crie lugar para entrar imagens de
+   avatares quando o usuário não tiver foto, o avatar vai entrar quando for escolhido".
+   campo(): o círculo ao lado da Foto abre a galeria; o escolhido vai no campo "avatar" do formulário (vazio = iniciais).
+   A foto de verdade continua mandando. modal(): a galeria, com "+" para acrescentar imagens e "×" nos acrescentados
+   (os padrões do sistema não saem). Os padrões são os 12 avatares por setor do usuário (fundo transparente): o do
+   setor da pessoa vem primeiro na galeria. Só existe com o GALINT religado (endpoint users.avatares_enviar). #}
+{% macro estilo() %}
+<style>
+    .av-previa { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; padding: 0; overflow: hidden; border: 2px solid var(--gf-accent); background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    .av-previa img { width: 100%; height: 100%; object-fit: cover; display: block; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
+    .av-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px; }
+    .av-item { position: relative; aspect-ratio: 1 / 1; border-radius: 50%; padding: 0; overflow: visible; border: 3px solid transparent; background: var(--gf-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .12s ease, border-color .12s ease; }
+    .av-item:hover { transform: scale(1.06); }
+    .av-item img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
+    .av-item.is-sel { border-color: var(--gf-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gf-accent) 25%, transparent); }
+    .av-nenhum { font-weight: 700; color: var(--gf-muted, #64748b); border-style: dashed; border-color: var(--gf-panel-line); }
+    .av-mais { border: 2px dashed var(--gf-accent); color: var(--gf-accent); font-size: 1.6rem; background: transparent; }
+    .av-x { position: absolute; top: -4px; right: -4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: #dc2626; color: #fff; font-size: 0.8rem; line-height: 22px; text-align: center; padding: 0; }
+    .av-item.is-enviando { opacity: .5; pointer-events: none; }
+</style>
+{% endmacro %}
+
+{% macro campo(atual='', foto='', iniciais='', setor='') %}
+<input type="hidden" name="avatar" value="{{ atual or '' }}" data-avatar-campo data-iniciais="{{ iniciais }}" data-setor="{{ setor or '' }}" data-foto="{{ url_for('static', filename=foto) if foto else '' }}">
+<button type="button" class="av-previa" data-bs-toggle="modal" data-bs-target="#avatarModal" data-avatar-previa title="Avatar">
+    {%- if foto %}<img src="{{ url_for('static', filename=foto) }}" alt="">
+    {%- elif atual %}<img src="{{ url_for('static', filename=atual) }}" alt="">
+    {%- elif iniciais %}{{ iniciais }}{% else %}<i class="bi bi-person"></i>{% endif -%}
+</button>
+{% endmacro %}
+
+{% macro modal() %}
+{% set galeria = avatares_galeria() %}
+<div class="modal fade" id="avatarModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content gf">
+            <div class="modal-header">
+                <div class="gf-title mb-0"><i class="bi bi-person-bounding-box me-1"></i>AVATAR</div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="av-grade" data-avatar-grade data-enviar="{{ url_for('users.avatares_enviar') }}" data-remover="{{ url_for('users.avatares_remover') }}">
+                    <button type="button" class="av-item av-nenhum" data-caminho="" title="Sem avatar">—</button>
+                    {% for avatar in galeria %}
+                    <button type="button" class="av-item" data-caminho="{{ avatar.caminho }}" data-url="{{ avatar.url }}" data-setores="|{{ (avatar.setores or [])|join('|') }}|" title="{{ avatar.nome or '' }}"><img src="{{ avatar.url }}" alt="" loading="lazy">{% if avatar.acrescentado %}<span class="av-x" data-avatar-apagar title="Apagar">×</span>{% endif %}</button>
+                    {% endfor %}
+                    <label class="av-item av-mais" title="Acrescentar avatares"><i class="bi bi-plus-lg"></i><input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden data-avatar-arquivos></label>
+                </div>
+                <div class="text-danger small mt-2" data-avatar-erro hidden></div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+// Galeria de avatares (09/12/2026): escolher, acrescentar e apagar sem sair do cadastro.
+(function () {
+    const campo = document.querySelector('[data-avatar-campo]');
+    const previa = document.querySelector('[data-avatar-previa]');
+    const grade = document.querySelector('[data-avatar-grade]');
+    const erro = document.querySelector('[data-avatar-erro]');
+    const modalEl = document.getElementById('avatarModal');
+    if (!campo || !previa || !grade || !modalEl) return;
+    const fotoInput = campo.form ? campo.form.querySelector('input[type="file"][name="photo"]') : null;
+    const removerFoto = campo.form ? campo.form.querySelector('input[name="remove_photo"]') : null;
+    let fotoLocal = null;
+
+    function mostrar() {
+        const caminho = campo.value;
+        const item = caminho ? grade.querySelector('[data-caminho="' + CSS.escape(caminho) + '"]') : null;
+        const foto = fotoLocal || ((removerFoto && removerFoto.checked) ? '' : campo.dataset.foto);
+        const url = foto || (item ? item.dataset.url : '');
+        previa.innerHTML = '';
+        if (url) {
+            const img = document.createElement('img');
+            img.src = url; img.alt = '';
+            previa.appendChild(img);
+        } else {
+            if (campo.dataset.iniciais) previa.textContent = campo.dataset.iniciais;
+            else previa.innerHTML = '<i class="bi bi-person"></i>';
+        }
+        grade.querySelectorAll('.av-item[data-caminho]').forEach((b) => b.classList.toggle('is-sel', b.dataset.caminho === caminho));
+    }
+
+    // O avatar do setor da pessoa vem logo depois do "sem avatar" (o campo Setor do formulário, se mudar, vale).
+    function setorPrimeiro() {
+        const campoSetor = campo.form ? campo.form.querySelector('[name="setor"]') : null;
+        const setor = semAcento((campoSetor && campoSetor.value) || campo.dataset.setor);
+        if (!setor) return;
+        const doSetor = Array.from(grade.querySelectorAll('.av-item[data-setores]')).find((b) => b.dataset.setores.includes('|' + setor + '|'));
+        const nenhum = grade.querySelector('.av-nenhum');
+        if (doSetor && nenhum) grade.insertBefore(doSetor, nenhum.nextSibling);
+    }
+    function semAcento(texto) {
+        return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function avisar(texto) {
+        erro.textContent = texto || '';
+        erro.hidden = !texto;
+    }
+
+    function redesenhar(galeria) {
+        grade.querySelectorAll('.av-item[data-url]').forEach((b) => b.remove());
+        const mais = grade.querySelector('.av-mais');
+        (galeria || []).forEach((avatar) => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'av-item';
+            b.dataset.caminho = avatar.caminho; b.dataset.url = avatar.url;
+            b.dataset.setores = '|' + (avatar.setores || []).join('|') + '|';
+            if (avatar.nome) b.title = avatar.nome;
+            const img = document.createElement('img');
+            img.src = avatar.url; img.alt = '';
+            b.appendChild(img);
+            if (avatar.acrescentado) {
+                const x = document.createElement('span');
+                x.className = 'av-x'; x.title = 'Apagar'; x.textContent = '×';
+                x.setAttribute('data-avatar-apagar', '');
+                b.appendChild(x);
+            }
+            grade.insertBefore(b, mais);
+        });
+        if (campo.value && !grade.querySelector('[data-caminho="' + CSS.escape(campo.value) + '"]')) campo.value = '';
+        setorPrimeiro();
+        mostrar();
+    }
+
+    grade.addEventListener('click', async (ev) => {
+        const apagar = ev.target.closest('[data-avatar-apagar]');
+        const item = ev.target.closest('.av-item[data-caminho]');
+        if (!item) return;
+        if (apagar) {
+            ev.stopPropagation();
+            if (!window.confirm('APAGAR ESTE AVATAR?')) return;
+            item.classList.add('is-enviando');
+            try {
+                const r = await fetch(grade.dataset.remover, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: JSON.stringify({ caminho: item.dataset.caminho }) });
+                const dados = await r.json();
+                avisar(dados.ok ? '' : (dados.mensagem || 'NÃO FOI POSSÍVEL APAGAR.'));
+                redesenhar(dados.galeria);
+            } catch (e) {
+                item.classList.remove('is-enviando');
+                avisar('SEM RESPOSTA DO SERVIDOR.');
+            }
+            return;
+        }
+        campo.value = item.dataset.caminho;
+        avisar('');
+        mostrar();
+        if (window.bootstrap) window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    });
+
+    grade.querySelector('[data-avatar-arquivos]').addEventListener('change', async (ev) => {
+        const arquivos = Array.from(ev.target.files || []);
+        ev.target.value = '';
+        if (!arquivos.length) return;
+        const mais = grade.querySelector('.av-mais');
+        mais.classList.add('is-enviando');
+        const form = new FormData();
+        arquivos.forEach((a) => form.append('avatares', a));
+        try {
+            const r = await fetch(grade.dataset.enviar, { method: 'POST', body: form, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            const dados = await r.json();
+            avisar([dados.mensagem].concat(dados.erros || []).filter(Boolean).join(' · '));
+            redesenhar(dados.galeria);
+        } catch (e) {
+            avisar('SEM RESPOSTA DO SERVIDOR.');
+        } finally {
+            mais.classList.remove('is-enviando');
+        }
+    });
+
+    if (fotoInput) fotoInput.addEventListener('change', () => {
+        const arquivo = fotoInput.files && fotoInput.files[0];
+        fotoLocal = arquivo ? URL.createObjectURL(arquivo) : null;
+        mostrar();
+    });
+    if (removerFoto) removerFoto.addEventListener('change', mostrar);
+    modalEl.addEventListener('show.bs.modal', setorPrimeiro);
+    setorPrimeiro();
+    mostrar();
+})();
+</script>
+{% endmacro %}

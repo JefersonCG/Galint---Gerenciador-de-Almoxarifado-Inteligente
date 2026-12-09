@@ -149,7 +149,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
     backup_url = _optional_url("pages.config_backup")
     restore_backup_url = _optional_url("pages.restore_backup")
     conversionengine_url = _optional_url("pages.config_conversionengine")
-    users_list_url = _optional_url("users.list_users")
 
     settings_targets = [
         config_root_url,
@@ -157,7 +156,6 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
         backup_url,
         restore_backup_url,
         conversionengine_url,
-        users_list_url if is_admin else None,
     ]
     settings_active = _path_matches_any(path, settings_targets)
 
@@ -169,8 +167,7 @@ def _build_system_settings_navigation(path: str, *, is_admin: bool) -> list[dict
     dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
     if dados_item:
         settings_children.append(dados_item)
-    if is_admin and users_list_url:
-        settings_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
+    # 09/12/2026: "Usuários" saiu de Configurações; a lista de pessoas é a aba Equipe de "Equipe e Ferramentas".
 
     if settings_children:
         entries.append(_group_item("Configurações", "bi-gear-fill", "managementSettingsMenu", settings_active, settings_children))
@@ -268,10 +265,10 @@ def build_sidebar_navigation() -> dict[str, Any]:
     # Kits, custódia e reparo numa página só, com abas (01/12/2026). Os detalhes (kit, colaborador, reparo)
     # continuam nos endereços próprios e deixam o item "Ferramentas" aceso.
     ferramentas_url = _optional_url("ferramentas.index")
-    ferramentas_paths = [ferramentas_url, "/controle-ferramentas", "/reparos"] if ferramentas_url else []
+    # 09/12/2026: Usuários entrou aqui (aba Equipe); novo usuário e histórico (/usuarios/...) acendem o mesmo item.
+    ferramentas_paths = [ferramentas_url, "/controle-ferramentas", "/reparos", "/usuarios"] if ferramentas_url else []
 
     analytics_url = _optional_url("analytics.index")
-    users_list_url = _optional_url("users.list_users")
 
     config_root_url = _optional_url("pages.config")
     aparencia_url = _optional_url("config.aparencia") if is_admin else None
@@ -305,7 +302,6 @@ def build_sidebar_navigation() -> dict[str, Any]:
             backup_url,
             restore_backup_url,
             conversionengine_url,
-            users_list_url,
         ],
     )
 
@@ -351,7 +347,7 @@ def build_sidebar_navigation() -> dict[str, Any]:
         entries.append(_group_item("Gestão de Suprimentos", "bi-briefcase-fill", "suprimentosMenu", suprimentos_active, suprimentos_children))
 
     if ferramentas_url:
-        entries.append(_link_item("Ferramentas", ferramentas_url, "bi-tools", ferramentas_active))
+        entries.append(_link_item("Equipe e Ferramentas", ferramentas_url, "bi-people-fill", ferramentas_active))
 
     power_bi_children: list[dict[str, Any]] = []
     if analytics_url and is_admin:
@@ -373,8 +369,7 @@ def build_sidebar_navigation() -> dict[str, Any]:
         dados_item = _dados_link_item(path, backup_url, restore_backup_url, conversionengine_url)
         if dados_item:
             configuracoes_children.append(dados_item)
-        if is_admin and users_list_url:
-            configuracoes_children.append(_link_item("Usuários", users_list_url, "bi-people-fill", _path_matches(path, users_list_url)))
+        # 09/12/2026: "Usuários" virou a aba Equipe de "Equipe e Ferramentas".
         if configuracoes_children:
             entries.append(_group_item("Configurações", "bi-gear-fill", "configuracoesMenu", configuracoes_active, configuracoes_children))
 

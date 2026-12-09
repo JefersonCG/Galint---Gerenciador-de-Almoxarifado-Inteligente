@@ -20,6 +20,13 @@ import logging
 import threading
 import re
 import os
+import mimetypes
+
+# Tipos que o Python lê do registro do Windows (09/12/2026). O WPS Office deixou ".webp" com "Content Type" vazio
+# (HKCR\.webp), e toda foto de item (uploads/itens/*.webp) saía com "Content-Type: " vazio — pela Cloudflare, sem
+# o cabeçalho. Navegador e app adivinham pelo conteúdo, mas quem respeita o tipo (compartilhar, nosniff) recebe lixo.
+for _tipo, _extensao in (("image/webp", ".webp"), ("image/avif", ".avif"), ("image/heic", ".heic")):
+    mimetypes.add_type(_tipo, _extensao)
 
 
 def _background_services_disabled() -> bool:

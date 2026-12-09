@@ -2,8 +2,11 @@
 {# Usuário novo (e edição antiga com ?antigo=1), 02/12/2026, no padrão da Documentos Fiscais: campos lado a lado,
    sem subtítulos e sem textos de ajuda. A edição do dia a dia fica na página do colaborador. #}
 {% block title %}Usuário{% endblock %}
+{% import 'users/_avatar.html' as av %}
+{% set com_avatar = endpoint_exists('users.avatares_enviar') %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261201') }}">
+{% if com_avatar %}{{ av.estilo() }}{% endif %}
 <style>
     .usr-cracha { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
     .usr-cracha img { background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px; }
@@ -17,7 +20,7 @@
                  'ALMOXARIFADO', 'ENCARREGADO', 'PINTOR', 'PISCINA', 'TERCERIZADOS', 'SUPERVISOR', 'ZELADOR', 'TÉCNICO CFTV'] %}
 <div class="gf-page gf">
     <nav class="gf-tabs" aria-label="Usuário">
-        <a href="{{ url_for('users.list_users') }}"><i class="bi bi-people me-1"></i>Usuários</a>
+        <a href="{{ url_for('users.list_users') }}"><i class="bi bi-people me-1"></i>{{ 'Equipe' if endpoint_exists('users.avatares_enviar') else 'Usuários' }}</a>
         <a class="active" href="#"><i class="bi bi-person-plus me-1"></i>{{ usuario.nome if usuario else 'Novo usuário' }}</a>
     </nav>
 
@@ -59,10 +62,11 @@
                 <input class="form-control" type="time" id="plantao-fim" name="plantao_fim" value="{{ (usuario.plantao_fim if usuario else '') or '' }}">
             </div>
             <div class="col-md-5">
-                <label class="form-label" for="photo-field">Foto</label>
+                <label class="form-label" for="photo-field">Foto{% if com_avatar %} ou avatar{% endif %}</label>
                 <div class="d-flex gap-2 align-items-center">
+                    {% if com_avatar %}{{ av.campo(usuario.avatar if usuario else '', (usuario.foto_real if usuario else '') or '', ((usuario.nome or '')[:2]|upper) if usuario else '', (usuario.setor if usuario else '') or '') }}{% endif %}
                     <input id="photo-field" class="form-control" type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif">
-                    {% if usuario and usuario.photo_path %}
+                    {% if usuario and (usuario.foto_real if usuario.foto_real is defined else usuario.photo_path) %}
                     <div class="form-check text-nowrap mb-0"><input class="form-check-input" type="checkbox" id="remove-photo" name="remove_photo"><label class="form-check-label" for="remove-photo">Remover</label></div>
                     {% endif %}
                 </div>
@@ -80,6 +84,7 @@
             </div>
         </div>
     </form>
+    {% if com_avatar %}{{ av.modal() }}{% endif %}
 
     {% if usuario %}
     <div class="gf-panel usr-cracha">
