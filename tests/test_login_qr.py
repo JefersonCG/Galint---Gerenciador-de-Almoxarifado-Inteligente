@@ -178,6 +178,24 @@ def test_login_page_renders_with_the_qr(publico, gestao):
         assert 'class="management-login-form login-so-qr"' in html
 
 
+def test_senha_guardada_so_entra_sozinha_com_o_digitavel_aberto():
+    """09/12/2026, print do Upload NF: "está conectando direto sem digitar ... não deveria ser assim para os outros". O
+    navegador preenche a matrícula e a senha guardadas no Digitável, mesmo escondido. No 1º clique (◆, Upload NF, NOME),
+    a entrada automática conectava o usuário salvo."""
+    tela, _ = _template_environment()
+    tela.jinja_env.globals["endpoint_exists"] = lambda nome: True
+    with tela.test_request_context("/auth/login"):
+        html = tela.jinja_env.get_template("auth/login.html").render()
+    assert html.count("function scheduleAutoLogin()") == 1
+    assert "return !shell.classList.contains('login-sob-menu') || shell.dataset.modo === 'digitavel';" in html
+    agenda = html.split("function scheduleAutoLogin()")[1].split("function persistState()")[0]
+    antes, depois = agenda.split("autoLoginTimer = window.setTimeout")
+    assert "!digitavelNaTela()" in antes  # nem agenda com outra fatia (ou nenhuma) aberta
+    assert "!digitavelNaTela()" in depois  # nem envia se trocou de fatia nos 0,9 s
+    troca = html.split("window.addEventListener('galint:modo-login', function (evento) {")[1].split("});")[0]
+    assert "window.clearTimeout(autoLoginTimer)" in troca and "scheduleAutoLogin()" in troca
+
+
 def test_login_page_without_the_qr_route_keeps_the_html_balanced():
     """Modelo copiado antes de religar (o servidor ainda sem /auth/qr/novo): o QR some inteiro, sem </div> sobrando."""
     tela, chamados = _template_environment()

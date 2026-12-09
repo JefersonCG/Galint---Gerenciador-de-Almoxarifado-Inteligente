@@ -1379,12 +1379,28 @@ document.addEventListener('DOMContentLoaded', function () {
         }, 2600);
     }
 
+    // 09/12/2026, print do Upload NF: "está conectando direto sem digitar ... não deveria ser assim para os outros". A
+    // matrícula e a senha que o navegador guardou ficam no formulário Digitável mesmo escondido; no 1º clique da página
+    // (◆, fatia Upload NF, campo NOME, QR) o Chrome libera os valores e a entrada automática conectava o usuário salvo.
+    // Sob o menu circular, só entra sozinho com a fatia Digitável aberta.
+    function digitavelNaTela() {
+        return !shell.classList.contains('login-sob-menu') || shell.dataset.modo === 'digitavel';
+    }
+
+    window.addEventListener('galint:modo-login', function (evento) {
+        if (evento.detail === 'digitavel') {
+            scheduleAutoLogin();  // o formulário não tem botão: com a senha guardada, entra como antes
+        } else {
+            window.clearTimeout(autoLoginTimer);
+        }
+    });
+
     function scheduleAutoLogin() {
         if (!loginForm || !matriculaInput || !senhaInput || autoLoginSubmitted) {
             return;
         }
         window.clearTimeout(autoLoginTimer);
-        if (shell.classList.contains('is-portal-hidden') || shell.classList.contains('is-collapsed')) {
+        if (shell.classList.contains('is-portal-hidden') || shell.classList.contains('is-collapsed') || !digitavelNaTela()) {
             return;
         }
 
@@ -1397,7 +1413,7 @@ document.addEventListener('DOMContentLoaded', function () {
         autoLoginTimer = window.setTimeout(function () {
             const liveMatricula = (matriculaInput.value || '').trim();
             const liveSenha = senhaInput.value || '';
-            if (!liveMatricula || !liveSenha || !loginForm.checkValidity()) {
+            if (!liveMatricula || !liveSenha || !loginForm.checkValidity() || !digitavelNaTela()) {
                 return;
             }
             autoLoginSubmitted = true;
