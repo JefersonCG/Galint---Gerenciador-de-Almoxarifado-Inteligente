@@ -19,6 +19,10 @@ respectivos avatares. e deixa os avatares em um tamanho amigável".
   figura inteira deixava o rosto minúsculo. Depois, no mesmo dia: "as imagens podem ser maiores e que mostre as
   ferramentas que os avatares estiverem. para assimilarem": o recorte voltou a pegar as mãos com as ferramentas (480 px
   do topo do original, guardados em 320 px) e os círculos cresceram (cartão 150 px, colaborador 88, Equipe 52).
+- Ainda em 09/12/2026, "temos uma pasta zipada com novos 'avatares v3' ... coloca eles dentro do sistema": os v3 têm dois
+  por setor. O 1º fica com o nome de sempre (SUPERVISOR.png), para não perder a escolha de quem já tinha um; o 2º vira
+  SUPERVISOR_2.png. O automático é o 1º; o 2º aparece logo ao lado na galeria. Os v3 vão inteiros (já vêm enquadrados
+  com as ferramentas), em 320 px e 256 cores.
 """
 from __future__ import annotations
 
@@ -40,13 +44,19 @@ NOMES = {
     "OFICIAL_DE_ELETRICA": "OFICIAL DE ELÉTRICA",
     "OFICIAL_DE_MANUTENCAO": "OFICIAL DE MANUTENÇÃO",
     "TECNICO_CFTV": "TÉCNICO CFTV",
-    "JARDIM_2": "JARDIM",  # 09/12/2026: o usuário mandou dois do jardim (jardim.png e jardimnegro.png da Área de Trabalho)
 }
 OUTROS_SETORES = {
     "TERCEIRIZADOS": ("TERCERIZADOS", "SERVICOS GERAIS"),
     "OFICIAL_DE_MANUTENCAO": ("1/2 OFICIAL DE MANUTENCAO", "MEIO OFICIAL DE MANUTENCAO"),
-    "JARDIM": ("JARDINAGEM", "JARDINEIRO", "JARDINEIROS"),
+    "JARDIM": ("JARDINAGEM", "JARDINEIRO", "JARDINEIROS", "JARDINEIRO TERCEIRIZADO", "JARDINEIROS TERCEIRIZADOS"),
 }
+SEGUNDO = "_2"  # SUPERVISOR_2.png: o 2º avatar do setor (v3)
+
+
+def _base(stem: str) -> str:
+    """SUPERVISOR_2 -> SUPERVISOR (o 2º avatar vale para o mesmo setor do 1º)."""
+    texto = stem.upper()
+    return texto[: -len(SEGUNDO)] if texto.endswith(SEGUNDO) and len(texto) > len(SEGUNDO) else texto
 DO_ADMINISTRADOR = "ALMOXARIFADO"  # administrador sem setor que bata com um avatar (contas "Administrador", "Admin Test")
 
 
@@ -78,8 +88,9 @@ def listar() -> list[dict[str, Any]]:
         arquivos = [p for p in pasta.iterdir() if p.is_file() and p.suffix.lower() in EXTENSOES]
         arquivos.sort(key=(lambda p: p.stat().st_mtime) if proprio else (lambda p: p.name))
         for arquivo in arquivos:
-            nome = "" if proprio else NOMES.get(arquivo.stem.upper(), arquivo.stem.replace("_", " ").upper())
-            setores = [] if proprio else [normalizar(arquivo.stem), *OUTROS_SETORES.get(arquivo.stem.upper(), ())]
+            base = _base(arquivo.stem)
+            nome = "" if proprio else NOMES.get(base, base.replace("_", " "))
+            setores = [] if proprio else [normalizar(base), *OUTROS_SETORES.get(base, ())]
             saida.append({"caminho": "/".join([*partes, arquivo.name]), "acrescentado": proprio, "nome": nome,
                           "setores": setores})
     return saida

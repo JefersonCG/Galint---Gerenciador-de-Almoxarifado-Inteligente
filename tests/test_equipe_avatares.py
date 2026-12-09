@@ -283,6 +283,30 @@ def test_equipe_em_grupos_por_setor_com_as_pessoas_dentro(app, monkeypatch):
     assert '<th data-ord="cargo">Função</th>' in html and '<td>FINANCEIRO</td>' in html  # o setor já está no grupo
 
 
+def test_avatares_v3_dois_por_setor_e_o_primeiro_e_o_automatico(app):
+    """09/12/2026: "temos uma pasta zipada com novos 'avatares v3' ... coloca eles dentro do sistema"."""
+    padrao = Path(current_app.root_path) / "static" / "img" / "avatares"
+    for nome in ("SUPERVISOR_2.png", "SUPERVISOR.png", "JARDIM_2.png", "JARDIM.png"):
+        (padrao / nome).write_bytes(_png("blue", (64, 64)))
+    por_caminho = {a["caminho"]: a for a in avatares.listar()}
+    assert por_caminho["img/avatares/SUPERVISOR_2.png"]["nome"] == "SUPERVISOR"
+    assert por_caminho["img/avatares/SUPERVISOR_2.png"]["setores"] == ["SUPERVISOR"]  # o 2º vale para o mesmo setor
+    assert por_caminho["img/avatares/JARDIM_2.png"]["nome"] == "JARDIM"
+    assert avatares.automatico("SUPERVISOR") == "img/avatares/SUPERVISOR.png"  # o automático é o 1º
+    assert avatares.automatico("JARDINEIRO TERCEIRIZADO") == "img/avatares/JARDIM.png"
+    assert avatares.valido("img/avatares/SUPERVISOR_2.png")
+
+
+def test_a_pasta_do_sistema_tem_os_26_avatares_v3():
+    pasta = TEMPLATES.parent / "static" / "img" / "avatares"
+    nomes = sorted(p.stem for p in pasta.glob("*.png"))
+    assert len(nomes) == 26
+    assert all(nome[:-2] in nomes for nome in nomes if nome.endswith("_2")) and sum(n.endswith("_2") for n in nomes) == 13
+    for nome in ("GERENTE", "TERCEIRIZADOS_2", "JARDIM"):  # GERENTE.png é o escolhido por alguém em produção
+        with Image.open(pasta / f"{nome}.png") as imagem:
+            assert imagem.size == (320, 320) and imagem.convert("RGBA").getchannel("A").getextrema()[0] == 0  # fundo transparente
+
+
 def test_salvar_o_cadastro_volta_para_a_equipe(app):
     """09/12/2026, print do cadastro do AUGUSTO: "ao clicar em salvar voltar a pagina dos funcionários"."""
     from flask_login import LoginManager

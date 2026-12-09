@@ -92,10 +92,15 @@
         if (!chave) return null;
         return Array.from(grade.querySelectorAll('.av-item[data-setores]')).find((b) => b.dataset.setores.includes('|' + chave + '|')) || null;
     }
+    // Os dois avatares do setor (v3: SUPERVISOR e SUPERVISOR_2) vêm logo depois do "—", na ordem da pasta.
     function setorPrimeiro() {
-        const doSetor = doTexto((campoSetor && campoSetor.value) || campo.dataset.setor);
+        const chave = semAcento((campoSetor && campoSetor.value) || campo.dataset.setor);
         const nenhum = grade.querySelector('.av-nenhum');
-        if (doSetor && nenhum) grade.insertBefore(doSetor, nenhum.nextSibling);
+        if (!chave || !nenhum) return;
+        Array.from(grade.querySelectorAll('.av-item[data-setores]'))
+            .filter((b) => b.dataset.setores.includes('|' + chave + '|'))
+            .reverse()
+            .forEach((b) => grade.insertBefore(b, nenhum.nextSibling));
     }
     // Sem escolha: o avatar do setor, depois o do cargo (o mesmo de services/avatares.automatico).
     function automatico() {

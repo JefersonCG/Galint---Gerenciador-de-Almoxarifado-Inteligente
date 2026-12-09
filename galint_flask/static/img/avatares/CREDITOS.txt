@@ -1,11 +1,17 @@
-Avatares padrão (09/12/2026): os 12 avatares por setor do usuário (zip "avatares_setores_transparentes" da Área de
-Trabalho), fundo transparente, recortados em 480 px do topo do original de 512 (rosto e as ferramentas nas mãos, que
-identificam o setor: "que mostre as ferramentas que os avatares estiverem. para assimilarem") e guardados em 320 px.
-Um por setor do cadastro: ALMOXARIFADO, BOMBEIRO
-HIDRÁULICO, ENCARREGADO, GERENTE, OFICIAL DE ELÉTRICA, OFICIAL DE MANUTENÇÃO, PINTOR, PISCINA, SUPERVISOR, TÉCNICO CFTV,
-TERCEIRIZADOS e ZELADOR.
-JARDIM.png e JARDIM_2.png (09/12/2026): os dois do jardim que o usuário pôs na Área de Trabalho (jardim.png e
-jardimnegro.png, 2048 px, fundo transparente, já enquadrados com a tesoura de poda), reduzidos para 320 px. Na galeria,
-os dois aparecem como JARDIM; o automático do setor JARDIM (ou JARDINAGEM, JARDINEIRO) é o JARDIM.png.
-Pedido do usuário: "lugar para entrar imagens de avatares quando o usuário não tiver foto". Os avatares que o
+Avatares padrão (v3, 09/12/2026): o zip "avatares_setores_v3" que o usuário pôs na Área de Trabalho ("temos uma pasta
+zipada com novos 'avatares v3' ... coloca eles dentro do sistema"). Fundo transparente, 512 px no original; aqui vão
+inteiros (já vêm enquadrados com as ferramentas, que identificam o setor), em 320 px e 256 cores.
+
+Dois por setor. O 1º fica com o nome de sempre e é o automático do setor; o 2º é <SETOR>_2.png e aparece ao lado na
+galeria:
+- ALMOXARIFADO, BOMBEIRO_HIDRAULICO, ENCARREGADO, GERENTE, OFICIAL_DE_ELETRICA, OFICIAL_DE_MANUTENCAO, PINTOR, PISCINA,
+  SUPERVISOR, TECNICO_CFTV e ZELADOR: _1 -> <SETOR>.png, _2 -> <SETOR>_2.png.
+- JARDINEIRO_TERCEIRIZADO_1/_2 -> JARDIM.png / JARDIM_2.png. Substituem os dois do jardim da Área de Trabalho
+  (jardim.png e jardimnegro.png), que estão no histórico do git (3768d199).
+- TERCEIRIZADOS_HOMEM -> TERCEIRIZADOS.png e TERCEIRIZADOS_MULHER -> TERCEIRIZADOS_2.png.
+
+Antes (v2, mesmo dia): os 12 do zip "avatares_setores_transparentes", recortados em 480 px do topo. Ficam no histórico
+do git.
+
+Pedido original do usuário: "lugar para entrar imagens de avatares quando o usuário não tiver foto". Os avatares que o
 administrador acrescenta pela galeria do cadastro ficam em static/uploads/avatares (fora do git).
