@@ -4,5 +4,8 @@ identificam o setor: "que mostre as ferramentas que os avatares estiverem. para 
 Um por setor do cadastro: ALMOXARIFADO, BOMBEIRO
 HIDRÁULICO, ENCARREGADO, GERENTE, OFICIAL DE ELÉTRICA, OFICIAL DE MANUTENÇÃO, PINTOR, PISCINA, SUPERVISOR, TÉCNICO CFTV,
 TERCEIRIZADOS e ZELADOR.
+JARDIM.png e JARDIM_2.png (09/12/2026): os dois do jardim que o usuário pôs na Área de Trabalho (jardim.png e
+jardimnegro.png, 2048 px, fundo transparente, já enquadrados com a tesoura de poda), reduzidos para 320 px. Na galeria,
+os dois aparecem como JARDIM; o automático do setor JARDIM (ou JARDINAGEM, JARDINEIRO) é o JARDIM.png.
 Pedido do usuário: "lugar para entrar imagens de avatares quando o usuário não tiver foto". Os avatares que o
 administrador acrescenta pela galeria do cadastro ficam em static/uploads/avatares (fora do git).

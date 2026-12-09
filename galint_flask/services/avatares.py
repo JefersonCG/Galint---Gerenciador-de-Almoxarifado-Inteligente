@@ -40,10 +40,12 @@ NOMES = {
     "OFICIAL_DE_ELETRICA": "OFICIAL DE ELÉTRICA",
     "OFICIAL_DE_MANUTENCAO": "OFICIAL DE MANUTENÇÃO",
     "TECNICO_CFTV": "TÉCNICO CFTV",
+    "JARDIM_2": "JARDIM",  # 09/12/2026: o usuário mandou dois do jardim (jardim.png e jardimnegro.png da Área de Trabalho)
 }
 OUTROS_SETORES = {
     "TERCEIRIZADOS": ("TERCERIZADOS", "SERVICOS GERAIS"),
     "OFICIAL_DE_MANUTENCAO": ("1/2 OFICIAL DE MANUTENCAO", "MEIO OFICIAL DE MANUTENCAO"),
+    "JARDIM": ("JARDINAGEM", "JARDINEIRO", "JARDINEIROS"),
 }
 DO_ADMINISTRADOR = "ALMOXARIFADO"  # administrador sem setor que bata com um avatar (contas "Administrador", "Admin Test")
 
