@@ -48,7 +48,7 @@ MARGEM = 44
 MAX_FOTOS = 4  # até aqui a foto grande; acima, a foto menor (FOTO_LISTA)
 FOTO = 190
 FOTO_LISTA = 132
-AVATAR = 96  # círculo do colaborador (09/12/2026)
+AVATAR = 150  # círculo do colaborador (09/12/2026; 96 → 150 para as ferramentas do avatar aparecerem)
 GUARDAR_POR_SEGUNDOS = 2 * 24 * 3600
 _NOME_ARQUIVO = re.compile(r"^[0-9a-f]{32}$")
 

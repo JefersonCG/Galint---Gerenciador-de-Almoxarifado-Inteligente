@@ -8,9 +8,9 @@
    mostra; muda junto quando o Setor ou o Cargo do formulário mudam. #}
 {% macro estilo() %}
 <style>
-    .av-previa { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%; padding: 0; overflow: hidden; border: 2px solid var(--gf-accent); background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    .av-previa { width: 64px; height: 64px; flex: 0 0 64px; border-radius: 50%; padding: 0; overflow: hidden; border: 2px solid var(--gf-accent); background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
     .av-previa img { width: 100%; height: 100%; object-fit: cover; display: block; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
-    .av-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px; }
+    .av-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; }
     .av-item { position: relative; aspect-ratio: 1 / 1; border-radius: 50%; padding: 0; overflow: visible; border: 3px solid transparent; background: var(--gf-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .12s ease, border-color .12s ease; }
     .av-item:hover { transform: scale(1.06); }
     .av-item img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }

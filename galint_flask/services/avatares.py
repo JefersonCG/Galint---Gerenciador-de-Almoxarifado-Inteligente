@@ -16,7 +16,9 @@ respectivos avatares. e deixa os avatares em um tamanho amigável".
 - Sem avatar escolhido, vale o do setor da pessoa (automatico): setor, depois cargo; administrador sem setor conhecido
   fica com o do ALMOXARIFADO. Nada é gravado no banco: pessoa nova e troca de setor já saem certas.
 - Os 12 padrões foram recortados no busto (cabeça e ombros, 320 px do original de 512, do topo): no círculo pequeno a
-  figura inteira deixava o rosto minúsculo.
+  figura inteira deixava o rosto minúsculo. Depois, no mesmo dia: "as imagens podem ser maiores e que mostre as
+  ferramentas que os avatares estiverem. para assimilarem": o recorte voltou a pegar as mãos com as ferramentas (480 px
+  do topo do original, guardados em 320 px) e os círculos cresceram (cartão 150 px, colaborador 88, Equipe 52).
 """
 from __future__ import annotations
 
