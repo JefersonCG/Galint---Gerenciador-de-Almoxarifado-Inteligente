@@ -120,6 +120,38 @@ def test_excluir_apaga_saidas_de_teste_e_as_devolucoes_delas_e_acerta_o_saldo(ap
         registros_de_teste.excluir(matricula=ADMIN)
 
 
+def test_excluir_solta_as_mensagens_do_telegram_que_apontam_para_o_teste(app):
+    """09/12/2026: no PostgreSQL deu ForeignKeyViolation (telegram_outbox_inventario_evento_id_fkey) e nada foi excluído."""
+    from galint_flask.models import TelegramNotification, TelegramOutbox
+    from galint_flask.services import registros_de_teste
+
+    with db.engine.connect() as conexao:  # sqlite:// em memória é uma conexão só: vale para a sessão
+        conexao.exec_driver_sql("PRAGMA foreign_keys=ON")
+        assert conexao.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    real, devolucao_real = _como_em_producao()
+    teste = Saida.query.filter_by(observacao=registros_de_teste.MARCADOR).order_by(Saida.id_saida).first()
+    devolucao_teste = InventarioEvento.query.filter(InventarioEvento.id_evento != devolucao_real.id_evento).first()
+    mensagem = dict(chat_id="1", message_type="withdrawal", message_text="x")
+    db.session.add_all([
+        TelegramOutbox(idempotency_key="k1", status="sent", saida_id=teste.id_saida, **mensagem),
+        TelegramOutbox(idempotency_key="k2", status="sent", inventario_evento_id=devolucao_teste.id_evento, **mensagem),
+        TelegramOutbox(idempotency_key="k3", status="pending", inventario_evento_id=devolucao_teste.id_evento, **mensagem),
+        TelegramOutbox(idempotency_key="k4", status="sent", saida_id=real.id_saida, **mensagem),
+        TelegramNotification(status="sent", saida_id=teste.id_saida, **mensagem),
+    ])
+    db.session.commit()
+
+    registros_de_teste.excluir(matricula=ADMIN)
+
+    assert Saida.query.count() == 1 and InventarioEvento.query.count() == 1
+    assert _saldo() == pytest.approx(1)
+    fila = TelegramOutbox.query.order_by(TelegramOutbox.id).all()
+    assert [(m.status, m.saida_id, m.inventario_evento_id) for m in fila] == [
+        ("sent", None, None), ("sent", None, None), ("dead", None, None), ("sent", real.id_saida, None),
+    ]
+    assert [n.saida_id for n in TelegramNotification.query.all()] == [None]
+
+
 def test_devolucao_por_outra_pessoa_fecha_a_custodia_do_titular(app, monkeypatch):
     from galint_flask.services import tool_custody_service as modulo
 
