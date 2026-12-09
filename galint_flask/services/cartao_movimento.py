@@ -14,6 +14,11 @@ matrícula na frente do nome do colaborador. E aproveita e coloca as imagens de 
 devoluções". Desde então todo item vai com a foto (até 4 itens a foto grande; acima, a foto menor, para a imagem não
 ficar comprida demais), e o nome do colaborador sai sem a matrícula, venha ela de onde vier ("LORRAN — 8865734284155").
 
+09/12/2026, pedido do usuário: "coloca os avatares juntamente com o nome deles nas imagens das saídas e devoluções de
+materiais". Ao lado de COLABORADOR vai o círculo com a foto da pessoa ou, sem foto, o avatar dela (o escolhido ou o do
+setor, services/avatares.py). A pessoa é achada pela matrícula (do grupo ou do fim do texto) ou pelo nome exato do
+cadastro; sem achar, o cartão sai como antes, sem o círculo.
+
 Entrada (montar_cartao): {tipo: "saida" | "devolucao", grupos: [{pessoa, local, itens: [{codigo, descricao,
 quantidade (texto pronto), ferramenta, custodia}]}], quando ("02/12/2026 às 17:30"), registrado_por}. Pelo código, o
 servidor acrescenta foto, marca, categoria e o saldo atual do item.
@@ -33,7 +38,7 @@ from flask import current_app
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from ..extensions import db
-from ..models import Item
+from ..models import Item, Usuario
 from ..utils.time_service import TimeService
 
 logger = logging.getLogger(__name__)
@@ -43,6 +48,7 @@ MARGEM = 44
 MAX_FOTOS = 4  # até aqui a foto grande; acima, a foto menor (FOTO_LISTA)
 FOTO = 190
 FOTO_LISTA = 132
+AVATAR = 96  # círculo do colaborador (09/12/2026)
 GUARDAR_POR_SEGUNDOS = 2 * 24 * 3600
 _NOME_ARQUIVO = re.compile(r"^[0-9a-f]{32}$")
 
@@ -80,6 +86,62 @@ _MATRICULA_NO_FIM = re.compile(r"\s*(?:[—–-]\s*\d{7,}|\(\s*\d{7,}\s*\))\s*$"
 def _so_o_nome(pessoa: Any) -> str:
     """"LORRAN — 8865734284155" → "LORRAN": o cartão mostra o nome, nunca a matrícula."""
     return _MATRICULA_NO_FIM.sub("", _maiusculo(pessoa)).strip()
+
+
+_MATRICULA = re.compile(r"(\d{7,})\s*\)?\s*$")
+
+
+def _usuario_do_grupo(grupo: dict[str, Any]) -> Usuario | None:
+    """Quem é a pessoa do grupo: matrícula (do grupo ou do fim do texto) ou o nome exato do cadastro (um só ativo)."""
+    from sqlalchemy import func
+
+    texto = _maiusculo(grupo.get("pessoa"))
+    for matricula in (str(grupo.get("matricula") or "").strip(), (_MATRICULA.search(texto) or [None, ""])[1]):
+        if matricula:
+            usuario = db.session.get(Usuario, matricula)
+            if usuario is not None:
+                return usuario
+    nome = _so_o_nome(texto)
+    if not nome:
+        return None
+    achados = Usuario.query.filter(func.upper(func.trim(Usuario.nome)) == nome).all()
+    ativos = [u for u in achados if getattr(u, "excluido_em", None) is None]
+    lista = ativos or achados
+    return lista[0] if len(lista) == 1 else None
+
+
+def _rosto_do_grupo(grupo: dict[str, Any]) -> Path | None:
+    """Arquivo da foto da pessoa ou do avatar dela (o mesmo círculo do site)."""
+    try:
+        usuario = _usuario_do_grupo(grupo)
+        if usuario is None:
+            return None
+        from .tool_custody_service import ToolCustodyService
+
+        relativo = ToolCustodyService.get_employee_photo_path(usuario.matricula)
+        if not relativo:
+            return None
+        caminho = Path(current_app.root_path) / "static" / str(relativo).lstrip("/")
+        return caminho if caminho.is_file() else None
+    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o rosto
+        logger.exception("Cartão: rosto de %s", grupo.get("pessoa"))
+        return None
+
+
+def _colar_rosto(cartao: Image.Image, caminho: Path, x: int, y: int, cor: tuple[int, int, int], lado: int = AVATAR) -> bool:
+    try:
+        with Image.open(caminho) as original:
+            rosto = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGBA"), (lado, lado), method=Image.LANCZOS)
+    except Exception:  # noqa: BLE001 - imagem ilegível: sem círculo
+        logger.exception("Cartão: rosto %s", caminho)
+        return False
+    fundo = Image.new("RGBA", (lado, lado), tuple(int(c * 0.14 + 255 * 0.86) for c in cor) + (255,))
+    fundo.alpha_composite(rosto)
+    mascara = Image.new("L", (lado * 4, lado * 4), 0)
+    ImageDraw.Draw(mascara).ellipse((0, 0, lado * 4 - 1, lado * 4 - 1), fill=255)
+    cartao.paste(fundo.convert("RGB"), (x, y), mascara.resize((lado, lado), Image.LANCZOS))
+    ImageDraw.Draw(cartao).ellipse((x - 2, y - 2, x + lado + 1, y + lado + 1), outline=cor, width=4)
+    return True
 
 
 def _quebrar(draw: ImageDraw.ImageDraw, texto: str, fonte, largura: int, max_linhas: int = 3) -> list[str]:
@@ -194,7 +256,8 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     for grupo in dados.get("grupos") or []:
         itens = [dict(item) for item in (grupo.get("itens") or []) if isinstance(item, dict)]
         if itens:
-            grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")), "itens": itens})
+            grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")), "itens": itens,
+                           "rosto": _rosto_do_grupo(grupo) if grupo.get("pessoa") or grupo.get("matricula") else None})
     todos = [item for grupo in grupos for item in grupo["itens"]]
     if not todos:
         raise ValueError("Nada para desenhar.")
@@ -215,7 +278,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     f_rodape = _fonte(26)
     f_rodape_b = _fonte(26, True)
 
-    altura_max = 600 + 260 * len(grupos) + (lado + 140) * len(todos)
+    altura_max = 600 + 300 * len(grupos) + (lado + 140) * len(todos)
     cartao = Image.new("RGB", (LARGURA, altura_max), COR_FUNDO)
     draw = ImageDraw.Draw(cartao)
     y = 0
@@ -229,11 +292,21 @@ def desenhar(dados: dict[str, Any]) -> bytes:
             draw.line((MARGEM, y, LARGURA - MARGEM, y), fill=COR_LINHA, width=3)
             y += 24
         if grupo["pessoa"]:
-            draw.text((MARGEM, y), "COLABORADOR", font=f_rotulo, fill=cor)
+            topo = y
+            x_pessoa = MARGEM
+            if grupo.get("rosto") and _colar_rosto(cartao, grupo["rosto"], MARGEM + 2, y + 2, cor):
+                x_pessoa = MARGEM + AVATAR + 28
+                linhas = _quebrar(draw, grupo["pessoa"], f_pessoa, LARGURA - MARGEM - x_pessoa, 2)
+                y += max(0, (AVATAR + 4 - 30 - 44 * len(linhas)) // 2)  # texto no meio do círculo
+            else:
+                linhas = _quebrar(draw, grupo["pessoa"], f_pessoa, largura_util, 2)
+            draw.text((x_pessoa, y), "COLABORADOR", font=f_rotulo, fill=cor)
             y += 30
-            for linha in _quebrar(draw, grupo["pessoa"], f_pessoa, largura_util, 2):
-                draw.text((MARGEM, y), linha, font=f_pessoa, fill=COR_TEXTO)
+            for linha in linhas:
+                draw.text((x_pessoa, y), linha, font=f_pessoa, fill=COR_TEXTO)
                 y += 44
+            if x_pessoa != MARGEM:
+                y = max(y, topo + AVATAR + 8)
         if grupo["local"]:
             y += 6
             draw.text((MARGEM, y), "LOCAL", font=f_rotulo, fill=cor)

@@ -118,3 +118,29 @@ def test_app_gets_a_link_to_the_png_and_the_site_gets_the_png(app):
 
     site = client.post("/movimentos/cartao", json=_saida(1))
     assert site.status_code == 200 and site.mimetype == "image/png"
+
+
+def _verdes(imagem, x0, x1, y0, y1):
+    return sum(1 for x in range(x0, x1, 4) for y in range(y0, min(y1, imagem.height), 4)
+               if imagem.getpixel((x, y))[1] > 180 and imagem.getpixel((x, y))[0] < 80)
+
+
+def test_colaborador_vai_com_o_avatar_ao_lado_do_nome(app):
+    """09/12/2026: "coloca os avatares juntamente com o nome deles nas imagens das saídas e devoluções de materiais"."""
+    from pathlib import Path
+
+    from flask import current_app
+
+    padrao = Path(current_app.root_path) / "static" / "img" / "avatares"
+    padrao.mkdir(parents=True)
+    Image.new("RGBA", (256, 256), (20, 220, 40, 255)).save(padrao / "ZELADOR.png")  # avatar verde
+    db.session.add(Usuario(matricula="8865734284155", nome="NILTON", setor="ZELADOR"))
+    db.session.commit()
+    sem = _imagem({"tipo": "saida", "grupos": [{"pessoa": "FULANO", "itens": [{"descricao": "ESCADA", "quantidade": "1"}]}]})
+    assert _verdes(sem, 40, 150, 140, 260) == 0  # pessoa que não está no cadastro: como antes, sem círculo
+    for pessoa in ("NILTON", "nilton", "NILTON — 8865734284155"):
+        cartao = _imagem({"tipo": "devolucao", "grupos": [{"pessoa": pessoa, "itens": [{"descricao": "ESCADA", "quantidade": "1"}]}]})
+        assert _verdes(cartao, 50, 50 + cartao_movimento.AVATAR, 146, 146 + cartao_movimento.AVATAR) > 20, pessoa
+    assert cartao_movimento._usuario_do_grupo({"pessoa": "X", "matricula": "8865734284155"}).nome == "NILTON"
+    assert _vermelhos(_imagem(_saida(1)), 60, 230, 300, 560) > 10  # a foto do item continua lá
+

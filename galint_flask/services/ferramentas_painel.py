@@ -201,7 +201,8 @@ def equipe(*, employees: list[dict[str, Any]] | None = None) -> dict[str, Any]:
             "cargo": (usuario.cargo or "").strip(),
             "setor": (usuario.setor or "").strip(),
             "foto": foto or avatar,
-            "sem_foto": not foto and not avatar,
+            # 09/12/2026: todo mundo tem avatar (o do setor, se ninguém escolheu); "sem foto" = sem foto de verdade.
+            "sem_foto": not foto,
             "iniciais": tool_custody_service._build_employee_initials(usuario.nome),
             "admin": bool(usuario.is_admin),
             "padrao": bool(usuario.is_standard),

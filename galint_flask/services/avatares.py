@@ -8,8 +8,15 @@ o usuário não tiver foto, o avatar vai entrar quando for escolhido".
   avatar do setor da pessoa vem primeiro.
 - A escolha fica em Usuario.avatar (caminho dentro de /static). A foto de verdade continua mandando: o avatar só aparece
   quando a pessoa não tem foto (ToolCustodyService.get_employee_photo_path).
-- Avatar acrescentado vira um quadrado de 256 px em WebP; apagar um avatar acrescentado faz quem o usava voltar às
-  iniciais (o caminho guardado deixa de existir).
+- Avatar acrescentado vira um quadrado de 256 px em WebP; apagar um avatar acrescentado faz quem o usava voltar ao
+  automático (o caminho guardado deixa de existir).
+
+09/12/2026, depois (print do JENIFER com "J" no círculo): "é para entrar o avatar aqui... coloca em todos os seus
+respectivos avatares. e deixa os avatares em um tamanho amigável".
+- Sem avatar escolhido, vale o do setor da pessoa (automatico): setor, depois cargo; administrador sem setor conhecido
+  fica com o do ALMOXARIFADO. Nada é gravado no banco: pessoa nova e troca de setor já saem certas.
+- Os 12 padrões foram recortados no busto (cabeça e ombros, 320 px do original de 512, do topo): no círculo pequeno a
+  figura inteira deixava o rosto minúsculo.
 """
 from __future__ import annotations
 
@@ -36,6 +43,7 @@ OUTROS_SETORES = {
     "TERCEIRIZADOS": ("TERCERIZADOS", "SERVICOS GERAIS"),
     "OFICIAL_DE_MANUTENCAO": ("1/2 OFICIAL DE MANUTENCAO", "MEIO OFICIAL DE MANUTENCAO"),
 }
+DO_ADMINISTRADOR = "ALMOXARIFADO"  # administrador sem setor que bata com um avatar (contas "Administrador", "Admin Test")
 
 
 def normalizar(texto: str | None) -> str:
@@ -85,9 +93,31 @@ def valido(caminho: str | None) -> bool:
     return arquivo.suffix.lower() in EXTENSOES and arquivo.is_file()
 
 
+def automatico(setor: Any = None, cargo: Any = None, admin: Any = False) -> str | None:
+    """O avatar padrão do setor (depois o do cargo; administrador sem nenhum dos dois: ALMOXARIFADO)."""
+    padroes = [a for a in listar() if not a["acrescentado"]]
+    for texto in (setor, cargo):
+        chave = normalizar(texto)
+        if not chave:
+            continue
+        for avatar in padroes:
+            if chave in {normalizar(s) for s in avatar["setores"]}:
+                return avatar["caminho"]
+    if admin:
+        for avatar in padroes:
+            if Path(avatar["caminho"]).stem.upper() == DO_ADMINISTRADOR:
+                return avatar["caminho"]
+    return None
+
+
 def do_usuario(usuario: Any) -> str | None:
+    """O avatar escolhido no cadastro; sem escolha (ou apagado), o automático do setor."""
+    if usuario is None:
+        return None
     caminho = str(getattr(usuario, "avatar", None) or "").strip()
-    return caminho if caminho and valido(caminho) else None
+    if caminho and valido(caminho):
+        return caminho
+    return automatico(getattr(usuario, "setor", None), getattr(usuario, "cargo", None), getattr(usuario, "is_admin", False))
 
 
 def acrescentar(arquivos: list[Any]) -> tuple[list[str], list[str]]:

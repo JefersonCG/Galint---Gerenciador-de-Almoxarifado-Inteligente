@@ -3,10 +3,12 @@
    campo(): o círculo ao lado da Foto abre a galeria; o escolhido vai no campo "avatar" do formulário (vazio = iniciais).
    A foto de verdade continua mandando. modal(): a galeria, com "+" para acrescentar imagens e "×" nos acrescentados
    (os padrões do sistema não saem). Os padrões são os 12 avatares por setor do usuário (fundo transparente): o do
-   setor da pessoa vem primeiro na galeria. Só existe com o GALINT religado (endpoint users.avatares_enviar). #}
+   setor da pessoa vem primeiro na galeria. Só existe com o GALINT religado (endpoint users.avatares_enviar).
+   Depois, no mesmo dia: sem escolha ("—"), vale o avatar do setor (automatico, services/avatares.py), que a prévia
+   mostra; muda junto quando o Setor ou o Cargo do formulário mudam. #}
 {% macro estilo() %}
 <style>
-    .av-previa { width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%; padding: 0; overflow: hidden; border: 2px solid var(--gf-accent); background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    .av-previa { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 50%; padding: 0; overflow: hidden; border: 2px solid var(--gf-accent); background: var(--gf-accent); color: var(--gf-on-accent); font-weight: 700; font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
     .av-previa img { width: 100%; height: 100%; object-fit: cover; display: block; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
     .av-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px; }
     .av-item { position: relative; aspect-ratio: 1 / 1; border-radius: 50%; padding: 0; overflow: visible; border: 3px solid transparent; background: var(--gf-soft); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: transform .12s ease, border-color .12s ease; }
@@ -20,11 +22,12 @@
 </style>
 {% endmacro %}
 
-{% macro campo(atual='', foto='', iniciais='', setor='') %}
-<input type="hidden" name="avatar" value="{{ atual or '' }}" data-avatar-campo data-iniciais="{{ iniciais }}" data-setor="{{ setor or '' }}" data-foto="{{ url_for('static', filename=foto) if foto else '' }}">
+{% macro campo(atual='', foto='', iniciais='', setor='', automatico='') %}
+<input type="hidden" name="avatar" value="{{ atual or '' }}" data-avatar-campo data-iniciais="{{ iniciais }}" data-setor="{{ setor or '' }}" data-foto="{{ url_for('static', filename=foto) if foto else '' }}" data-automatico="{{ url_for('static', filename=automatico) if automatico else '' }}">
 <button type="button" class="av-previa" data-bs-toggle="modal" data-bs-target="#avatarModal" data-avatar-previa title="Avatar">
     {%- if foto %}<img src="{{ url_for('static', filename=foto) }}" alt="">
     {%- elif atual %}<img src="{{ url_for('static', filename=atual) }}" alt="">
+    {%- elif automatico %}<img src="{{ url_for('static', filename=automatico) }}" alt="">
     {%- elif iniciais %}{{ iniciais }}{% else %}<i class="bi bi-person"></i>{% endif -%}
 </button>
 {% endmacro %}
@@ -40,7 +43,7 @@
             </div>
             <div class="modal-body">
                 <div class="av-grade" data-avatar-grade data-enviar="{{ url_for('users.avatares_enviar') }}" data-remover="{{ url_for('users.avatares_remover') }}">
-                    <button type="button" class="av-item av-nenhum" data-caminho="" title="Sem avatar">—</button>
+                    <button type="button" class="av-item av-nenhum" data-caminho="" title="Pelo setor">—</button>
                     {% for avatar in galeria %}
                     <button type="button" class="av-item" data-caminho="{{ avatar.caminho }}" data-url="{{ avatar.url }}" data-setores="|{{ (avatar.setores or [])|join('|') }}|" title="{{ avatar.nome or '' }}"><img src="{{ avatar.url }}" alt="" loading="lazy">{% if avatar.acrescentado %}<span class="av-x" data-avatar-apagar title="Apagar">×</span>{% endif %}</button>
                     {% endfor %}
@@ -68,7 +71,7 @@
         const caminho = campo.value;
         const item = caminho ? grade.querySelector('[data-caminho="' + CSS.escape(caminho) + '"]') : null;
         const foto = fotoLocal || ((removerFoto && removerFoto.checked) ? '' : campo.dataset.foto);
-        const url = foto || (item ? item.dataset.url : '');
+        const url = foto || (item ? item.dataset.url : '') || automatico();
         previa.innerHTML = '';
         if (url) {
             const img = document.createElement('img');
@@ -81,14 +84,23 @@
         grade.querySelectorAll('.av-item[data-caminho]').forEach((b) => b.classList.toggle('is-sel', b.dataset.caminho === caminho));
     }
 
-    // O avatar do setor da pessoa vem logo depois do "sem avatar" (o campo Setor do formulário, se mudar, vale).
+    // O avatar do setor da pessoa vem logo depois do "—" (o campo Setor do formulário, se mudar, vale).
+    const campoSetor = campo.form ? campo.form.querySelector('[name="setor"]') : null;
+    const campoCargo = campo.form ? campo.form.querySelector('[name="cargo"]') : null;
+    function doTexto(texto) {
+        const chave = semAcento(texto);
+        if (!chave) return null;
+        return Array.from(grade.querySelectorAll('.av-item[data-setores]')).find((b) => b.dataset.setores.includes('|' + chave + '|')) || null;
+    }
     function setorPrimeiro() {
-        const campoSetor = campo.form ? campo.form.querySelector('[name="setor"]') : null;
-        const setor = semAcento((campoSetor && campoSetor.value) || campo.dataset.setor);
-        if (!setor) return;
-        const doSetor = Array.from(grade.querySelectorAll('.av-item[data-setores]')).find((b) => b.dataset.setores.includes('|' + setor + '|'));
+        const doSetor = doTexto((campoSetor && campoSetor.value) || campo.dataset.setor);
         const nenhum = grade.querySelector('.av-nenhum');
         if (doSetor && nenhum) grade.insertBefore(doSetor, nenhum.nextSibling);
+    }
+    // Sem escolha: o avatar do setor, depois o do cargo (o mesmo de services/avatares.automatico).
+    function automatico() {
+        const achado = doTexto((campoSetor && campoSetor.value) || campo.dataset.setor) || doTexto(campoCargo && campoCargo.value);
+        return achado ? achado.dataset.url : (campo.dataset.automatico || '');
     }
     function semAcento(texto) {
         return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
@@ -175,6 +187,7 @@
         mostrar();
     });
     if (removerFoto) removerFoto.addEventListener('change', mostrar);
+    [campoSetor, campoCargo].forEach((el) => { if (el) { el.addEventListener('change', mostrar); el.addEventListener('input', mostrar); } });
     modalEl.addEventListener('show.bs.modal', setorPrimeiro);
     setorPrimeiro();
     mostrar();

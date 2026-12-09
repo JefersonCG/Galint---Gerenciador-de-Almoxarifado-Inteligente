@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import jinja2
 import pytest
-from flask import Flask
+from flask import Flask, current_app
 from PIL import Image
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.exc import CompileError
@@ -225,10 +225,11 @@ def test_equipe_tem_todo_mundo_ativo_com_cadastro_e_custodia(app, monkeypatch):
     felipe = por_nome["FELIPE"]
     assert felipe["ferramentas"] == 3 and felipe["situacao"] == "pendencia" and felipe["valor"] == 450.0
     assert felipe["app_so_retirada"] and felipe["plantao"] == "07:00–19:00" and felipe["sem_foto"]
+    assert felipe["foto"] == "img/avatares/ZELADOR.png"  # sem escolher: o avatar do setor (09/12/2026)
     assert por_nome["MARIA DA SILVA"]["foto"] == "img/avatares/ZELADOR.png" and por_nome["MARIA DA SILVA"]["envia_nf"]
     assert por_nome["JEFERSON DOS SANTOS"]["situacao"] == "livre" and por_nome["JEFERSON DOS SANTOS"]["ferramentas"] == 0
     assert equipe["total"] == 3 and equipe["com_ferramenta"] == 1 and equipe["pendencias"] == 1
-    assert equipe["valor_total"] == 450.0 and equipe["sem_foto"] == 2
+    assert equipe["valor_total"] == 450.0 and equipe["sem_foto"] == 3  # sem foto de verdade (o avatar não conta)
     assert equipe["setores"] == ["ALMOXARIFADO", "SUPERVISOR", "ZELADOR"]
 
 
@@ -275,3 +276,27 @@ def test_usuarios_leva_para_a_equipe_e_o_menu_juntou_os_dois(app):
     fonte = (Path(__file__).resolve().parents[1] / "galint_flask" / "sidebar_navigation.py").read_text(encoding="utf-8")
     assert '_link_item("Equipe e Ferramentas", ferramentas_url' in fonte
     assert '_link_item("Usuários"' not in fonte and '"/usuarios"' in fonte
+
+
+def test_sem_escolha_vale_o_avatar_do_setor_depois_o_do_cargo(app):
+    """09/12/2026, print do JENIFER com "J" no círculo: "é para entrar o avatar aqui... coloca em todos os seus
+    respectivos avatares". Nada é gravado: o avatar automático vem do setor (depois do cargo)."""
+    from types import SimpleNamespace
+
+    padrao = Path(current_app.root_path) / "static" / "img" / "avatares"
+    for nome in ("SUPERVISOR", "OFICIAL_DE_MANUTENCAO", "TERCEIRIZADOS", "PISCINA", "ALMOXARIFADO"):
+        (padrao / f"{nome}.png").write_bytes(_png("teal", (256, 256)))
+    assert avatares.automatico("SUPERVISOR", "FINACEIRO") == "img/avatares/SUPERVISOR.png"  # a JENIFER
+    assert avatares.automatico("1/2 OFICIAL DE MANUTENÇÃO") == "img/avatares/OFICIAL_DE_MANUTENCAO.png"
+    assert avatares.automatico("Tercerizados", "BATEDOR") == "img/avatares/TERCEIRIZADOS.png"
+    assert avatares.automatico("SETOR QUALQUER", "piscina") == "img/avatares/PISCINA.png"  # pelo cargo
+    assert avatares.automatico("TI", "ADMINISTRADOR", admin=True) == "img/avatares/ALMOXARIFADO.png"
+    assert avatares.automatico("TI", "ADMINISTRADOR") is None and avatares.automatico(None, None) is None
+    pessoa = SimpleNamespace(avatar="", setor="ZELADOR", cargo="", is_admin=0)
+    assert avatares.do_usuario(pessoa) == "img/avatares/ZELADOR.png"
+    pessoa.avatar = "img/avatares/PISCINA.png"
+    assert avatares.do_usuario(pessoa) == "img/avatares/PISCINA.png"  # o escolhido manda
+    pessoa.avatar = "uploads/avatares/apagado.webp"
+    assert avatares.do_usuario(pessoa) == "img/avatares/ZELADOR.png"  # o escolhido sumiu: volta ao do setor
+    assert ToolCustodyService.get_employee_photo_path(MARIA) == "img/avatares/SUPERVISOR.png"
+

@@ -368,6 +368,14 @@ def avatares_galeria() -> list[dict[str, Any]]:
     ]
 
 
+@blueprint.app_template_global("avatar_automatico")
+def avatar_automatico(setor: Any = None, cargo: Any = None, admin: Any = False) -> str | None:
+    """O avatar do setor para quem não escolheu (a prévia do cadastro mostra este)."""
+    from ..services import avatares
+
+    return avatares.automatico(setor, cargo, admin)
+
+
 @blueprint.post("/avatares")
 @login_required
 def avatares_enviar():

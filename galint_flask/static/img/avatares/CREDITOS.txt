@@ -1,5 +1,6 @@
 Avatares padrão (09/12/2026): os 12 avatares por setor do usuário (zip "avatares_setores_transparentes" da Área de
-Trabalho), fundo transparente, reduzidos de 512 para 256 px. Um por setor do cadastro: ALMOXARIFADO, BOMBEIRO
+Trabalho), fundo transparente, recortados no busto (320 px do topo do original de 512, centrados) e reduzidos para
+256 px: no círculo pequeno a figura inteira deixava o rosto minúsculo. Um por setor do cadastro: ALMOXARIFADO, BOMBEIRO
 HIDRÁULICO, ENCARREGADO, GERENTE, OFICIAL DE ELÉTRICA, OFICIAL DE MANUTENÇÃO, PINTOR, PISCINA, SUPERVISOR, TÉCNICO CFTV,
 TERCEIRIZADOS e ZELADOR.
 Pedido do usuário: "lugar para entrar imagens de avatares quando o usuário não tiver foto". Os avatares que o

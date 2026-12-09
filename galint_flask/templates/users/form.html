@@ -64,7 +64,7 @@
             <div class="col-md-5">
                 <label class="form-label" for="photo-field">Foto{% if com_avatar %} ou avatar{% endif %}</label>
                 <div class="d-flex gap-2 align-items-center">
-                    {% if com_avatar %}{{ av.campo(usuario.avatar if usuario else '', (usuario.foto_real if usuario else '') or '', ((usuario.nome or '')[:2]|upper) if usuario else '', (usuario.setor if usuario else '') or '') }}{% endif %}
+                    {% if com_avatar %}{{ av.campo(usuario.avatar if usuario else '', (usuario.foto_real if usuario else '') or '', ((usuario.nome or '')[:2]|upper) if usuario else '', (usuario.setor if usuario else '') or '', avatar_automatico(usuario.setor, usuario.cargo, usuario.is_admin) if (usuario and avatar_automatico is defined) else '') }}{% endif %}
                     <input id="photo-field" class="form-control" type="file" name="photo" accept="image/png,image/jpeg,image/webp,image/gif">
                     {% if usuario and (usuario.foto_real if usuario.foto_real is defined else usuario.photo_path) %}
                     <div class="form-check text-nowrap mb-0"><input class="form-check-input" type="checkbox" id="remove-photo" name="remove_photo"><label class="form-check-label" for="remove-photo">Remover</label></div>
