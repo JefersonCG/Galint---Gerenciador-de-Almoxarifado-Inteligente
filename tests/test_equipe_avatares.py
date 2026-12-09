@@ -5,6 +5,7 @@ for escolhido" e "quando vou em usuários e clico em um usuário ele abre a pág
 isso. concentrar usuários e ferramentas em uma única página, altamente gerencial e dinâmica, que seja de fácil
 entendimento visual e sem excessos de verbosidade".
 """
+import re
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -257,6 +258,49 @@ def test_aba_equipe_renderiza_com_filtros_na_tela(app, monkeypatch, pode_gerir):
     assert ('title="Cadastro"' in html) is pode_gerir
     assert "Atrasadas" not in html  # a faixa antiga sai na aba Equipe
     assert 'name="busca"' not in html  # o formulário antigo (com Filtrar) não aparece
+
+
+def test_equipe_em_grupos_por_setor_com_as_pessoas_dentro(app, monkeypatch):
+    """09/12/2026: "preciso que crie grupo dos setores e colocar os funcionários dentro"."""
+    _ambiente_templates(app)
+    app.jinja_env.globals["avatar_automatico"] = lambda setor=None, cargo=None, admin=False: avatares.automatico(setor, cargo, admin)
+    monkeypatch.setattr(ferramentas_painel, "colaboradores", lambda **_kwargs: {"linhas": [], "grupos": [], "valor_total": 0, "bolsas": 0})
+    equipe = ferramentas_painel.equipe(employees=[])
+    resumo = {"colaboradores": 0, "ferramentas": 0, "alertas": 0, "devolucoes_hoje": 0, "reparo_abertos": 0, "perdas": 0,
+              "perdas_valor": 0, "reparo": {}}
+    with app.test_request_context("/ferramentas/?aba=colaboradores"):
+        html = app.jinja_env.get_template("ferramentas/index.html").render(
+            aba="colaboradores", resumo=resumo, pode_gerir=True, equipe=equipe,
+            filtros={"busca": "", "grupo": "todos", "custodia": "todos", "so_pendencias": False, "setor": "", "perfil": ""},
+            ex_colaboradores=[db.session.get(Usuario, "5001")], ex_ferramentas_por_matricula={},
+            current_user=SimpleNamespace(matricula=ADMIN, is_admin=True, is_authenticated=True),
+        )
+    grupos = re.findall(r'<tr class="eq-grupo" data-grupo="([^"]*)">', html)
+    assert sorted(grupos) == ["ALMOXARIFADO", "PINTOR", "SUPERVISOR", "ZELADOR"]  # um por setor (o ex-funcionário também)
+    assert 'src="/static/img/avatares/ZELADOR.png"' in html.split('data-grupo="ZELADOR"')[1].split("</tr>")[0]
+    assert html.count("<span data-g-pessoas></span>") == 4 and 'id="eq-todos"' in html
+    assert f'id="eq-{FELIPE}"' in html and 'data-setor="ZELADOR" data-cargo="ZELADOR"' in html  # o JS põe a linha no grupo
+    assert '<th data-ord="cargo">Função</th>' in html and '<td>FINANCEIRO</td>' in html  # o setor já está no grupo
+
+
+def test_salvar_o_cadastro_volta_para_a_equipe(app):
+    """09/12/2026, print do cadastro do AUGUSTO: "ao clicar em salvar voltar a pagina dos funcionários"."""
+    from flask_login import LoginManager
+
+    from galint_flask.views import users as users_view
+
+    app.register_blueprint(users_view.blueprint)
+    LoginManager(app).request_loader(lambda _request: db.session.get(Usuario, ADMIN))
+    client = app.test_client()
+    voltar = f"/controle-ferramentas/funcionario/{FELIPE}?aba=cadastro"
+    depois = f"/ferramentas/?aba=colaboradores#eq-{FELIPE}"
+    dados = {"nome": "FELIPE", "setor": "ZELADOR", "cargo": "ZELADOR", "voltar": voltar, "depois": depois}
+    salvo = client.post(f"/usuarios/{FELIPE}/editar", data={**dados, "is_standard": "1"})
+    assert salvo.status_code == 302 and salvo.headers["Location"].endswith(depois)
+    com_erro = client.post(f"/usuarios/{FELIPE}/editar", data=dados)  # sem perfil: fica no cadastro, com o aviso
+    assert com_erro.status_code == 302 and com_erro.headers["Location"].endswith(voltar)
+    fora = client.post(f"/usuarios/{FELIPE}/editar", data={**dados, "is_standard": "1", "depois": "//site.ruim/x"})
+    assert fora.headers["Location"].endswith(voltar)  # endereço de fora não vale
 
 
 def test_usuarios_leva_para_a_equipe_e_o_menu_juntou_os_dois(app):

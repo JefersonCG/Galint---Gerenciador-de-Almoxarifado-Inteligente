@@ -320,6 +320,8 @@
     {% set c = cadastro %}
     <form class="gf-panel" method="post" action="{{ url_for('users.update_user', matricula=c.matricula) }}" enctype="multipart/form-data">
         <input type="hidden" name="voltar" value="{{ url_for('tool_custody.employee_detail', matricula=c.matricula, aba='cadastro') }}">
+        {# 09/12/2026: "ao clicar em salvar voltar a pagina dos funcionários" (com erro, fica no cadastro) #}
+        {% if endpoint_exists('ferramentas.index') %}<input type="hidden" name="depois" value="{{ url_for('ferramentas.index', aba='colaboradores') }}#eq-{{ c.matricula }}">{% endif %}
         <div class="row">
             <div class="col-md-2">
                 <label class="form-label" for="cad-matricula">Matrícula</label>

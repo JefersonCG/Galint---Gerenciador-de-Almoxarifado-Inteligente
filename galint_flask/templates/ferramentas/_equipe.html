@@ -4,7 +4,11 @@
    Uma linha por pessoa ativa (com ou sem ferramenta), dados em services/ferramentas_painel.equipe. Os números do alto
    também filtram; busca, setor, situação e perfil filtram na hora, sem recarregar; o título da coluna ordena. O anel do
    avatar diz a situação: vermelho = pendência, âmbar = diária na mão, cor do tema = só permanente. A linha abre a
-   página do colaborador (ferramentas, custódia, perdas, movimentos e cadastro). #}
+   página do colaborador (ferramentas, custódia, perdas, movimentos e cadastro).
+   Depois, no mesmo dia: "preciso que crie grupo dos setores e colocar os funcionários dentro". Cada setor é um grupo
+   (cabeçalho com o avatar do setor, quantas pessoas, ferramentas, pendências e valor) e as pessoas ficam dentro. O
+   cabeçalho abre e fecha (lembrado no navegador); a busca abre os grupos. A coluna Setor virou Função. O Salvar do
+   cadastro volta para cá, com a pessoa destacada (#eq-<matrícula>). #}
 {% set q = equipe %}
 {% set f = filtros %}
 {% set colunas = 9 if pode_gerir else 8 %}
@@ -28,6 +32,15 @@
     .eq-acoes .btn { padding: 2px 7px; }
     .eq-perfil .gf-chip { margin: 1px 0; }
     .eq-ex td { background: #fdf2f2 !important; }
+    .eq-grupo td { background: var(--gf-soft) !important; cursor: pointer; user-select: none; padding-top: 6px !important; padding-bottom: 6px !important; border-top: 2px solid var(--gf-panel-line); }
+    .eq-grupo-cab { display: flex; align-items: center; gap: 10px; }
+    .eq-seta { transition: transform .15s ease; }
+    .eq-grupo.is-fechado .eq-seta { transform: rotate(-90deg); }
+    .eq-grupo-av { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); color: var(--gf-accent); }
+    .eq-grupo-nome { font-weight: 700; letter-spacing: .02em; }
+    .eq-grupo-resumo { margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap; font-size: .85rem; }
+    .eq-tabela tbody tr[data-url]:not(.eq-ex) td:first-child { padding-left: 24px; }
+    .eq-tabela tr.is-destaque td { background: color-mix(in srgb, var(--gf-accent) 18%, transparent) !important; transition: background 1.5s ease; }
 </style>
 
 <div class="gf-stats">
@@ -81,6 +94,7 @@
     </div>
     {% endif %}
     <span class="gf-muted align-self-center ms-auto" id="eq-contagem"></span>
+    <button class="btn btn-outline-secondary btn-sm align-self-center" type="button" id="eq-todos" title="Abrir ou fechar os grupos"><i class="bi bi-arrows-collapse"></i></button>
 </div>
 
 <div class="gf-panel p-0">
@@ -89,7 +103,7 @@
             <tr>
                 <th style="width: 48px"></th>
                 <th data-ord="nome">Colaborador</th>
-                <th data-ord="setor">Setor</th>
+                <th data-ord="cargo">Função</th>
                 {% if pode_gerir %}<th>Perfil</th>{% endif %}
                 <th data-ord="ferramentas" class="text-center">Ferramentas</th>
                 <th data-ord="pendencias" class="text-center">Pendências</th>
@@ -99,6 +113,27 @@
             </tr>
         </thead>
         <tbody id="eq-linhas">
+            {% set grupos = [] %}
+            {% for p in q.linhas %}{% if (p.setor or '') not in grupos %}{% set _ = grupos.append(p.setor or '') %}{% endif %}{% endfor %}
+            {% for colaborador in ex_colaboradores %}{% if (colaborador.setor or '') not in grupos %}{% set _ = grupos.append(colaborador.setor or '') %}{% endif %}{% endfor %}
+            {% for g in grupos %}
+            {% set g_av = avatar_automatico(g) if (g and avatar_automatico is defined) else None %}
+            <tr class="eq-grupo" data-grupo="{{ g }}">
+                <td colspan="{{ colunas }}">
+                    <div class="eq-grupo-cab">
+                        <i class="bi bi-chevron-down eq-seta"></i>
+                        {% if g_av %}<img class="eq-grupo-av" src="{{ url_for('static', filename=g_av) }}" alt="" loading="lazy">{% else %}<span class="eq-grupo-av"><i class="bi bi-people-fill"></i></span>{% endif %}
+                        <span class="eq-grupo-nome">{{ g or 'SEM SETOR' }}</span>
+                        <span class="gf-chip" title="Pessoas"><i class="bi bi-person"></i> <span data-g-pessoas></span></span>
+                        <span class="eq-grupo-resumo">
+                            <span title="Ferramentas"><i class="bi bi-tools"></i> <span data-g-ferr></span></span>
+                            <span class="gf-chip warn" data-g-pend-caixa title="Pendências" hidden><i class="bi bi-exclamation-circle"></i> <span data-g-pend></span></span>
+                            <strong data-g-valor></strong>
+                        </span>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
             {% for p in q.linhas %}
             {% set perfil = [] %}
             {% if p.admin %}{% set _ = perfil.append('admin') %}{% endif %}
@@ -108,15 +143,15 @@
             {% if p.envia_nf %}{% set _ = perfil.append('nf') %}{% endif %}
             {% if p.plantao %}{% set _ = perfil.append('plantao') %}{% endif %}
             {% if p.sem_foto %}{% set _ = perfil.append('semfoto') %}{% endif %}
-            <tr data-url="{{ url_for('tool_custody.employee_detail', matricula=p.matricula) }}" data-sit="{{ p.situacao }}"
+            <tr id="eq-{{ p.matricula }}" data-url="{{ url_for('tool_custody.employee_detail', matricula=p.matricula) }}" data-sit="{{ p.situacao }}"
                 data-busca="{{ (p.nome ~ ' ' ~ p.matricula ~ ' ' ~ p.cargo ~ ' ' ~ (p.bolsa or ''))|lower }}"
-                data-setor="{{ p.setor }}" data-perfil=" {{ perfil|join(' ') }} "
+                data-setor="{{ p.setor or '' }}" data-cargo="{{ p.cargo or '' }}" data-perfil=" {{ perfil|join(' ') }} "
                 data-nome="{{ p.nome|lower }}" data-ferramentas="{{ p.ferramentas }}" data-permanentes="{{ p.permanentes }}"
                 data-diarias="{{ p.diarias }}" data-pendencias="{{ p.pendencias }}" data-valor="{{ p.valor or 0 }}"
                 data-movimento="{{ p.ultimo_movimento_em or '' }}">
                 <td>{% if p.foto %}<img class="eq-av" src="{{ url_for('static', filename=p.foto) }}" alt="" loading="lazy">{% else %}<span class="eq-av">{{ p.iniciais }}</span>{% endif %}</td>
                 <td><strong>{{ p.nome }}</strong><div class="eq-sub">{{ p.matricula }}</div></td>
-                <td>{{ p.setor or '—' }}{% if p.cargo %}<div class="eq-sub">{{ p.cargo }}</div>{% endif %}</td>
+                <td>{{ p.cargo or '—' }}</td>
                 {% if pode_gerir %}
                 <td class="eq-perfil">
                     {% if p.admin %}<span class="gf-chip accent">Admin</span>{% endif %}
@@ -153,13 +188,13 @@
             {% set ex_ferramentas = ex_ferramentas_por_matricula.get(colaborador.matricula, {}) %}
             <tr class="eq-ex" hidden data-ex="1" data-url="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}"
                 data-busca="{{ (colaborador.nome ~ ' ' ~ colaborador.matricula ~ ' ' ~ (colaborador.setor or ''))|lower }}"
-                data-setor="{{ colaborador.setor or '' }}" data-perfil=" " data-nome="{{ colaborador.nome|lower }}"
+                data-setor="{{ colaborador.setor or '' }}" data-cargo="{{ colaborador.cargo or '' }}" data-perfil=" " data-nome="{{ colaborador.nome|lower }}"
                 data-ferramentas="{{ (ex_ferramentas.get('total_permanente', 0) or 0) + (ex_ferramentas.get('total_temporaria', 0) or 0) }}"
                 data-pendencias="{{ ex_ferramentas.get('alerts_count', 0) or 0 }}" data-valor="0"
                 data-movimento="{{ colaborador.excluido_em.isoformat() if colaborador.excluido_em else '' }}">
                 <td><span class="eq-av" style="background: var(--gf-danger)">X</span></td>
                 <td><strong class="text-danger">{{ colaborador.nome }}</strong><div class="eq-sub">{{ colaborador.matricula }} · ex-funcionário</div></td>
-                <td>{{ colaborador.setor or '—' }}</td>
+                <td>{{ colaborador.cargo or '—' }}</td>
                 {% if pode_gerir %}<td></td>{% endif %}
                 <td class="text-center eq-ferr">{{ ex_ferramentas.get('total_permanente', 0) }} · {{ ex_ferramentas.get('total_temporaria', 0) }}</td>
                 <td class="text-center">{% if ex_ferramentas.get('alerts_count') %}<span class="gf-chip warn">{{ ex_ferramentas.get('alerts_count') }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
@@ -177,7 +212,7 @@
 </div>
 
 <script>
-// Equipe (09/12/2026): filtros na hora, números do alto como filtro e ordem pelo título da coluna.
+// Equipe (09/12/2026): grupos por setor, filtros na hora, números do alto como filtro e ordem pelo título da coluna.
 (function () {
     const corpo = document.getElementById('eq-linhas');
     if (!corpo) return;
@@ -190,11 +225,30 @@
     const rodape = document.getElementById('eq-rodape');
     const valorEl = document.getElementById('eq-valor');
     const vazio = document.getElementById('eq-vazio');
+    const todos = document.getElementById('eq-todos');
     const cartoes = Array.from(document.querySelectorAll('.eq-stat[data-visao]'));
     const ativos = linhas.filter((l) => !l.dataset.ex).length;
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-    const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     situacao.value = document.getElementById('eq-filtros').dataset.visao || '';
+
+    // Os grupos em ordem alfabética; "SEM SETOR" por último.
+    const grupos = Array.from(corpo.querySelectorAll('tr.eq-grupo')).sort((a, b) => {
+        if (!a.dataset.grupo !== !b.dataset.grupo) return a.dataset.grupo ? -1 : 1;
+        return semAcento(a.dataset.grupo).localeCompare(semAcento(b.dataset.grupo), 'pt-BR');
+    });
+    const CHAVE = 'galint.equipe.grupos.fechados';
+    let fechados;
+    try { fechados = new Set(JSON.parse(localStorage.getItem(CHAVE) || '[]')); } catch (e) { fechados = new Set(); }
+    const guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(Array.from(fechados))); } catch (e) { /* sem localStorage: só nesta visita */ } };
+    const grupoDe = (l) => l.dataset.setor || '';
+
+    function arrumar() {
+        grupos.forEach((cab) => {
+            corpo.insertBefore(cab, vazio);
+            linhas.forEach((l) => { if (grupoDe(l) === cab.dataset.grupo) corpo.insertBefore(l, vazio); });
+        });
+    }
 
     function passa(l) {
         const sit = situacao.value;
@@ -213,13 +267,39 @@
     }
 
     function filtrar() {
+        const buscando = Boolean(semAcento(busca.value).trim());  // a busca abre os grupos
+        const somas = new Map();
         let visiveis = 0;
         let valor = 0;
         linhas.forEach((l) => {
             const ok = passa(l);
-            l.hidden = !ok;
-            if (ok) { visiveis += 1; valor += Number(l.dataset.valor || 0); }
+            const g = grupoDe(l);
+            l.hidden = !ok || (fechados.has(g) && !buscando);
+            if (!ok) return;
+            visiveis += 1;
+            valor += Number(l.dataset.valor || 0);
+            const s = somas.get(g) || { pessoas: 0, ferramentas: 0, pendencias: 0, valor: 0 };
+            s.pessoas += 1;
+            s.ferramentas += Number(l.dataset.ferramentas || 0);
+            s.pendencias += Number(l.dataset.pendencias || 0);
+            s.valor += Number(l.dataset.valor || 0);
+            somas.set(g, s);
         });
+        let algumAberto = false;
+        grupos.forEach((cab) => {
+            const s = somas.get(cab.dataset.grupo);
+            const fechado = fechados.has(cab.dataset.grupo) && !buscando;
+            cab.hidden = !s;
+            cab.classList.toggle('is-fechado', fechado);
+            if (!s) return;
+            if (!fechado) algumAberto = true;
+            cab.querySelector('[data-g-pessoas]').textContent = s.pessoas;
+            cab.querySelector('[data-g-ferr]').textContent = s.ferramentas;
+            cab.querySelector('[data-g-pend]').textContent = s.pendencias;
+            cab.querySelector('[data-g-pend-caixa]').hidden = !s.pendencias;
+            cab.querySelector('[data-g-valor]').textContent = s.valor ? moeda.format(s.valor) : '';
+        });
+        if (todos) todos.querySelector('i').className = algumAberto ? 'bi bi-arrows-collapse' : 'bi bi-arrows-expand';
         vazio.hidden = visiveis > 0;
         contagem.textContent = visiveis + ' de ' + ativos;
         rodape.textContent = visiveis + (visiveis === 1 ? ' pessoa' : ' pessoas');
@@ -238,9 +318,10 @@
 
     let ordem = { chave: null, sobe: true };
     function ordenar(chave) {
-        ordem = { chave, sobe: ordem.chave === chave ? !ordem.sobe : chave === 'nome' || chave === 'setor' };
+        const texto = chave === 'nome' || chave === 'cargo';
+        ordem = { chave, sobe: ordem.chave === chave ? !ordem.sobe : texto };
         const valor = (l) => {
-            if (chave === 'nome' || chave === 'setor') return semAcento(l.dataset[chave]);
+            if (texto) return semAcento(l.dataset[chave]);
             if (chave === 'movimento') return l.dataset.movimento || '';
             return Number(l.dataset[chave] || 0);
         };
@@ -251,7 +332,7 @@
             if (va === vb) return semAcento(a.dataset.nome).localeCompare(semAcento(b.dataset.nome), 'pt-BR');
             return (va < vb ? -1 : 1) * (ordem.sobe ? 1 : -1);
         });
-        linhas.forEach((l) => corpo.insertBefore(l, vazio));
+        arrumar();
         document.querySelectorAll('.eq-tabela th[data-ord]').forEach((th) => {
             th.classList.toggle('is-asc', th.dataset.ord === chave && ordem.sobe);
             th.classList.toggle('is-desc', th.dataset.ord === chave && !ordem.sobe);
@@ -265,10 +346,37 @@
         filtrar();
     }));
     document.querySelectorAll('.eq-tabela th[data-ord]').forEach((th) => th.addEventListener('click', () => ordenar(th.dataset.ord)));
+    grupos.forEach((cab) => cab.addEventListener('click', () => {
+        const g = cab.dataset.grupo;
+        if (fechados.has(g)) fechados.delete(g); else fechados.add(g);
+        guardar();
+        filtrar();
+    }));
+    if (todos) todos.addEventListener('click', () => {
+        const visiveis = grupos.filter((cab) => !cab.hidden).map((cab) => cab.dataset.grupo);
+        const fechar = visiveis.some((g) => !fechados.has(g));
+        visiveis.forEach((g) => { if (fechar) fechados.add(g); else fechados.delete(g); });
+        guardar();
+        filtrar();
+    });
     linhas.forEach((l) => l.addEventListener('click', (ev) => {
         if (ev.target.closest('a, button')) return;
         window.location.href = l.dataset.url;
     }));
+    arrumar();
     filtrar();
+
+    // Volta do Salvar do cadastro (#eq-<matrícula>): abre o grupo da pessoa e destaca a linha.
+    const alvo = window.location.hash.startsWith('#eq-') ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
+    if (alvo && alvo.dataset.url) {
+        if (fechados.delete(grupoDe(alvo))) guardar();
+        filtrar();
+        if (!alvo.hidden) {
+            alvo.scrollIntoView({ block: 'center' });
+            alvo.classList.add('is-destaque');
+            setTimeout(() => alvo.classList.remove('is-destaque'), 2500);
+        }
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
 })();
 </script>

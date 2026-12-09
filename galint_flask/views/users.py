@@ -296,9 +296,9 @@ def create_user():
     return redirect(url_for("users.list_users"))
 
 
-def _voltar_seguro(padrao: str) -> str:
+def _voltar_seguro(padrao: str, campo: str = "voltar") -> str:
     """Volta para a página que mandou o formulário (a do colaborador), só se for endereço deste sistema."""
-    destino = (request.form.get("voltar") or "").strip()
+    destino = (request.form.get(campo) or "").strip()
     if destino.startswith("/") and not destino.startswith("//"):
         return destino
     return padrao
@@ -345,7 +345,8 @@ def update_user(matricula: str):
     except ValueError as exc:
         flash(str(exc), "danger")
         return redirect(formulario)
-    return redirect(_voltar_seguro(url_for("users.list_users")))
+    # 09/12/2026: salvo, o cadastro do colaborador volta para a lista da Equipe ("depois"); sem ele, para quem mandou.
+    return redirect(_voltar_seguro(_voltar_seguro(url_for("users.list_users")), campo="depois"))
 
 
 @blueprint.get("/matricula-sugerida")
