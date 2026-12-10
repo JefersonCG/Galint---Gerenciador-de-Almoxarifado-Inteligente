@@ -2728,6 +2728,10 @@
 {% if not shared_view %}
 {% block scripts %}
 {{ super() }}
+{% if visita_de_cortesia|default(false) %}{# Upload NF (09/12/2026): a tela de boas-vindas depois do envio, uma vez só #}
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209-fila') }}"></script>
+<script>window.GalintNfUpload && window.GalintNfUpload.boasVindas();</script>
+{% endif %}
 <script src="https://cdn.jsdelivr.net/npm/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
 
 <script>

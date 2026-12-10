@@ -196,6 +196,32 @@ def test_senha_guardada_so_entra_sozinha_com_o_digitavel_aberto():
     assert "window.clearTimeout(autoLoginTimer)" in troca and "scheduleAutoLogin()" in troca
 
 
+def test_upload_nf_agradece_e_abre_o_painel_com_as_boas_vindas():
+    """09/12/2026: "ao finalizar o último ele manda a mensagem de agradecimento e abre o dashboard, com um modal de tela
+    de boas vindas". Antes abria Documentos Fiscais."""
+    from pathlib import Path
+
+    import galint_flask
+
+    tela, _ = _template_environment()
+    tela.jinja_env.globals["endpoint_exists"] = lambda nome: True
+    with tela.test_request_context("/auth/login"):
+        html = tela.jinja_env.get_template("auth/login.html").render()
+    assert 'data-painel="/dashboard.index"' in html
+    envio = html.split("window.GalintNfUpload.enviar(campo.files, {")[1].split("\n        });")[0]
+    assert "nome: sessao.nome" in envio
+    assert "window.GalintNfUpload.guardarBoasVindas({ nome: sessao.nome, ate: sessao.ate, resumo });" in envio
+    assert "window.location.href = caixa.dataset.painel || sessao.destino;" in envio
+    assert "sessao.ate = Date.now() + 30 * 60 * 1000;" in html
+
+    # O painel mostra a tela de boas-vindas só na visita do Upload NF (e o modelo continua compilando).
+    painel = (Path(galint_flask.__file__).parent / "templates/dashboard/index.html").read_text(encoding="utf-8-sig")
+    tela.jinja_env.parse(painel)
+    scripts = painel.split("{% block scripts %}")[1]
+    inicio = scripts.index("{% if visita_de_cortesia|default(false) %}")
+    assert inicio < scripts.index("window.GalintNfUpload.boasVindas()") < scripts.index("{% endif %}", inicio)
+
+
 def test_login_page_without_the_qr_route_keeps_the_html_balanced():
     """Modelo copiado antes de religar (o servidor ainda sem /auth/qr/novo): o QR some inteiro, sem </div> sobrando."""
     tela, chamados = _template_environment()

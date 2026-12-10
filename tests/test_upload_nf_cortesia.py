@@ -224,6 +224,23 @@ def test_ler_nf_lista_as_lancadas_e_uploads_nfs_as_que_esperam(app):
     assert client.get("/nf/leitura/uploads").status_code == 403
 
 
+def test_fila_de_envio_mostra_tamanho_velocidade_e_tempo_e_agradece_pelo_nome(app):
+    """09/12/2026, print de um programa de download: "um modal, bem estiloso com barras de progressão no estilo desse
+    print. com a fila de NF subindo com contagem, contagem de minutos, tamanho do arquivo, velocidade de upload.... e ao
+    finalizar o último ele manda a mensagem de agradecimento"."""
+    import galint_flask
+
+    client = app.test_client()
+    _como(client, MARIA)
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert 'nome: "MARIA DA SILVA"' in html and "aoTerminar: () => window.location.reload()" in html  # na aba, recarrega
+    script = (Path(galint_flask.__file__).parent / "static/js/nf-upload.js").read_text(encoding="utf-8")
+    for texto in ("'ARQUIVO'", "'TAMANHO'", "'ENVIADO'", "'VELOCIDADE'", "'PROGRESSO'", "'FALTA'", "'NA FILA'", "'NF ', el('b'",
+                  "bi bi-stopwatch", "`OBRIGADO, ${nome}!`", "'BOAS-VINDAS'", "🐢",
+                  "window.GalintNfUpload = { enviar, guardarBoasVindas, boasVindas };"):
+        assert texto in script, texto
+
+
 def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
     """09/12/2026: "coloque aqui a imagem das NF digitalizadas e clicaveis. e remove o botão Ver NF"."""
     from PIL import Image

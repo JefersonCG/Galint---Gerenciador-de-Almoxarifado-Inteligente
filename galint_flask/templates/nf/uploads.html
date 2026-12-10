@@ -101,17 +101,21 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209') }}"></script>
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209-fila') }}"></script>
 <script>
 (function () {
-    // ENVIAR: a tartaruga sobe os PDFs e a lista recarrega no fim.
+    // ENVIAR: a fila sobe os PDFs (tamanho, velocidade, tempo), agradece e a lista recarrega no fim.
     const form = document.getElementById('nfUploadForm');
     if (form) {
         form.addEventListener('submit', (evento) => {
             evento.preventDefault();
             const campo = form.querySelector('input[type="file"]');
             if (!campo.files.length) return;
-            window.GalintNfUpload.enviar(campo.files, { url: form.dataset.url, aoTerminar: () => window.location.reload() });
+            window.GalintNfUpload.enviar(campo.files, {
+                url: form.dataset.url,
+                nome: {{ (current_user.nome if current_user and current_user.is_authenticated else '')|tojson }},
+                aoTerminar: () => window.location.reload(),
+            });
         });
     }
     // Enquanto houver NF sendo lida, pergunta a situação a cada 4 s e recarrega quando alguma terminar.

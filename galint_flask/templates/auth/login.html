@@ -1157,7 +1157,7 @@
             <div class="login-qr-aviso" role="status"></div>
         </div>{% endif %}
         {% if endpoint_exists('auth.cortesia_entrar') and endpoint_exists('nf_leitura.uploads_arquivo') %}
-        <div class="login-upload" id="login-upload" data-entrar="{{ url_for('auth.cortesia_entrar') }}">
+        <div class="login-upload" id="login-upload" data-entrar="{{ url_for('auth.cortesia_entrar') }}"{% if endpoint_exists('dashboard.index') %} data-painel="{{ url_for('dashboard.index') }}"{% endif %}>
             <div class="login-upload-topo">UPLOAD NF</div>
             <form id="login-upload-nome" autocomplete="off">
                 <input class="form-control" name="nome" placeholder="NOME" maxlength="80" autocomplete="off" aria-label="Nome" required>
@@ -1978,10 +1978,10 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 })();
 </script>
-<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209') }}"></script>
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209-fila') }}"></script>
 <script>
 // Upload NF (09/12/2026, services/cortesia_nf.py): o nome de quem tem "Pode enviar NF" abre a visita de cortesia; os PDFs
-// sobem com a tartaruga para Uploads NFs e, no fim, abre Documentos Fiscais para olhar (sem alterar nada).
+// sobem na fila (com a tartaruga) para Uploads NFs e, no fim, abre o painel com as boas-vindas (só para olhar).
 (function () {
     const caixa = document.getElementById('login-upload');
     if (!caixa || !window.GalintNfUpload) {
@@ -2019,6 +2019,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 return;
             }
             sessao = dados;
+            sessao.ate = Date.now() + 30 * 60 * 1000; // a visita dura 30 min (cortesia_nf.DURACAO)
             formNome.hidden = true;
             formArquivos.hidden = false;
             formArquivos.querySelector('.login-upload-ola').textContent = dados.nome;
@@ -2036,9 +2037,15 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!sessao || !campo.files.length) {
             return;
         }
+        // 09/12/2026: "ao finalizar o último ele manda a mensagem de agradecimento e abre o dashboard, com um modal de
+        // tela de boas vindas" (o painel chama GalintNfUpload.boasVindas()).
         window.GalintNfUpload.enviar(campo.files, {
             url: sessao.enviar,
-            aoTerminar: () => { window.location.href = sessao.destino; },
+            nome: sessao.nome,
+            aoTerminar: (resumo) => {
+                window.GalintNfUpload.guardarBoasVindas({ nome: sessao.nome, ate: sessao.ate, resumo });
+                window.location.href = caixa.dataset.painel || sessao.destino;
+            },
         });
     });
 })();
