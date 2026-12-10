@@ -340,12 +340,30 @@ def test_pdf_with_several_nfs_becomes_one_reading_per_nf(client):
     assert [(r.numero_documento, r.status) for r in leituras] == [("12345", "lida"), ("12346", "lida"), ("12347", "lida")]
     assert leituras[1].arquivo_nome == "MERCADO LIVRE R$ 955,12 · NF 12346.pdf"
     assert all(len(pdfium.PdfDocument(reading_file_path(r).read_bytes())) == 1 for r in leituras)
+    # 09/12/2026: parte sem a hora do PDFium (senão os bytes mudam a cada segundo e o reenvio não é reconhecido)
+    assert all(b"/CreationDate(D:20000101000000" in reading_file_path(r).read_bytes() for r in leituras)
 
     client.post(f"/nf/leitura/{leituras[0].id}/lancar", data=_launch_form(leituras[0]))
-    _enviar(client, data, "MERCADO LIVRE R$ 955,12.pdf")  # o mesmo PDF de novo
-    assert any(m == "NF 12345 já consta no sistema." for m in _flashes(client))
-    assert NFLeitura.query.filter_by(status="lida").count() == 2
+    _enviar(client, data, "MERCADO LIVRE R$ 955,12.pdf")  # o mesmo PDF de novo: nenhuma parte entra
+    aviso = _flashes(client)[-1]
+    assert aviso.startswith("NF 12345 já consta no sistema. ")
+    assert "NF 12346 (enviada em " in aviso and "NF 12347 (enviada em " in aviso and "pronta para conferir" in aviso
+    assert NFLeitura.query.count() == 3 and NFLeitura.query.filter_by(status="lida").count() == 2
     assert DocumentoEntradaEstoque.query.count() == 1
+
+
+def test_reenvio_de_pdf_com_varias_nfs_e_reconhecido_em_outro_segundo():
+    """09/12/2026: o teste acima falhava às vezes. O PDFium carimbava a hora (em segundos) em cada parte: no mesmo
+    segundo o reenvio era reconhecido; no seguinte, as partes entravam de novo e só viravam "duplicada" depois de
+    lidas."""
+    import time
+
+    from galint_flask.services import nf_ocr
+
+    data = _pdf_de_varias_nfs(12345, 12346)
+    antes = [parte["data"] for parte in nf_ocr.split_pdf_by_access_key(data)]
+    time.sleep(1.05)  # o PDFium usa o relógio do sistema: passa para o segundo seguinte
+    assert [parte["data"] for parte in nf_ocr.split_pdf_by_access_key(data)] == antes
 
 
 def test_scanned_pdf_with_several_nfs_is_split_while_reading(client, monkeypatch):

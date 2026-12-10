@@ -490,6 +490,17 @@ def read_pdf(data: bytes) -> ReadResult:
 
 
 MAX_SPLIT_PAGES = 80
+# O PDFium carimba a hora (em segundos) em todo PDF novo. Com ela, a mesma parte saía com bytes diferentes a cada
+# envio, e a checagem de "mesmo arquivo" (SHA-256, nf_leitura_service.mesmo_arquivo) não reconhecia o reenvio de um
+# PDF com várias NFs: as partes entravam de novo e só viravam "duplicada" depois de lidas (achado de 09/12/2026, por
+# um teste que falhava só quando o 2º envio caía em outro segundo).
+_DATA_DE_CRIACAO = re.compile(rb"/CreationDate\s*\(D:\d{14}")
+_DATA_FIXA = b"20000101000000"
+
+
+def _sem_hora_de_criacao(data: bytes) -> bytes:
+    """Data fixa no lugar da hora do PDFium, com o mesmo número de bytes (a tabela xref continua certa)."""
+    return _DATA_DE_CRIACAO.sub(lambda achado: achado.group(0)[: -len(_DATA_FIXA)] + _DATA_FIXA, data, count=1)
 
 
 def split_pdf_by_access_key(data: bytes) -> list[dict[str, Any]] | None:
@@ -527,7 +538,7 @@ def split_pdf_by_access_key(data: bytes) -> list[dict[str, Any]] | None:
                 part.import_pages(document, pages=group["paginas"])
                 buffer = io.BytesIO()
                 part.save(buffer)
-                group["data"] = buffer.getvalue()
+                group["data"] = _sem_hora_de_criacao(buffer.getvalue())
             finally:
                 part.close()
         return groups
