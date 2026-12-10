@@ -252,7 +252,7 @@ def test_aba_equipe_renderiza_com_filtros_na_tela(app, monkeypatch, pode_gerir):
     assert "Equipe <span class=\"gf-chip\">3</span>" in html
     assert html.count('data-url="/tool_custody.employee_detail"') == 4  # 3 ativos + o ex-funcionário (escondido)
     assert 'data-visao="pendencia"' in html and 'id="eq-filtros" data-visao="pendencia"' in html
-    assert "Ex-funcionários (1)" in html and 'class="eq-ex" hidden' in html
+    assert "Ex-funcionários (1)" in html and 'class="eq-pessoa eq-ex" hidden' in html
     assert ("Novo usuário" in html) is pode_gerir
     assert ('id="eq-perfil"' in html) is pode_gerir
     assert ('title="Cadastro"' in html) is pode_gerir
@@ -275,12 +275,19 @@ def test_equipe_em_grupos_por_setor_com_as_pessoas_dentro(app, monkeypatch):
             ex_colaboradores=[db.session.get(Usuario, "5001")], ex_ferramentas_por_matricula={},
             current_user=SimpleNamespace(matricula=ADMIN, is_admin=True, is_authenticated=True),
         )
-    grupos = re.findall(r'<tr class="eq-grupo" data-grupo="([^"]*)">', html)
-    assert sorted(grupos) == ["ALMOXARIFADO", "PINTOR", "SUPERVISOR", "ZELADOR"]  # um por setor (o ex-funcionário também)
-    assert 'src="/static/img/avatares/ZELADOR.png"' in html.split('data-grupo="ZELADOR"')[1].split("</tr>")[0]
-    assert html.count("<span data-g-pessoas></span>") == 4 and 'id="eq-todos"' in html
-    assert f'id="eq-{FELIPE}"' in html and 'data-setor="ZELADOR" data-cargo="ZELADOR"' in html  # o JS põe a linha no grupo
-    assert '<th data-ord="cargo">Função</th>' in html and '<td>FINANCEIRO</td>' in html  # o setor já está no grupo
+    # 09/12/2026, depois: "crie cards elaborados para os setores e dentro dos cards os funcionários".
+    grupos = re.findall(r'<section class="eq-setor" data-grupo="([^"]*)">', html)
+    assert sorted(grupos) == ["ALMOXARIFADO", "PINTOR", "SUPERVISOR", "ZELADOR"]  # um card por setor (o ex-funcionário também)
+    zelador = html.split('data-grupo="ZELADOR"')[1].split("</section>")[0]
+    assert 'src="/static/img/avatares/ZELADOR.png"' in zelador.split("</header>")[0]  # avatar do setor no cabeçalho
+    assert f'id="eq-{FELIPE}"' in zelador  # a pessoa já vem dentro do card do setor dela
+    assert 'data-setor="ZELADOR" data-cargo="ZELADOR"' in zelador
+    for marca in ("data-g-pessoas", "data-g-com", "data-g-valor", "data-g-ferr", "data-g-perm", "data-g-diar", "data-g-pend",
+                  'class="eq-barra"', 'data-leg="pendencia"', 'data-leg="livre"'):
+        assert html.count(marca) >= 4, marca
+    assert 'id="eq-todos"' in html and 'id="eq-ordem"' in html and '<th ' not in html.split('id="eq-setores"')[1]
+    assert '<div class="eq-funcao" title="Função">FINANCEIRO</div>' in html  # o setor já está no card
+    assert 'class="eq-pessoa eq-ex" hidden data-ex="1"' in html.split('data-grupo="PINTOR"')[1].split("</section>")[0]
 
 
 def test_avatares_v3_dois_por_setor_e_o_primeiro_e_o_automatico(app):

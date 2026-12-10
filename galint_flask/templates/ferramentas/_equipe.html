@@ -8,39 +8,93 @@
    Depois, no mesmo dia: "preciso que crie grupo dos setores e colocar os funcionários dentro". Cada setor é um grupo
    (cabeçalho com o avatar do setor, quantas pessoas, ferramentas, pendências e valor) e as pessoas ficam dentro. O
    cabeçalho abre e fecha (lembrado no navegador); a busca abre os grupos. A coluna Setor virou Função. O Salvar do
-   cadastro volta para cá, com a pessoa destacada (#eq-<matrícula>). #}
+   cadastro volta para cá, com a pessoa destacada (#eq-<matrícula>).
+   Ainda em 09/12/2026, com o print da Equipe: "crie cards elaborados para os setores e dentro dos cards os
+   funcionários". Cada setor é um card (avatar, pessoas, com ferramenta, valor em posse, ferramentas, permanentes,
+   diárias, pendências e uma barra de quantas pessoas estão em cada situação, com a legenda em texto) e cada pessoa um
+   card dentro dele. A ordem (nome, pendências, ferramentas, valor, movimento) vale para as pessoas e para os setores. #}
 {% set q = equipe %}
 {% set f = filtros %}
-{% set colunas = 9 if pode_gerir else 8 %}
 {% set visao_inicial = 'pendencia' if f.so_pendencias else ({'permanente': 'permanente', 'diaria': 'diaria'}.get(f.custodia, '')) %}
 <style>
     .eq-stat { border: 0; text-align: left; font: inherit; cursor: pointer; }
     .eq-stat.is-on { background: var(--gf-soft); box-shadow: inset 0 -3px 0 var(--gf-accent); }
-    .eq-av { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; background: var(--gf-accent); color: var(--gf-on-accent); box-shadow: 0 0 0 2px var(--gf-panel, #fff), 0 0 0 4px var(--eq-anel, transparent); }
+    /* Situação da pessoa: vermelho = pendência, âmbar = diária na mão, cor do tema = só permanente, cinza = sem ferramenta. */
+    [data-sit="pendencia"] { --eq-anel: var(--gf-danger); }
+    [data-sit="diaria"] { --eq-anel: var(--gf-warn); }
+    [data-sit="permanente"] { --eq-anel: var(--gf-accent); }
+    [data-sit="livre"] { --eq-anel: #cbd5e1; }
+    .eq-av { width: 56px; height: 56px; flex: 0 0 56px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 0.78rem; font-weight: 700; background: var(--gf-accent); color: var(--gf-on-accent); box-shadow: 0 0 0 2px var(--gf-panel, #fff), 0 0 0 4px var(--eq-anel, transparent); }
     img.eq-av { background: color-mix(in srgb, var(--gf-accent) 14%, #fff); }
-    .eq-tabela tr[data-sit="pendencia"] { --eq-anel: var(--gf-danger); }
-    .eq-tabela tr[data-sit="diaria"] { --eq-anel: var(--gf-warn); }
-    .eq-tabela tr[data-sit="permanente"] { --eq-anel: var(--gf-accent); }
-    .eq-tabela tbody tr[data-url] { cursor: pointer; }
-    .eq-tabela th[data-ord] { cursor: pointer; user-select: none; white-space: nowrap; }
-    .eq-tabela th.is-asc::after { content: " ▲"; font-size: 0.6rem; }
-    .eq-tabela th.is-desc::after { content: " ▼"; font-size: 0.6rem; }
     .eq-sub { font-size: 0.74rem; color: var(--gf-label); line-height: 1.2; }
-    .eq-ferr { white-space: nowrap; }
-    .eq-ferr i { opacity: 0.6; }
-    .eq-acoes { white-space: nowrap; text-align: right; }
+
+    /* Card do setor (09/12/2026: "crie cards elaborados para os setores e dentro dos cards os funcionários"). */
+    .eq-setores { display: flex; flex-direction: column; gap: 14px; }
+    .eq-setor { background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 4px 14px rgba(15, 23, 42, .04); }
+    .eq-setor-cab { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 14px 18px 12px; cursor: pointer; user-select: none;
+        background: linear-gradient(90deg, color-mix(in srgb, var(--gf-accent) 9%, var(--gf-panel)) 0%, var(--gf-panel) 70%); border-bottom: 1px solid var(--gf-panel-line); }
+    .eq-setor-cab:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: -2px; }
+    .eq-setor-av { grid-row: span 2; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem;
+        background: color-mix(in srgb, var(--gf-accent) 14%, #fff); color: var(--gf-accent); box-shadow: 0 0 0 3px var(--gf-panel), 0 0 0 5px color-mix(in srgb, var(--gf-accent) 35%, transparent); }
+    .eq-setor-nome { font-size: 1.05rem; font-weight: 800; letter-spacing: .02em; color: var(--gf-text); line-height: 1.15; }
+    .eq-setor-sub { font-size: .8rem; color: var(--gf-label); }
+    .eq-setor-valor { grid-row: span 2; text-align: right; display: flex; align-items: center; gap: 14px; }
+    .eq-setor-valor small { display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--gf-label); }
+    .eq-setor-valor strong { font-size: 1.25rem; font-weight: 800; color: var(--gf-text); white-space: nowrap; }
+    .eq-seta { font-size: 1rem; color: var(--gf-label); transition: transform .15s ease; }
+    .eq-setor.is-fechado .eq-seta { transform: rotate(-90deg); }
+    .eq-setor.is-fechado .eq-setor-corpo { display: none; }
+    .eq-setor.is-fechado .eq-setor-cab { border-bottom: 0; }
+    .eq-kpis { display: flex; flex-wrap: wrap; gap: 6px; }
+    .eq-kpi { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: .78rem; background: var(--gf-soft); border: 1px solid var(--gf-panel-line); color: var(--gf-text); white-space: nowrap; }
+    .eq-kpi i { opacity: .65; }
+    .eq-kpi strong { font-weight: 700; }
+    .eq-kpi.is-warn { background: #fff5e0; border-color: #f1dca4; color: #7a4d00; }
+    .eq-comp { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+    .eq-barra { display: flex; gap: 2px; height: 8px; flex: 1 1 220px; max-width: 360px; border-radius: 4px; overflow: hidden; background: var(--gf-soft); }
+    .eq-barra span { display: block; height: 100%; min-width: 0; transition: width .2s ease; }
+    .eq-barra span[data-c="pendencia"], .eq-leg i[data-c="pendencia"] { background: var(--gf-danger); }
+    .eq-barra span[data-c="diaria"], .eq-leg i[data-c="diaria"] { background: var(--gf-warn); }
+    .eq-barra span[data-c="permanente"], .eq-leg i[data-c="permanente"] { background: var(--gf-accent); }
+    .eq-barra span[data-c="livre"], .eq-leg i[data-c="livre"] { background: #cbd5e1; }
+    .eq-leg { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; color: var(--gf-label); white-space: nowrap; }
+    .eq-leg i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .eq-leg strong { color: var(--gf-text); }
+
+    /* Pessoas dentro do setor. */
+    .eq-setor-corpo { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; padding: 14px; background: color-mix(in srgb, var(--gf-soft) 60%, var(--gf-panel)); }
+    .eq-pessoa { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px 10px; background: var(--gf-panel); border: 1px solid var(--gf-panel-line); border-radius: 10px; cursor: pointer;
+        border-top: 3px solid var(--eq-anel, var(--gf-panel-line)); transition: box-shadow .15s ease, transform .15s ease; }
+    .eq-pessoa:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, .10); transform: translateY(-1px); }
+    .eq-pessoa:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: 2px; }
+    .eq-pessoa-topo { display: flex; gap: 12px; align-items: center; min-width: 0; }
+    .eq-pessoa-id { min-width: 0; }
+    .eq-pessoa-nome { font-weight: 800; font-size: .92rem; color: var(--gf-text); line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+    .eq-funcao { font-size: .76rem; color: var(--gf-text); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .eq-perfil { display: flex; flex-wrap: wrap; gap: 4px; }
+    .eq-perfil .gf-chip { font-size: .68rem; padding: 1px 7px; }
+    .eq-metricas { display: grid; grid-template-columns: repeat(3, auto) 1fr; gap: 6px; align-items: stretch; }
+    .eq-met { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 8px; background: var(--gf-soft); min-width: 46px; }
+    .eq-met small { font-size: .62rem; text-transform: uppercase; letter-spacing: .05em; color: var(--gf-label); white-space: nowrap; }
+    .eq-met strong { font-size: .95rem; font-weight: 800; color: var(--gf-text); line-height: 1.1; }
+    .eq-met strong i { font-size: .8rem; opacity: .55; margin-right: 2px; }
+    .eq-met .gf-chip { font-size: .62rem; padding: 0 5px; vertical-align: middle; }
+    .eq-met.is-warn { background: #fff5e0; } .eq-met.is-warn strong, .eq-met.is-warn small { color: #7a4d00; }
+    .eq-met.eq-met-valor { align-items: flex-end; background: transparent; padding-right: 0; }
+    .eq-met.eq-met-valor strong { font-size: 1rem; white-space: nowrap; }
+    .eq-livre { font-size: .78rem; color: var(--gf-label); padding: 6px 10px; border-radius: 8px; background: var(--gf-soft); text-align: center; }
+    .eq-pessoa-pe { display: flex; align-items: center; gap: 6px; border-top: 1px dashed var(--gf-panel-line); padding-top: 8px; margin-top: auto; }
+    .eq-mov { font-size: .72rem; color: var(--gf-label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .eq-acoes { margin-left: auto; display: flex; gap: 4px; white-space: nowrap; }
     .eq-acoes .btn { padding: 2px 7px; }
-    .eq-perfil .gf-chip { margin: 1px 0; }
-    .eq-ex td { background: #fdf2f2 !important; }
-    .eq-grupo td { background: var(--gf-soft) !important; cursor: pointer; user-select: none; padding-top: 6px !important; padding-bottom: 6px !important; border-top: 2px solid var(--gf-panel-line); }
-    .eq-grupo-cab { display: flex; align-items: center; gap: 10px; }
-    .eq-seta { transition: transform .15s ease; }
-    .eq-grupo.is-fechado .eq-seta { transform: rotate(-90deg); }
-    .eq-grupo-av { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--gf-accent) 14%, #fff); color: var(--gf-accent); }
-    .eq-grupo-nome { font-weight: 700; letter-spacing: .02em; }
-    .eq-grupo-resumo { margin-left: auto; display: flex; align-items: center; gap: 16px; white-space: nowrap; font-size: .85rem; }
-    .eq-tabela tbody tr[data-url]:not(.eq-ex) td:first-child { padding-left: 24px; }
-    .eq-tabela tr.is-destaque td { background: color-mix(in srgb, var(--gf-accent) 18%, transparent) !important; transition: background 1.5s ease; }
+    .eq-pessoa.eq-ex { background: #fdf2f2; --eq-anel: var(--gf-danger); }
+    .eq-pessoa.is-destaque { box-shadow: 0 0 0 3px color-mix(in srgb, var(--gf-accent) 55%, transparent); transition: box-shadow 1.5s ease; }
+    .eq-resumo { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px 0; color: var(--gf-label); }
+    @media (max-width: 640px) {
+        .eq-setor-cab { grid-template-columns: auto 1fr; }
+        .eq-setor-valor { grid-row: auto; grid-column: 1 / -1; justify-content: space-between; text-align: left; }
+        .eq-comp { grid-column: 1 / -1; }
+    }
 </style>
 
 <div class="gf-stats">
@@ -93,162 +147,183 @@
         </select>
     </div>
     {% endif %}
+    <div>
+        <label class="form-label" for="eq-ordem">Ordenar</label>
+        <select class="form-select" id="eq-ordem">
+            <option value="nome">Nome (A–Z)</option>
+            <option value="pendencias">Mais pendências</option>
+            <option value="ferramentas">Mais ferramentas</option>
+            <option value="valor">Maior valor</option>
+            <option value="movimento">Movimento mais recente</option>
+        </select>
+    </div>
     <span class="gf-muted align-self-center ms-auto" id="eq-contagem"></span>
-    <button class="btn btn-outline-secondary btn-sm align-self-center" type="button" id="eq-todos" title="Abrir ou fechar os grupos"><i class="bi bi-arrows-collapse"></i></button>
+    <button class="btn btn-outline-secondary btn-sm align-self-center" type="button" id="eq-todos" title="Abrir ou fechar os setores"><i class="bi bi-arrows-collapse"></i></button>
 </div>
 
-<div class="gf-panel p-0">
-    <table class="gf-table table table-hover align-middle mb-0 eq-tabela">
-        <thead>
-            <tr>
-                <th style="width: 48px"></th>
-                <th data-ord="nome">Colaborador</th>
-                <th data-ord="cargo">Função</th>
-                {% if pode_gerir %}<th>Perfil</th>{% endif %}
-                <th data-ord="ferramentas" class="text-center">Ferramentas</th>
-                <th data-ord="pendencias" class="text-center">Pendências</th>
-                <th data-ord="valor" class="text-end">Valor</th>
-                <th data-ord="movimento">Último movimento</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody id="eq-linhas">
-            {% set grupos = [] %}
-            {% for p in q.linhas %}{% if (p.setor or '') not in grupos %}{% set _ = grupos.append(p.setor or '') %}{% endif %}{% endfor %}
-            {% for colaborador in ex_colaboradores %}{% if (colaborador.setor or '') not in grupos %}{% set _ = grupos.append(colaborador.setor or '') %}{% endif %}{% endfor %}
-            {% for g in grupos %}
-            {% set g_av = avatar_automatico(g) if (g and avatar_automatico is defined) else None %}
-            <tr class="eq-grupo" data-grupo="{{ g }}">
-                <td colspan="{{ colunas }}">
-                    <div class="eq-grupo-cab">
-                        <i class="bi bi-chevron-down eq-seta"></i>
-                        {% if g_av %}<img class="eq-grupo-av" src="{{ url_for('static', filename=g_av) }}" alt="" loading="lazy">{% else %}<span class="eq-grupo-av"><i class="bi bi-people-fill"></i></span>{% endif %}
-                        <span class="eq-grupo-nome">{{ g or 'SEM SETOR' }}</span>
-                        <span class="gf-chip" title="Pessoas"><i class="bi bi-person"></i> <span data-g-pessoas></span></span>
-                        <span class="eq-grupo-resumo">
-                            <span title="Ferramentas"><i class="bi bi-tools"></i> <span data-g-ferr></span></span>
-                            <span class="gf-chip warn" data-g-pend-caixa title="Pendências" hidden><i class="bi bi-exclamation-circle"></i> <span data-g-pend></span></span>
-                            <strong data-g-valor></strong>
-                        </span>
-                    </div>
-                </td>
-            </tr>
-            {% endfor %}
-            {% for p in q.linhas %}
-            {% set perfil = [] %}
-            {% if p.admin %}{% set _ = perfil.append('admin') %}{% endif %}
-            {% if p.padrao %}{% set _ = perfil.append('padrao') %}{% endif %}
-            {% if p.app_so_retirada %}{% set _ = perfil.append('app') %}{% endif %}
-            {% if p.altera_estoque or p.admin %}{% set _ = perfil.append('estoque') %}{% endif %}
-            {% if p.envia_nf %}{% set _ = perfil.append('nf') %}{% endif %}
-            {% if p.plantao %}{% set _ = perfil.append('plantao') %}{% endif %}
-            {% if p.sem_foto %}{% set _ = perfil.append('semfoto') %}{% endif %}
-            <tr id="eq-{{ p.matricula }}" data-url="{{ url_for('tool_custody.employee_detail', matricula=p.matricula) }}" data-sit="{{ p.situacao }}"
-                data-busca="{{ (p.nome ~ ' ' ~ p.matricula ~ ' ' ~ p.cargo ~ ' ' ~ (p.bolsa or ''))|lower }}"
-                data-setor="{{ p.setor or '' }}" data-cargo="{{ p.cargo or '' }}" data-perfil=" {{ perfil|join(' ') }} "
-                data-nome="{{ p.nome|lower }}" data-ferramentas="{{ p.ferramentas }}" data-permanentes="{{ p.permanentes }}"
-                data-diarias="{{ p.diarias }}" data-pendencias="{{ p.pendencias }}" data-valor="{{ p.valor or 0 }}"
-                data-movimento="{{ p.ultimo_movimento_em or '' }}">
-                <td>{% if p.foto %}<img class="eq-av" src="{{ url_for('static', filename=p.foto) }}" alt="" loading="lazy">{% else %}<span class="eq-av">{{ p.iniciais }}</span>{% endif %}</td>
-                <td><strong>{{ p.nome }}</strong><div class="eq-sub">{{ p.matricula }}</div></td>
-                <td>{{ p.cargo or '—' }}</td>
-                {% if pode_gerir %}
-                <td class="eq-perfil">
-                    {% if p.admin %}<span class="gf-chip accent">Admin</span>{% endif %}
-                    {% if p.app_so_retirada %}<span class="gf-chip warn">App só retirada</span>{% endif %}
-                    {% if p.altera_estoque and not p.admin %}<span class="gf-chip ok">Altera estoque</span>{% endif %}
-                    {% if p.envia_nf %}<span class="gf-chip"><i class="bi bi-cloud-arrow-up"></i> NF</span>{% endif %}
-                    {% if p.plantao %}<span class="gf-chip" title="Plantão"><i class="bi bi-clock"></i> {{ p.plantao }}</span>{% endif %}
-                </td>
-                {% endif %}
-                <td class="text-center eq-ferr">
-                    {% if p.ferramentas %}
-                    <span title="Permanentes"><i class="bi bi-tools"></i> {{ p.permanentes }}</span>
-                    <span class="ms-2" title="Diárias{% if p.dias_mais_antiga is not none %} · mais antiga com {{ p.dias_mais_antiga }} d{% endif %}"><i class="bi bi-clock-history"></i> {{ p.diarias }}</span>
-                    {% else %}<span class="gf-muted">—</span>{% endif %}
-                </td>
-                <td class="text-center">{% if p.pendencias %}<span class="gf-chip warn">{{ p.pendencias }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}{% if p.ocorrencias %} <span class="gf-chip danger" title="Dano ou reparo nos últimos 30 dias">{{ p.ocorrencias }}</span>{% endif %}</td>
-                <td class="text-end text-nowrap">{{ p.valor|currency_br if p.valor else '—' }}</td>
-                <td class="text-nowrap gf-muted">{{ p.ultimo_movimento or '—' }}</td>
-                <td class="eq-acoes">
-                    {% if p.tem_kit %}
-                    <button class="btn btn-outline-primary btn-sm btn-kit-associate" type="button" data-matricula="{{ p.matricula }}" data-nome="{{ p.nome }}" title="Bolsa{% if p.bolsa %}: {{ p.bolsa }}{% endif %}"><i class="bi bi-briefcase"></i></button>
-                    {% endif %}
-                    {% if pode_gerir %}
-                    <a class="btn btn-outline-primary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=p.matricula, aba='cadastro') }}" title="Cadastro"><i class="bi bi-pencil"></i></a>
-                    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('users.user_history', matricula=p.matricula) }}" title="Histórico"><i class="bi bi-clock-history"></i></a>
-                    {% if p.matricula != current_user.matricula and endpoint_exists('tool_custody.employee_delete') %}
-                    <a class="btn btn-outline-danger btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=p.matricula, excluir=1) }}" title="Excluir"><i class="bi bi-person-x"></i></a>
-                    {% endif %}
-                    {% endif %}
-                </td>
-            </tr>
-            {% endfor %}
-            {% for colaborador in ex_colaboradores %}
-            {% set ex_ferramentas = ex_ferramentas_por_matricula.get(colaborador.matricula, {}) %}
-            <tr class="eq-ex" hidden data-ex="1" data-url="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}"
-                data-busca="{{ (colaborador.nome ~ ' ' ~ colaborador.matricula ~ ' ' ~ (colaborador.setor or ''))|lower }}"
-                data-setor="{{ colaborador.setor or '' }}" data-cargo="{{ colaborador.cargo or '' }}" data-perfil=" " data-nome="{{ colaborador.nome|lower }}"
-                data-ferramentas="{{ (ex_ferramentas.get('total_permanente', 0) or 0) + (ex_ferramentas.get('total_temporaria', 0) or 0) }}"
-                data-pendencias="{{ ex_ferramentas.get('alerts_count', 0) or 0 }}" data-valor="0"
-                data-movimento="{{ colaborador.excluido_em.isoformat() if colaborador.excluido_em else '' }}">
-                <td><span class="eq-av" style="background: var(--gf-danger)">X</span></td>
-                <td><strong class="text-danger">{{ colaborador.nome }}</strong><div class="eq-sub">{{ colaborador.matricula }} · ex-funcionário</div></td>
-                <td>{{ colaborador.cargo or '—' }}</td>
-                {% if pode_gerir %}<td></td>{% endif %}
-                <td class="text-center eq-ferr">{{ ex_ferramentas.get('total_permanente', 0) }} · {{ ex_ferramentas.get('total_temporaria', 0) }}</td>
-                <td class="text-center">{% if ex_ferramentas.get('alerts_count') %}<span class="gf-chip warn">{{ ex_ferramentas.get('alerts_count') }}</span>{% else %}<span class="gf-muted">0</span>{% endif %}</td>
-                <td class="text-end">—</td>
-                <td class="text-nowrap gf-muted">Excluído em {{ colaborador.excluido_em|datetime_br }}</td>
-                <td class="eq-acoes"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}" title="Histórico"><i class="bi bi-clock-history"></i></a></td>
-            </tr>
-            {% endfor %}
-            <tr id="eq-vazio" hidden><td colspan="{{ colunas }}" class="text-center text-muted py-4">Ninguém neste filtro.</td></tr>
-        </tbody>
-        <tfoot>
-            <tr><td colspan="{{ colunas - 3 }}" class="gf-muted" id="eq-rodape"></td><td class="text-end text-nowrap"><strong id="eq-valor"></strong></td><td colspan="2"></td></tr>
-        </tfoot>
-    </table>
+{% macro pessoa_card(p) %}
+{% set perfil = [] %}
+{% if p.admin %}{% set _ = perfil.append('admin') %}{% endif %}
+{% if p.padrao %}{% set _ = perfil.append('padrao') %}{% endif %}
+{% if p.app_so_retirada %}{% set _ = perfil.append('app') %}{% endif %}
+{% if p.altera_estoque or p.admin %}{% set _ = perfil.append('estoque') %}{% endif %}
+{% if p.envia_nf %}{% set _ = perfil.append('nf') %}{% endif %}
+{% if p.plantao %}{% set _ = perfil.append('plantao') %}{% endif %}
+{% if p.sem_foto %}{% set _ = perfil.append('semfoto') %}{% endif %}
+<article class="eq-pessoa" id="eq-{{ p.matricula }}" tabindex="0" data-url="{{ url_for('tool_custody.employee_detail', matricula=p.matricula) }}" data-sit="{{ p.situacao }}"
+    data-busca="{{ (p.nome ~ ' ' ~ p.matricula ~ ' ' ~ p.cargo ~ ' ' ~ (p.bolsa or ''))|lower }}"
+    data-setor="{{ p.setor or '' }}" data-cargo="{{ p.cargo or '' }}" data-perfil=" {{ perfil|join(' ') }} "
+    data-nome="{{ p.nome|lower }}" data-ferramentas="{{ p.ferramentas }}" data-permanentes="{{ p.permanentes }}"
+    data-diarias="{{ p.diarias }}" data-pendencias="{{ p.pendencias }}" data-valor="{{ p.valor or 0 }}"
+    data-movimento="{{ p.ultimo_movimento_em or '' }}">
+    <div class="eq-pessoa-topo">
+        {% if p.foto %}<img class="eq-av" src="{{ url_for('static', filename=p.foto) }}" alt="" loading="lazy">{% else %}<span class="eq-av">{{ p.iniciais }}</span>{% endif %}
+        <div class="eq-pessoa-id">
+            <div class="eq-pessoa-nome" title="{{ p.nome }}">{{ p.nome }}</div>
+            <div class="eq-sub">{{ p.matricula }}</div>
+            <div class="eq-funcao" title="Função">{{ p.cargo or '—' }}</div>
+        </div>
+    </div>
+    {% if pode_gerir and (p.admin or p.app_so_retirada or p.altera_estoque or p.envia_nf or p.plantao) %}
+    <div class="eq-perfil">
+        {% if p.admin %}<span class="gf-chip accent">Admin</span>{% endif %}
+        {% if p.app_so_retirada %}<span class="gf-chip warn">App só retirada</span>{% endif %}
+        {% if p.altera_estoque and not p.admin %}<span class="gf-chip ok">Altera estoque</span>{% endif %}
+        {% if p.envia_nf %}<span class="gf-chip"><i class="bi bi-cloud-arrow-up"></i> NF</span>{% endif %}
+        {% if p.plantao %}<span class="gf-chip" title="Plantão"><i class="bi bi-clock"></i> {{ p.plantao }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if p.ferramentas %}
+    <div class="eq-metricas">
+        <div class="eq-met" title="Custódia permanente"><small>Perm.</small><strong><i class="bi bi-tools"></i>{{ p.permanentes }}</strong></div>
+        <div class="eq-met" title="Custódia diária{% if p.dias_mais_antiga is not none %} · mais antiga com {{ p.dias_mais_antiga }} d{% endif %}"><small>Diárias</small><strong><i class="bi bi-clock-history"></i>{{ p.diarias }}</strong></div>
+        <div class="eq-met {{ 'is-warn' if p.pendencias else '' }}" title="Pendências{% if p.ocorrencias %} · {{ p.ocorrencias }} dano ou reparo nos últimos 30 dias{% endif %}"><small>Pend.</small><strong>{{ p.pendencias }}{% if p.ocorrencias %} <span class="gf-chip danger">{{ p.ocorrencias }}</span>{% endif %}</strong></div>
+        <div class="eq-met eq-met-valor"><small>Valor</small><strong>{{ p.valor|currency_br if p.valor else '—' }}</strong></div>
+    </div>
+    {% else %}
+    <div class="eq-livre"><i class="bi bi-check2-circle me-1"></i>Sem ferramenta</div>
+    {% endif %}
+    <div class="eq-pessoa-pe">
+        <span class="eq-mov" title="Último movimento{{ ': ' ~ p.ultimo_movimento if p.ultimo_movimento else '' }}"><i class="bi bi-arrow-left-right me-1"></i>{{ p.ultimo_movimento.split(' ')[0] if p.ultimo_movimento else 'Sem movimento' }}</span>
+        <span class="eq-acoes">
+            {% if p.tem_kit %}
+            <button class="btn btn-outline-primary btn-sm btn-kit-associate" type="button" data-matricula="{{ p.matricula }}" data-nome="{{ p.nome }}" title="Bolsa{% if p.bolsa %}: {{ p.bolsa }}{% endif %}"><i class="bi bi-briefcase"></i></button>
+            {% endif %}
+            {% if pode_gerir %}
+            <a class="btn btn-outline-primary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=p.matricula, aba='cadastro') }}" title="Cadastro"><i class="bi bi-pencil"></i></a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('users.user_history', matricula=p.matricula) }}" title="Histórico"><i class="bi bi-clock-history"></i></a>
+            {% if p.matricula != current_user.matricula and endpoint_exists('tool_custody.employee_delete') %}
+            <a class="btn btn-outline-danger btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=p.matricula, excluir=1) }}" title="Excluir"><i class="bi bi-person-x"></i></a>
+            {% endif %}
+            {% endif %}
+        </span>
+    </div>
+</article>
+{% endmacro %}
+
+{% macro ex_card(colaborador) %}
+{% set ex_ferramentas = ex_ferramentas_por_matricula.get(colaborador.matricula, {}) %}
+{% set ex_perm = ex_ferramentas.get('total_permanente', 0) or 0 %}
+{% set ex_diar = ex_ferramentas.get('total_temporaria', 0) or 0 %}
+<article class="eq-pessoa eq-ex" hidden data-ex="1" tabindex="0" data-url="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}"
+    data-busca="{{ (colaborador.nome ~ ' ' ~ colaborador.matricula ~ ' ' ~ (colaborador.setor or ''))|lower }}"
+    data-setor="{{ colaborador.setor or '' }}" data-cargo="{{ colaborador.cargo or '' }}" data-perfil=" " data-nome="{{ colaborador.nome|lower }}"
+    data-ferramentas="{{ ex_perm + ex_diar }}" data-permanentes="{{ ex_perm }}" data-diarias="{{ ex_diar }}"
+    data-pendencias="{{ ex_ferramentas.get('alerts_count', 0) or 0 }}" data-valor="0"
+    data-movimento="{{ colaborador.excluido_em.isoformat() if colaborador.excluido_em else '' }}">
+    <div class="eq-pessoa-topo">
+        <span class="eq-av" style="background: var(--gf-danger)">X</span>
+        <div class="eq-pessoa-id">
+            <div class="eq-pessoa-nome text-danger" title="{{ colaborador.nome }}">{{ colaborador.nome }}</div>
+            <div class="eq-sub">{{ colaborador.matricula }} · ex-funcionário</div>
+            <div class="eq-funcao">{{ colaborador.cargo or '—' }}</div>
+        </div>
+    </div>
+    <div class="eq-metricas">
+        <div class="eq-met"><small>Perm.</small><strong>{{ ex_perm }}</strong></div>
+        <div class="eq-met"><small>Diárias</small><strong>{{ ex_diar }}</strong></div>
+        <div class="eq-met {{ 'is-warn' if ex_ferramentas.get('alerts_count') else '' }}"><small>Pend.</small><strong>{{ ex_ferramentas.get('alerts_count', 0) or 0 }}</strong></div>
+    </div>
+    <div class="eq-pessoa-pe">
+        <span class="eq-mov">Excluído em {{ colaborador.excluido_em|datetime_br }}</span>
+        <span class="eq-acoes"><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=colaborador.matricula) }}" title="Histórico"><i class="bi bi-clock-history"></i></a></span>
+    </div>
+</article>
+{% endmacro %}
+
+{% set grupos = [] %}
+{% for p in q.linhas %}{% if (p.setor or '') not in grupos %}{% set _ = grupos.append(p.setor or '') %}{% endif %}{% endfor %}
+{% for colaborador in ex_colaboradores %}{% if (colaborador.setor or '') not in grupos %}{% set _ = grupos.append(colaborador.setor or '') %}{% endif %}{% endfor %}
+<div class="eq-setores" id="eq-setores">
+    {% for g in grupos %}
+    {% set g_av = avatar_automatico(g) if (g and avatar_automatico is defined) else None %}
+    <section class="eq-setor" data-grupo="{{ g }}">
+        <header class="eq-setor-cab" tabindex="0" role="button" aria-expanded="true" title="Abrir ou fechar o setor">
+            {% if g_av %}<img class="eq-setor-av" src="{{ url_for('static', filename=g_av) }}" alt="" loading="lazy">{% else %}<span class="eq-setor-av"><i class="bi bi-people-fill"></i></span>{% endif %}
+            <div>
+                <div class="eq-setor-nome">{{ g or 'SEM SETOR' }}</div>
+                <div class="eq-setor-sub"><span data-g-pessoas></span> · <span data-g-com></span></div>
+            </div>
+            <div class="eq-setor-valor">
+                <div><small>Valor em posse</small><strong data-g-valor></strong></div>
+                <i class="bi bi-chevron-down eq-seta"></i>
+            </div>
+            <div class="eq-kpis">
+                <span class="eq-kpi" title="Ferramentas com o setor"><i class="bi bi-tools"></i><span data-g-ferr></span></span>
+                <span class="eq-kpi" title="Custódia permanente"><i class="bi bi-shield-check"></i><span data-g-perm></span></span>
+                <span class="eq-kpi" title="Custódia diária"><i class="bi bi-clock-history"></i><span data-g-diar></span></span>
+                <span class="eq-kpi is-warn" data-g-pend-caixa title="Pendências" hidden><i class="bi bi-exclamation-circle"></i><span data-g-pend></span></span>
+            </div>
+            <div class="eq-comp" data-g-comp>
+                <div class="eq-barra" aria-hidden="true">
+                    <span data-c="pendencia"></span><span data-c="diaria"></span><span data-c="permanente"></span><span data-c="livre"></span>
+                </div>
+                <span class="eq-leg" data-leg="pendencia"><i data-c="pendencia"></i><strong></strong> com pendência</span>
+                <span class="eq-leg" data-leg="diaria"><i data-c="diaria"></i><strong></strong> com diária</span>
+                <span class="eq-leg" data-leg="permanente"><i data-c="permanente"></i><strong></strong> só permanente</span>
+                <span class="eq-leg" data-leg="livre"><i data-c="livre"></i><strong></strong> sem ferramenta</span>
+            </div>
+        </header>
+        <div class="eq-setor-corpo">
+            {% for p in q.linhas if (p.setor or '') == g %}{{ pessoa_card(p) }}{% endfor %}
+            {% for colaborador in ex_colaboradores if (colaborador.setor or '') == g %}{{ ex_card(colaborador) }}{% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+    <div id="eq-vazio" class="gf-panel text-center text-muted py-4" hidden>Ninguém neste filtro.</div>
 </div>
+<div class="eq-resumo"><span id="eq-rodape"></span><strong id="eq-valor"></strong></div>
 
 <script>
-// Equipe (09/12/2026): grupos por setor, filtros na hora, números do alto como filtro e ordem pelo título da coluna.
+// Equipe (09/12/2026): um card por setor com as pessoas dentro, filtros na hora, números do alto como filtro e ordem.
 (function () {
-    const corpo = document.getElementById('eq-linhas');
-    if (!corpo) return;
-    const linhas = Array.from(corpo.querySelectorAll('tr[data-url]'));
+    const raiz = document.getElementById('eq-setores');
+    if (!raiz) return;
+    const setores = Array.from(raiz.querySelectorAll('.eq-setor'));
+    const pessoas = Array.from(raiz.querySelectorAll('.eq-pessoa[data-url]'));
     const busca = document.getElementById('eq-busca');
     const setor = document.getElementById('eq-setor');
     const situacao = document.getElementById('eq-situacao');
     const perfil = document.getElementById('eq-perfil');
+    const ordemEl = document.getElementById('eq-ordem');
     const contagem = document.getElementById('eq-contagem');
     const rodape = document.getElementById('eq-rodape');
     const valorEl = document.getElementById('eq-valor');
     const vazio = document.getElementById('eq-vazio');
     const todos = document.getElementById('eq-todos');
     const cartoes = Array.from(document.querySelectorAll('.eq-stat[data-visao]'));
-    const ativos = linhas.filter((l) => !l.dataset.ex).length;
+    const ativos = pessoas.filter((l) => !l.dataset.ex).length;
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-    const semAcento = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const plural = (n, um, varios) => n + ' ' + (n === 1 ? um : varios);
     situacao.value = document.getElementById('eq-filtros').dataset.visao || '';
 
-    // Os grupos em ordem alfabética; "SEM SETOR" por último.
-    const grupos = Array.from(corpo.querySelectorAll('tr.eq-grupo')).sort((a, b) => {
-        if (!a.dataset.grupo !== !b.dataset.grupo) return a.dataset.grupo ? -1 : 1;
-        return semAcento(a.dataset.grupo).localeCompare(semAcento(b.dataset.grupo), 'pt-BR');
-    });
     const CHAVE = 'galint.equipe.grupos.fechados';
+    const CHAVE_ORDEM = 'galint.equipe.ordem';
     let fechados;
     try { fechados = new Set(JSON.parse(localStorage.getItem(CHAVE) || '[]')); } catch (e) { fechados = new Set(); }
     const guardar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(Array.from(fechados))); } catch (e) { /* sem localStorage: só nesta visita */ } };
-    const grupoDe = (l) => l.dataset.setor || '';
-
-    function arrumar() {
-        grupos.forEach((cab) => {
-            corpo.insertBefore(cab, vazio);
-            linhas.forEach((l) => { if (grupoDe(l) === cab.dataset.grupo) corpo.insertBefore(l, vazio); });
-        });
-    }
+    try { const salva = localStorage.getItem(CHAVE_ORDEM); if (salva && ordemEl.querySelector('option[value="' + salva + '"]')) ordemEl.value = salva; } catch (e) { /* idem */ }
 
     function passa(l) {
         const sit = situacao.value;
@@ -266,43 +341,67 @@
         return true;
     }
 
+    const somas = new Map();
     function filtrar() {
-        const buscando = Boolean(semAcento(busca.value).trim());  // a busca abre os grupos
-        const somas = new Map();
+        const buscando = Boolean(semAcento(busca.value).trim());  // a busca abre os setores
+        somas.clear();
         let visiveis = 0;
         let valor = 0;
-        linhas.forEach((l) => {
+        pessoas.forEach((l) => {
             const ok = passa(l);
-            const g = grupoDe(l);
-            l.hidden = !ok || (fechados.has(g) && !buscando);
+            l.hidden = !ok;
             if (!ok) return;
             visiveis += 1;
             valor += Number(l.dataset.valor || 0);
-            const s = somas.get(g) || { pessoas: 0, ferramentas: 0, pendencias: 0, valor: 0 };
+            const g = l.dataset.setor || '';
+            const s = somas.get(g) || { pessoas: 0, com: 0, ferramentas: 0, permanentes: 0, diarias: 0, pendencias: 0, valor: 0, movimento: '',
+                comp: { pendencia: 0, diaria: 0, permanente: 0, livre: 0 } };
+            const n = (k) => Number(l.dataset[k] || 0);
             s.pessoas += 1;
-            s.ferramentas += Number(l.dataset.ferramentas || 0);
-            s.pendencias += Number(l.dataset.pendencias || 0);
-            s.valor += Number(l.dataset.valor || 0);
+            s.com += n('ferramentas') ? 1 : 0;
+            s.ferramentas += n('ferramentas');
+            s.permanentes += n('permanentes');
+            s.diarias += n('diarias');
+            s.pendencias += n('pendencias');
+            s.valor += n('valor');
+            if ((l.dataset.movimento || '') > s.movimento) s.movimento = l.dataset.movimento;
+            if (l.dataset.sit && l.dataset.sit in s.comp) s.comp[l.dataset.sit] += 1;
             somas.set(g, s);
         });
         let algumAberto = false;
-        grupos.forEach((cab) => {
-            const s = somas.get(cab.dataset.grupo);
-            const fechado = fechados.has(cab.dataset.grupo) && !buscando;
-            cab.hidden = !s;
-            cab.classList.toggle('is-fechado', fechado);
+        setores.forEach((card) => {
+            const s = somas.get(card.dataset.grupo);
+            const fechado = fechados.has(card.dataset.grupo) && !buscando;
+            card.hidden = !s;
+            card.classList.toggle('is-fechado', fechado);
+            card.querySelector('.eq-setor-cab').setAttribute('aria-expanded', String(!fechado));
             if (!s) return;
             if (!fechado) algumAberto = true;
-            cab.querySelector('[data-g-pessoas]').textContent = s.pessoas;
-            cab.querySelector('[data-g-ferr]').textContent = s.ferramentas;
-            cab.querySelector('[data-g-pend]').textContent = s.pendencias;
-            cab.querySelector('[data-g-pend-caixa]').hidden = !s.pendencias;
-            cab.querySelector('[data-g-valor]').textContent = s.valor ? moeda.format(s.valor) : '';
+            const pega = (sel) => card.querySelector(sel);
+            pega('[data-g-pessoas]').textContent = plural(s.pessoas, 'pessoa', 'pessoas');
+            pega('[data-g-com]').textContent = s.com ? plural(s.com, 'com ferramenta', 'com ferramenta') : 'ninguém com ferramenta';
+            const kpi = (sel, n, um, varios) => { pega(sel).innerHTML = '<strong>' + n + '</strong> ' + (n === 1 ? um : varios); };
+            kpi('[data-g-ferr]', s.ferramentas, 'ferramenta', 'ferramentas');
+            kpi('[data-g-perm]', s.permanentes, 'permanente', 'permanentes');
+            kpi('[data-g-diar]', s.diarias, 'diária', 'diárias');
+            kpi('[data-g-pend]', s.pendencias, 'pendência', 'pendências');
+            pega('[data-g-pend-caixa]').hidden = !s.pendencias;
+            pega('[data-g-valor]').textContent = moeda.format(s.valor);
+            // Barra: quantas pessoas em cada situação (a mesma cor do anel do avatar), com a legenda em texto.
+            const total = Object.values(s.comp).reduce((a, b) => a + b, 0);
+            pega('[data-g-comp]').hidden = !total;
+            Object.entries(s.comp).forEach(([k, v]) => {
+                pega('.eq-barra [data-c="' + k + '"]').style.width = total ? (v / total * 100) + '%' : '0';
+                pega('.eq-barra [data-c="' + k + '"]').hidden = !v;
+                const leg = pega('[data-leg="' + k + '"]');
+                leg.hidden = !v;
+                leg.querySelector('strong').textContent = v;
+            });
         });
         if (todos) todos.querySelector('i').className = algumAberto ? 'bi bi-arrows-collapse' : 'bi bi-arrows-expand';
         vazio.hidden = visiveis > 0;
         contagem.textContent = visiveis + ' de ' + ativos;
-        rodape.textContent = visiveis + (visiveis === 1 ? ' pessoa' : ' pessoas');
+        rodape.textContent = plural(visiveis, 'pessoa', 'pessoas') + ' em ' + plural(setores.filter((c) => !c.hidden).length, 'setor', 'setores');
         valorEl.textContent = moeda.format(valor);
         cartoes.forEach((c) => c.classList.toggle('is-on', c.dataset.visao === situacao.value));
         const url = new URL(window.location.href);
@@ -316,60 +415,80 @@
         history.replaceState(null, '', url);
     }
 
-    let ordem = { chave: null, sobe: true };
-    function ordenar(chave) {
-        const texto = chave === 'nome' || chave === 'cargo';
-        ordem = { chave, sobe: ordem.chave === chave ? !ordem.sobe : texto };
-        const valor = (l) => {
-            if (texto) return semAcento(l.dataset[chave]);
-            if (chave === 'movimento') return l.dataset.movimento || '';
-            return Number(l.dataset[chave] || 0);
+    // Ordem: as pessoas dentro de cada setor e os setores entre si (por nome, ou pela soma do que foi escolhido).
+    function ordenar() {
+        const chave = ordemEl.value;
+        const valorPessoa = (l) => (chave === 'nome' ? semAcento(l.dataset.nome) : chave === 'movimento' ? (l.dataset.movimento || '') : Number(l.dataset[chave] || 0));
+        const porNome = (a, b) => semAcento(a.dataset.nome).localeCompare(semAcento(b.dataset.nome), 'pt-BR');
+        setores.forEach((card) => {
+            const corpo = card.querySelector('.eq-setor-corpo');
+            Array.from(corpo.children).sort((a, b) => {
+                if (Boolean(a.dataset.ex) !== Boolean(b.dataset.ex)) return a.dataset.ex ? 1 : -1;
+                if (chave === 'nome') return porNome(a, b);
+                const va = valorPessoa(a);
+                const vb = valorPessoa(b);
+                return va === vb ? porNome(a, b) : (va < vb ? 1 : -1);  // maior primeiro
+            }).forEach((el) => corpo.appendChild(el));
+        });
+        const valorSetor = (card) => {
+            const s = somas.get(card.dataset.grupo);
+            if (!s) return chave === 'movimento' ? '' : 0;
+            return chave === 'movimento' ? s.movimento : (s[chave] || 0);
         };
-        linhas.sort((a, b) => {
-            if (Boolean(a.dataset.ex) !== Boolean(b.dataset.ex)) return a.dataset.ex ? 1 : -1;
-            const va = valor(a);
-            const vb = valor(b);
-            if (va === vb) return semAcento(a.dataset.nome).localeCompare(semAcento(b.dataset.nome), 'pt-BR');
-            return (va < vb ? -1 : 1) * (ordem.sobe ? 1 : -1);
-        });
-        arrumar();
-        document.querySelectorAll('.eq-tabela th[data-ord]').forEach((th) => {
-            th.classList.toggle('is-asc', th.dataset.ord === chave && ordem.sobe);
-            th.classList.toggle('is-desc', th.dataset.ord === chave && !ordem.sobe);
-        });
+        setores.slice().sort((a, b) => {
+            if (!a.dataset.grupo !== !b.dataset.grupo) return a.dataset.grupo ? -1 : 1;  // "SEM SETOR" por último
+            const nome = semAcento(a.dataset.grupo).localeCompare(semAcento(b.dataset.grupo), 'pt-BR');
+            if (chave === 'nome') return nome;
+            const va = valorSetor(a);
+            const vb = valorSetor(b);
+            return va === vb ? nome : (va < vb ? 1 : -1);
+        }).forEach((card) => raiz.insertBefore(card, vazio));
+        try { localStorage.setItem(CHAVE_ORDEM, chave); } catch (e) { /* sem localStorage */ }
     }
 
-    busca.addEventListener('input', filtrar);
-    [setor, situacao, perfil].filter(Boolean).forEach((el) => el.addEventListener('change', filtrar));
-    cartoes.forEach((c) => c.addEventListener('click', () => {
-        situacao.value = situacao.value === c.dataset.visao ? '' : c.dataset.visao;
-        filtrar();
-    }));
-    document.querySelectorAll('.eq-tabela th[data-ord]').forEach((th) => th.addEventListener('click', () => ordenar(th.dataset.ord)));
-    grupos.forEach((cab) => cab.addEventListener('click', () => {
-        const g = cab.dataset.grupo;
+    function alternar(card) {
+        const g = card.dataset.grupo;
         if (fechados.has(g)) fechados.delete(g); else fechados.add(g);
         guardar();
         filtrar();
+    }
+
+    const tudo = () => { filtrar(); ordenar(); };
+    busca.addEventListener('input', tudo);
+    [setor, situacao, perfil].filter(Boolean).forEach((el) => el.addEventListener('change', tudo));
+    ordemEl.addEventListener('change', ordenar);
+    cartoes.forEach((c) => c.addEventListener('click', () => {
+        situacao.value = situacao.value === c.dataset.visao ? '' : c.dataset.visao;
+        tudo();
     }));
+    setores.forEach((card) => {
+        const cab = card.querySelector('.eq-setor-cab');
+        cab.addEventListener('click', () => alternar(card));
+        cab.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); alternar(card); } });
+    });
     if (todos) todos.addEventListener('click', () => {
-        const visiveis = grupos.filter((cab) => !cab.hidden).map((cab) => cab.dataset.grupo);
+        const visiveis = setores.filter((card) => !card.hidden).map((card) => card.dataset.grupo);
         const fechar = visiveis.some((g) => !fechados.has(g));
         visiveis.forEach((g) => { if (fechar) fechados.add(g); else fechados.delete(g); });
         guardar();
         filtrar();
     });
-    linhas.forEach((l) => l.addEventListener('click', (ev) => {
-        if (ev.target.closest('a, button')) return;
-        window.location.href = l.dataset.url;
-    }));
-    arrumar();
-    filtrar();
+    pessoas.forEach((l) => {
+        l.addEventListener('click', (ev) => {
+            if (ev.target.closest('a, button')) return;
+            if (ev.ctrlKey || ev.metaKey) { window.open(l.dataset.url, '_blank'); return; }
+            window.location.href = l.dataset.url;
+        });
+        l.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' && ev.target === l) window.location.href = l.dataset.url;
+        });
+    });
+    tudo();
 
-    // Volta do Salvar do cadastro (#eq-<matrícula>): abre o grupo da pessoa e destaca a linha.
+    // Volta do Salvar do cadastro (#eq-<matrícula>): abre o setor da pessoa e destaca o card.
     const alvo = window.location.hash.startsWith('#eq-') ? document.getElementById(decodeURIComponent(window.location.hash.slice(1))) : null;
     if (alvo && alvo.dataset.url) {
-        if (fechados.delete(grupoDe(alvo))) guardar();
+        if (fechados.delete(alvo.dataset.setor || '')) guardar();
         filtrar();
         if (!alvo.hidden) {
             alvo.scrollIntoView({ block: 'center' });

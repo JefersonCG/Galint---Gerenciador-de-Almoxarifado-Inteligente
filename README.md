@@ -733,6 +733,16 @@ Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
 
+## Atualização de 09/12/2026 (Equipe em cards por setor)
+
+Pedido do usuário com o print da aba Equipe: "crie cards elaborados para os setores e dentro dos cards os funcionários".
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Ferramentas › Equipe | Cada setor é um card: avatar do setor, quantas pessoas e quantas com ferramenta, **valor em posse** em destaque, ferramentas, permanentes, diárias e pendências, e uma barra de quantas pessoas estão com pendência, com diária, só com permanente e sem ferramenta (mesmas cores do anel do avatar, com a legenda em texto). Dentro, um card por pessoa: avatar com o anel da situação, nome, matrícula, função, perfil, permanentes, diárias, pendências, valor, último movimento e as ações. O card do setor abre e fecha (lembrado no navegador); o card da pessoa abre a ficha (Ctrl+clique em outra aba). O título da coluna que ordenava virou **Ordenar** (nome, pendências, ferramentas, valor, movimento), que vale para as pessoas e para os setores | religar |
+
+Busca, setor, situação, perfil, os números do alto, ex-funcionários e o destaque depois do Salvar do cadastro continuam iguais. Arquivo: `templates/ferramentas/_equipe.html`. Testes: `tests/test_equipe_avatares.py` (a pessoa já vem dentro do card do setor dela). Suíte em 09/12: 454 passed, 2 skipped.
+
 ## Atualização de 07/12/2026 (colaborador com fotos, pizzas, modal, PDF completo e Excel com abas)
 
 Pedido do usuário com o print da ficha de um colaborador (abas Ferramentas, Movimentos e Cadastro).
