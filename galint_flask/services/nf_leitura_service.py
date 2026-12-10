@@ -778,13 +778,13 @@ def _aplicar_leitura(reading: NFLeitura, parsed: dict[str, Any], previous_launch
     if previous_launch:
         result["lancamento"] = previous_launch
     header = result["cabecalho"]
-    # PDF que não é nota fiscal (nenhuma chave, número, CNPJ, emitente ou item): não vira "pronta para conferir"
-    # (09/12/2026, "RELATÓRIO DOUGLAS", um PDF qualquer). Um lançamento em andamento desta leitura segue "lida".
-    if not previous_launch and not (header.get("chave") or header.get("numero") or header.get("cnpj_emitente")
-                                    or header.get("emitente") or result.get("itens")):
+    # Regra do usuário (09/12/2026): recusar TODO PDF sem chave de acesso. Só NF-e/NFC-e, que sempre têm a chave de 44
+    # dígitos, viram leitura; relatório, boleto ou um PDF qualquer ("RELATÓRIO DOUGLAS") fica "erro", nem com número ou
+    # itens. Um lançamento em andamento desta própria leitura segue "lida".
+    if not previous_launch and not header.get("chave"):
         reading.status = "erro"
         reading.fonte = result.get("fonte")
-        reading.mensagem = "Não parece uma nota fiscal: não achei chave de acesso, número nem itens. Envie o PDF da NF (DANFE)."
+        reading.mensagem = "Sem chave de acesso: não parece uma nota fiscal (NF-e ou NFC-e). Envie o PDF da DANFE."
         reading.numero_documento = None
         reading.fornecedor_nome = None
         reading.valor_total = None

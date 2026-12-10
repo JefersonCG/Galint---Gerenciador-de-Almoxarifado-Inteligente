@@ -356,8 +356,25 @@ def test_pdf_qualquer_nao_vira_nf_nem_se_multiplica(client):
     leituras = NFLeitura.query.all()
     assert len(leituras) == 1  # NÃO multiplicou
     assert leituras[0].status == "erro"
-    assert "não parece uma nota fiscal" in (leituras[0].mensagem or "").lower()
+    assert "chave de acesso" in (leituras[0].mensagem or "").lower()
     assert leituras[0].numero_documento is None
+
+
+def test_pdf_sem_chave_de_acesso_e_recusado_mesmo_com_numero_e_itens(client, monkeypatch):
+    """09/12/2026: "o sistema tesseract tem que recusar todo e qualquer pdf sem chave de acesso". Mesmo um PDF com
+    número e itens, mas sem a chave de 44 dígitos, não é aceito como NF."""
+    from galint_flask.services import nf_leitura_service as service
+
+    parsed = {
+        "cabecalho": {"numero": "12345", "emitente": "FULANO", "cnpj_emitente": "12345678000195"},
+        "itens": [{"descricao": "ITEM QUALQUER"}],
+        "paginas_do_arquivo": [0],
+    }
+    monkeypatch.setattr(service.nf_ocr, "read_and_parse_nfs", lambda data, nome: [parsed])
+    _enviar(client, _pdf_relatorio_qualquer(1), "sem-chave.pdf")
+    leituras = NFLeitura.query.all()
+    assert len(leituras) == 1 and leituras[0].status == "erro"
+    assert "chave de acesso" in (leituras[0].mensagem or "").lower()
 
 
 def test_pdf_with_several_nfs_becomes_one_reading_per_nf(client):
