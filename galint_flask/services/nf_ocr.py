@@ -654,6 +654,10 @@ def is_valid_access_key(key: str) -> bool:
         return False
     if key[:2] not in UF_CODES or not 1 <= int(key[4:6]) <= 12:
         return False
+    # Modelo tem de ser NF-e (55) ou NFC-e (65). Sem isto, uma sequência de 44 dígitos qualquer tinha ~1/11 de passar
+    # só pelo dígito verificador, e um PDF cheio de números virava "NF" (09/12/2026, "RELATÓRIO DOUGLAS").
+    if key[20:22] not in MODEL_LABELS:
+        return False
     return access_key_check_digit(key[:43]) == int(key[43])
 
 
@@ -671,16 +675,23 @@ def describe_access_key(key: str) -> dict[str, Any]:
 
 
 def find_access_key(lines: list[Line]) -> str | None:
+    """Chave de acesso (44 dígitos) de uma NF-e/NFC-e. A chave aparece no DANFE como um bloco só de 44 dígitos (o código
+    de barras) ou 11 grupos de 4 ("5326 1112 ..."), sempre dígitos puros. Por isso só junta tokens que são SÓ dígitos;
+    valores, datas e códigos (1.234,56, 10/11/2026, CFOP:5405) não entram. Antes a função arrancava os dígitos de tokens
+    misturados e colava tudo, fabricando "chaves" a partir de um PDF cheio de números (09/12/2026: "RELATÓRIO DOUGLAS",
+    um PDF qualquer, virava 10 NFs). Um grupo não numérico quebra a sequência, para não colar números soltos."""
     texts = [line.text for line in lines]
     candidates = texts + [f"{texts[i]} {texts[i + 1]}" for i in range(len(texts) - 1)]
     for text in candidates:
-        digits = "".join(re.sub(r"\D", "", fix_digits(token)) for token in text.split() if sum(c.isdigit() for c in token) >= 2)
-        if len(digits) < 44:
-            continue
-        for start in range(0, len(digits) - 43):
-            window = digits[start:start + 44]
-            if is_valid_access_key(window):
-                return window
+        corridos = []
+        for token in text.split():
+            so_digitos = re.sub(r"^\D+|\D+$", "", fix_digits(token))  # tira pontuação só nas pontas (ex.: "(3526)")
+            corridos.append(so_digitos if so_digitos.isdigit() and so_digitos else "\x00")
+        for pedaco in "".join(corridos).split("\x00"):
+            for start in range(0, len(pedaco) - 43):
+                window = pedaco[start:start + 44]
+                if is_valid_access_key(window):
+                    return window
     return None
 
 

@@ -778,6 +778,18 @@ def _aplicar_leitura(reading: NFLeitura, parsed: dict[str, Any], previous_launch
     if previous_launch:
         result["lancamento"] = previous_launch
     header = result["cabecalho"]
+    # PDF que não é nota fiscal (nenhuma chave, número, CNPJ, emitente ou item): não vira "pronta para conferir"
+    # (09/12/2026, "RELATÓRIO DOUGLAS", um PDF qualquer). Um lançamento em andamento desta leitura segue "lida".
+    if not previous_launch and not (header.get("chave") or header.get("numero") or header.get("cnpj_emitente")
+                                    or header.get("emitente") or result.get("itens")):
+        reading.status = "erro"
+        reading.fonte = result.get("fonte")
+        reading.mensagem = "Não parece uma nota fiscal: não achei chave de acesso, número nem itens. Envie o PDF da NF (DANFE)."
+        reading.numero_documento = None
+        reading.fornecedor_nome = None
+        reading.valor_total = None
+        _save_result(reading, result)
+        return
     reading.status = "lida"
     reading.fonte = result.get("fonte")
     reading.mensagem = None

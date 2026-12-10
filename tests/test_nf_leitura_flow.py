@@ -327,6 +327,39 @@ def _enviar(client, data, nome):
     return client.post("/nf/leitura/enviar", data={"arquivos": (BytesIO(data), nome)}, content_type="multipart/form-data")
 
 
+def _pdf_relatorio_qualquer(paginas=3):
+    """Um PDF que NÃO é nota fiscal: várias páginas só com números soltos, sem chave de acesso, CNPJ ou itens."""
+    import io
+
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    buffer = io.BytesIO()
+    page = canvas.Canvas(buffer, pagesize=A4)
+    _, altura = A4
+    for n in range(paginas):
+        page.setFont("Helvetica", 10)
+        page.drawString(40, altura - 40, f"RELATORIO DOUGLAS - PAGINA {n + 1}")
+        y = altura - 70
+        for linha in range(20):
+            page.drawString(40, y, f"{5280022 + linha * 7} {789000010 + linha} {100902712 + linha * 3} {85702642 + linha}")
+            y -= 18
+        page.showPage()
+    page.save()
+    return buffer.getvalue()
+
+
+def test_pdf_qualquer_nao_vira_nf_nem_se_multiplica(client):
+    """09/12/2026: "mandei um pdf qualquer e ainda multiplicou no sistema". Um PDF que não é NF (sem chave de acesso)
+    não pode virar várias NFs "pronta para conferir"; vira uma leitura só, com erro claro."""
+    _enviar(client, _pdf_relatorio_qualquer(3), "RELATORIO DOUGLAS.pdf")
+    leituras = NFLeitura.query.all()
+    assert len(leituras) == 1  # NÃO multiplicou
+    assert leituras[0].status == "erro"
+    assert "não parece uma nota fiscal" in (leituras[0].mensagem or "").lower()
+    assert leituras[0].numero_documento is None
+
+
 def test_pdf_with_several_nfs_becomes_one_reading_per_nf(client):
     """Pedido do usuário (26/11/2026): "o sistema leia o PDF inteiro mesmo sendo agregadas muitas outras NFs, e
     divida as NFs e fiquem individuais". Caso: 8 NFs da AC Milan num PDF só, das quais só a 1ª tinha entrado."""
