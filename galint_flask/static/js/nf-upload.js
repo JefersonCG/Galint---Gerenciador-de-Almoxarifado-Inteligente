@@ -89,6 +89,10 @@
 .nfup-obrigado { font-size: 1.3rem; font-weight: 900; letter-spacing: 0.05em; color: #4ade80; text-align: center; }
 .nfup-resumo { font-size: 0.8rem; font-weight: 800; color: #cbd5e1; text-align: center; }
 .nfup-fim .btn { margin-top: 0.3rem; min-width: 9rem; }
+.nfup-baixar { display: inline-flex; align-items: center; gap: 0.45rem; margin-top: 0.1rem; padding: 0.42rem 0.95rem; border-radius: 0.55rem;
+  text-decoration: none; font-weight: 800; font-size: 0.82rem; letter-spacing: 0.03em; color: #67e8f9;
+  border: 1px solid rgba(103, 232, 249, 0.42); background: rgba(103, 232, 249, 0.08); }
+.nfup-baixar:hover { background: rgba(103, 232, 249, 0.18); color: #a5f3fc; }
 @media (max-width: 640px) {
   .nfup-linha { grid-template-columns: minmax(0, 1fr) 4.3rem minmax(4.5rem, 7rem) 4.4rem; }
   .nfup-linha > .nfup-col-enviado, .nfup-linha > .nfup-col-vel { display: none; }
@@ -257,7 +261,15 @@
         const resumoTexto = el('div', 'nfup-resumo');
         const continuar = el('button', 'btn btn-primary btn-sm', 'CONTINUAR');
         continuar.type = 'button';
-        fim.append(obrigado, resumoTexto, continuar);
+        fim.append(obrigado, resumoTexto);
+        // 09/12/2026: link para baixar o "Gerenciador de Uploads NF" (o atalho do Upload NF no computador).
+        if (opcoes.gerenciadorUrl) {
+            const baixar = el('a', 'nfup-baixar', '⬇ INSTALAR O ATALHO NO COMPUTADOR');
+            baixar.href = opcoes.gerenciadorUrl;
+            baixar.setAttribute('download', '');
+            fim.appendChild(baixar);
+        }
+        fim.appendChild(continuar);
 
         caixa.append(topo, geral, numeros, tabela, fim);
         fundo.appendChild(caixa);

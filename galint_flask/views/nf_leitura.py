@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from flask import Blueprint, abort, flash, g, jsonify, make_response, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, g, jsonify, make_response, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 
 from ..extensions import db
@@ -422,6 +422,37 @@ def _reading_with_file(reading_id: int) -> NFLeitura:
     if not service.reading_file_path(reading).is_file():
         abort(404)
     return reading
+
+
+# "Gerenciador de Uploads NF" (09/12/2026): o instalador do atalho do Upload NF (+ GalintRemote), para a pessoa baixar
+# da própria aba Uploads NFs. Compilado por instaladores/gerenciador_uploads_nf/construir.ps1 e copiado para
+# instance/downloads (não vai no git: tem o agente do GalintRemote embutido, ~3,5 MB).
+GERENCIADOR_EXE = "GerenciadorUploadsNF.exe"
+
+
+def _gerenciador_path() -> Path:
+    return Path(current_app.instance_path) / "downloads" / GERENCIADOR_EXE
+
+
+@blueprint.app_template_global("gerenciador_uploads_disponivel")
+def gerenciador_uploads_disponivel() -> bool:
+    """O instalador do Gerenciador de Uploads NF está publicado (instance/downloads)?"""
+    try:
+        return _gerenciador_path().is_file()
+    except Exception:  # a aba não pode cair por causa do aviso de download
+        return False
+
+
+@blueprint.get("/gerenciador")
+@login_required
+def gerenciador():
+    """Baixa o instalador do Gerenciador de Uploads NF. Só para quem pode enviar (admin, visita ou "Pode enviar NF")."""
+    if not _pode_enviar():
+        abort(403)
+    caminho = _gerenciador_path()
+    if not caminho.is_file():
+        abort(404)
+    return send_file(caminho, download_name="Gerenciador de Uploads NF.exe", as_attachment=True)
 
 
 @blueprint.get("/<int:reading_id>/arquivo")

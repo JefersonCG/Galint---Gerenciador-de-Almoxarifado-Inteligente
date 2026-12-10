@@ -1,0 +1,3 @@
+# O .exe compilado não vai no git: tem o agente do GalintRemote embutido (~3,5 MB) e é gerado por construir.ps1.
+GerenciadorUploadsNF.exe
+GalintRemote64-ALMOXARIFADO.*

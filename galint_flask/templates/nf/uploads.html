@@ -8,15 +8,38 @@
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
 {{ nf_mini.estilo() }}
+<style>
+/* Baixar o Gerenciador de Uploads NF (09/12/2026): aparece no topo da aba assim que a pessoa abre. */
+.nfbaixar { display: flex; align-items: center; gap: 0.85rem; text-decoration: none; color: inherit;
+  border: 1px solid rgba(34, 176, 230, 0.45); background: linear-gradient(90deg, rgba(34, 176, 230, 0.14), rgba(34, 176, 230, 0.02)); }
+.nfbaixar:hover { border-color: rgba(34, 176, 230, 0.8); color: inherit; }
+.nfbaixar-ico { flex-shrink: 0; font-size: 1.7rem; color: #1386bb; }
+.nfbaixar-txt { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
+.nfbaixar-txt strong { letter-spacing: 0.03em; }
+.nfbaixar-txt small { color: #64748b; font-weight: 700; }
+.nfbaixar .btn { flex-shrink: 0; }
+</style>
 {% endblock %}
 {% block content %}
 {% from 'nf/_abas.html' import nf_abas with context %}
 <div class="gf-page gf">
+    {% set ger_disp = (gerenciador_uploads_disponivel() if gerenciador_uploads_disponivel is defined else False) %}
     {% set nf_acoes %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('nf_leitura.uploads') }}" title="Atualizar"><i class="bi bi-arrow-clockwise"></i></a>{% endset %}
     {{ nf_abas('uploads', nf_acoes) }}
 
+    {% if pode_enviar and ger_disp %}
+    <a class="gf-panel nfbaixar mb-2" href="{{ url_for('nf_leitura.gerenciador') }}">
+        <span class="nfbaixar-ico"><i class="bi bi-pc-display-horizontal"></i></span>
+        <span class="nfbaixar-txt">
+            <strong>GERENCIADOR DE UPLOADS NF</strong>
+            <small>INSTALE O ATALHO NESTE COMPUTADOR · ENVIE AS NFs COM UM CLIQUE</small>
+        </span>
+        <span class="btn btn-primary btn-sm"><i class="bi bi-download me-1"></i> BAIXAR</span>
+    </a>
+    {% endif %}
+
     {% if pode_enviar %}
-    <form class="gf-panel d-flex flex-wrap align-items-center gap-2 mb-2" id="nfUploadForm" data-url="{{ url_for('nf_leitura.uploads_arquivo') }}">
+    <form class="gf-panel d-flex flex-wrap align-items-center gap-2 mb-2" id="nfUploadForm" data-url="{{ url_for('nf_leitura.uploads_arquivo') }}"{% if ger_disp %} data-gerenciador="{{ url_for('nf_leitura.gerenciador') }}"{% endif %}>
         <input class="form-control" style="max-width: 32rem" type="file" accept=".pdf,application/pdf" multiple required aria-label="PDF da NF">
         <button class="btn btn-primary" type="submit"><i class="bi bi-cloud-arrow-up me-1"></i> ENVIAR</button>
     </form>
@@ -101,7 +124,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209-fila') }}"></script>
+<script src="{{ url_for('static', filename='js/nf-upload.js', v='20261209-gerenciador') }}"></script>
 <script>
 (function () {
     // ENVIAR: a fila sobe os PDFs (tamanho, velocidade, tempo), agradece e a lista recarrega no fim.
@@ -114,6 +137,7 @@
             window.GalintNfUpload.enviar(campo.files, {
                 url: form.dataset.url,
                 nome: {{ (current_user.nome if current_user and current_user.is_authenticated else '')|tojson }},
+                gerenciadorUrl: form.dataset.gerenciador || '',
                 aoTerminar: () => window.location.reload(),
             });
         });

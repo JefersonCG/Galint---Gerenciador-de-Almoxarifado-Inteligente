@@ -241,6 +241,34 @@ def test_fila_de_envio_mostra_tamanho_velocidade_e_tempo_e_agradece_pelo_nome(ap
         assert texto in script, texto
 
 
+def test_gerenciador_uploads_baixa_e_aparece_na_aba_so_quando_publicado(app):
+    """09/12/2026: "quero que ele venha assim que o usuário abrir a pagina de Uploads NFs. ou um link no modal". O
+    instalador do Gerenciador de Uploads NF é baixado da própria aba (só quem pode enviar) e o aviso/link só aparecem
+    quando o .exe está publicado em instance/downloads."""
+    from galint_flask.views import nf_leitura
+
+    client = app.test_client()
+    _como(client, MARIA)
+    # Sem o .exe publicado: nada de aviso nem de link, e o download dá 404.
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert "nfbaixar" not in html and "data-gerenciador" not in html
+    assert client.get("/nf/leitura/gerenciador").status_code == 404
+
+    exe = nf_leitura._gerenciador_path()
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_bytes(b"MZ teste do instalador")
+    html = client.get("/nf/leitura/uploads").get_data(as_text=True)
+    assert "GERENCIADOR DE UPLOADS NF" in html and 'href="/nf/leitura/gerenciador"' in html
+    assert 'data-gerenciador="/nf/leitura/gerenciador"' in html  # o modal também recebe o link
+    baixa = client.get("/nf/leitura/gerenciador")
+    assert baixa.status_code == 200 and baixa.data == b"MZ teste do instalador"
+    assert "Gerenciador de Uploads NF.exe" in baixa.headers.get("Content-Disposition", "")
+    baixa.close()  # Windows: send_file segura o arquivo até a resposta fechar (o tmp do pytest limpa o resto)
+
+    _como(client, JOAO)  # sem "Pode enviar NF" e sem visita: não baixa
+    assert client.get("/nf/leitura/gerenciador").status_code == 403
+
+
 def test_miniatura_da_nf_abre_o_arquivo_e_ver_nf_saiu(app):
     """09/12/2026: "coloque aqui a imagem das NF digitalizadas e clicaveis. e remove o botão Ver NF"."""
     from PIL import Image
