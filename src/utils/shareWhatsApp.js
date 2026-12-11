@@ -160,6 +160,10 @@ export function avisoMessage(conteudo) {
     if (conteudo?.tipo === 'devolucao') {
         return returnMessage({ ...(conteudo.devolucao || {}), quando: conteudo.quando });
     }
+    // devolução de várias ferramentas de uma vez (card de Custódia Diária): uma imagem só, um bloco por colaborador.
+    if (conteudo?.tipo === 'devolucao_lote') {
+        return returnManyMessage({ grupos: conteudo?.grupos, quando: conteudo?.quando });
+    }
     return saidaMessage({ grupos: conteudo?.grupos, quando: conteudo?.quando });
 }
 

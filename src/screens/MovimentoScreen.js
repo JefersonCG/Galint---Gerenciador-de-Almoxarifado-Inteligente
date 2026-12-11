@@ -16,6 +16,8 @@ import BotaoVoz from '../components/BotaoVoz';
 import ApiService from '../services/api';
 import InactivityService from '../services/inactivityService';
 import DailyCustodyPanel from '../components/DailyCustodyPanel';
+import DoneModal from '../components/DoneModal';
+import { returnManyMessage } from '../utils/shareWhatsApp';
 import { contarFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
 import { pessoasParaVoz } from '../services/pessoasVoz';
@@ -53,6 +55,7 @@ export default function MovimentoScreen({ navigation, route }) {
     const [tab, setTab] = useState(route?.params?.tab || 'retirada');
     const [custody, setCustody] = useState({ visible: true, loading: false, groups: [], summary: EMPTY_SUMMARY, message: '' });
     const [returning, setReturning] = useState(false);
+    const [done, setDone] = useState(null); // janela de conclusão com a imagem única das devoluções (2.10.0)
     const [limpeza, setLimpeza] = useState(0); // muda depois de cada baixa: limpa a seleção da custódia
     const [busca, setBusca] = useState('');
     const [sugestoes, setSugestoes] = useState([]);
@@ -260,32 +263,60 @@ export default function MovimentoScreen({ navigation, route }) {
     }, [falaId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const executeReturn = useCallback(async (entries) => {
+        // 2.10.0: a baixa de várias ferramentas do card de Custódia Diária vai numa chamada só (uma notificação no 🔔) e
+        // termina numa imagem única das devoluções, agrupada por colaborador, para mandar no WhatsApp.
+        const lista = Array.isArray(entries) ? entries.filter((entry) => entry?.group && entry?.item) : [];
+        if (!lista.length) return;
         setReturning(true);
         InactivityService.recordActivity();
-        let done = 0;
-        const failures = [];
+        let resultado;
         try {
-            for (const entry of entries) {
-                const result = await ApiService.returnDailyCustodyTool({
-                    codigo: entry.item?.codigo,
-                    quantidade: entry.item?.quantidade || 1,
-                    saida_id: entry.item?.saida_id || entry.item?.id || null,
-                    matricula: entry.group?.matricula_full || entry.group?.matricula || '',
-                });
-                if (result?.success) done += 1;
-                else failures.push(`${entry.item?.descricao || entry.item?.codigo || 'Ferramenta'}: ${result?.message || 'falhou'}`);
-            }
+            resultado = await ApiService.returnDailyCustodyLote(lista.map((entry) => ({
+                saida_id: entry.item?.saida_id || entry.item?.id || null,
+                codigo: entry.item?.codigo,
+                quantidade: entry.item?.quantidade || 1,
+                descricao: entry.item?.descricao,
+            })));
         } finally {
             setReturning(false);
         }
         setLimpeza((valor) => valor + 1);
-        if (done > 0) loadCustody(true);
-        if (!failures.length) {
-            Alert.alert('Custódia do dia', done === 1 ? 'Ferramenta devolvida.' : `${done} ferramentas devolvidas.`);
-        } else {
-            Alert.alert('Custódia do dia', `${done} devolvida(s) e ${failures.length} com falha.\n\n${failures.slice(0, 3).join('\n')}`);
+        const linhas = Array.isArray(resultado?.resultados) ? resultado.resultados : [];
+        const feitosIdx = new Set(linhas.filter((linha) => linha?.success).map((linha) => linha.index));
+        const falhas = linhas.filter((linha) => linha && linha.success === false);
+        if (resultado?.success || feitosIdx.size) loadCustody(true);
+        if (!resultado?.success && !feitosIdx.size) {
+            Alert.alert('Custódia do dia', resultado?.message || 'Não foi possível dar baixa.');
+            return;
         }
-    }, [loadCustody]);
+
+        const porPessoa = new Map();
+        lista.forEach((entry, indice) => {
+            if (feitosIdx.size && !feitosIdx.has(indice + 1)) return; // index do servidor é 1-based, na ordem enviada
+            const nome = entry.group?.usuario || entry.group?.matricula_full || 'Colaborador';
+            if (!porPessoa.has(nome)) porPessoa.set(nome, []);
+            porPessoa.get(nome).push({
+                codigo: entry.item?.codigo,
+                descricao: entry.item?.descricao || 'Ferramenta',
+                quantidade: Number(entry.item?.quantidade) > 1 ? String(entry.item.quantidade) : '',
+                ferramenta: true,
+            });
+        });
+        const total = [...porPessoa.values()].reduce((soma, itens) => soma + itens.length, 0);
+        const fotos = lista.map((entry) => resolvePhotoUri(entry.item)).filter(Boolean);
+        setDone({
+            title: total === 1 ? 'Devolução registrada' : `${total} devoluções registradas`,
+            itemName: [...porPessoa.keys()].join(', '),
+            summary: falhas.length ? `${total} devolvida(s) · ${falhas.length} com falha` : `${total} ferramenta(s)`,
+            photoUri: fotos[0] || null,
+            photoUris: fotos,
+            message: returnManyMessage({
+                grupos: [...porPessoa.entries()].map(([devolvidoPor, items]) => ({ devolvidoPor, items })),
+                registradoPor: user?.nome,
+            }),
+            onFinish: () => setDone(null),
+        });
+    }, [loadCustody, user]);
 
     const confirmReturn = useCallback((entries, options = {}) => {
         const list = Array.isArray(entries) ? entries.filter((entry) => entry?.group && entry?.item) : [];
@@ -460,6 +491,7 @@ export default function MovimentoScreen({ navigation, route }) {
                 </TouchableOpacity>
             </View>
         ) : null}
+        <DoneModal done={done} />
         </View>
     );
 }

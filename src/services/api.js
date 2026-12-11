@@ -933,6 +933,32 @@ class ApiService {
         }
     }
 
+    // Baixa várias ferramentas do card de Custódia Diária de uma vez: uma notificação só e, no app, uma imagem única
+    // (09/12/2026). itens: [{ saida_id, codigo, quantidade, descricao }].
+    async returnDailyCustodyLote(itens) {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) {
+                return { success: false, offline: true, message: 'Baixa da custodia diaria requer conexao online' };
+            }
+            const token = await AsyncStorage.getItem('token');
+            if (!token) {
+                throw new Error('Token não encontrado');
+            }
+            const response = await this.client.post('/api/mobile/devolver_custodia_lote', { itens }, {
+                headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            });
+            return response.data;
+        } catch (error) {
+            console.error('[returnDailyCustodyLote] Erro:', error);
+            return {
+                success: false,
+                status: error.response?.status,
+                message: error.response?.data?.message || 'Erro ao dar baixa na custodia diaria',
+            };
+        }
+    }
+
     /**
      * Registra devolução múltipla de ferramentas
      * @param {Object} data - { itens: [{ codigo, quantidade }], matricula, observacao }
