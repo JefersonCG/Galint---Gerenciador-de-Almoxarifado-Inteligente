@@ -261,6 +261,31 @@ def custodia_xlsx():
     )
 
 
+@blueprint.get("/custodia.imagem")
+@login_required
+def custodia_imagem():
+    """Lista de quem está com ferramenta agora, em imagem (PNG) para o WhatsApp (09/12/2026, pedido do usuário:
+    "criar um botão na aba custódia diária para gerar uma lista em imagem"). Um bloco por colaborador, com o setor em
+    destaque e o avatar, no mesmo desenho das imagens de saída e devolução. Sem valores, então não é só de admin."""
+    from ..services import cartao_movimento, custodia_ferramentas
+
+    filtros = _filtros_custodia()
+    matricula = filtros["matricula"]
+    painel = custodia_ferramentas.montar(
+        inicio=filtros["inicio"], fim=filtros["fim"], matricula=matricula, so_com_ferramenta=not matricula,
+        custodias=custodia_ferramentas.carregar(matricula=matricula or None),
+    )
+    dados = custodia_ferramentas.dados_imagem_posse(painel, registrado_por=getattr(current_user, "nome", None))
+    if not dados["grupos"]:
+        flash("Ninguém está com ferramenta neste filtro.", "info")
+        return redirect(url_for("ferramentas.index", aba="custodia"))
+    imagem = cartao_movimento.desenhar(dados)
+    nome = f"CUSTODIA-EM-POSSE-{painel['inicio']:%Y%m%d}-{painel['fim']:%Y%m%d}"
+    if matricula:
+        nome += f"-{matricula}"
+    return send_file(BytesIO(imagem), mimetype="image/png", as_attachment=True, download_name=nome + ".png", max_age=0)
+
+
 @blueprint.get("/retirar")
 @login_required
 def retirar_page():

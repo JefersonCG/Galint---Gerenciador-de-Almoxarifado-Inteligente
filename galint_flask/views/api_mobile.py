@@ -2321,6 +2321,78 @@ def retirar_mobile(current_user: Usuario):
         }), 500
 
 
+@blueprint.post("/devolver_custodia_lote")
+@token_required
+def devolver_custodia_lote_mobile(current_user: Usuario):
+    """Dá baixa em várias ferramentas do card de Custódia Diária de uma vez e manda UMA notificação só (09/12/2026:
+    "no apk as notificações ficam separadas ... tem que virar uma imagem única das devoluções").
+
+    Cada item usa `saida_id` (ou `id`): devolve pela mesma regra do /devolver, mas sem o aviso por item; no fim, a leva
+    inteira vira um aviso agrupado (route_multiple_inventory_events), de onde sai a imagem única no WhatsApp.
+    """
+    try:
+        if not _pode_devolver_pelo_app(current_user):
+            return jsonify({"success": False, "message": "Acesso negado"}), 403
+
+        data = request.get_json() or {}
+        itens = data.get("itens")
+        if not itens or not isinstance(itens, list):
+            return jsonify({"success": False, "message": "Lista de itens é obrigatória"}), 400
+
+        event_ids: list[int] = []
+        resultados = []
+        for idx, item_data in enumerate(itens, 1):
+            if not isinstance(item_data, dict):
+                resultados.append({"index": idx, "success": False, "message": "Item inválido"})
+                continue
+            identificador = item_data.get("saida_id") or item_data.get("id")
+            try:
+                identificador_int = int(identificador)
+            except (TypeError, ValueError):
+                resultados.append({"index": idx, "success": False, "message": "Identificador da saída inválido"})
+                continue
+            try:
+                event_id = ToolCustodyService.register_return(identificador_int, "Devolução via mobile", notificar=False)
+            except ValueError as exc:
+                resultados.append({"index": idx, "saida_id": identificador_int, "success": False, "message": str(exc)})
+                continue
+            except Exception:
+                db.session.rollback()
+                logger.exception("Erro ao devolver item do lote de custódia diária")
+                resultados.append({"index": idx, "saida_id": identificador_int, "success": False, "message": "Erro ao devolver"})
+                continue
+            if event_id is not None:
+                event_ids.append(int(event_id))
+            resultados.append({
+                "index": idx, "saida_id": identificador_int, "success": True,
+                "codigo": item_data.get("codigo"), "descricao": item_data.get("descricao"),
+            })
+
+        feitos = sum(1 for resultado in resultados if resultado.get("success"))
+        if not feitos:
+            return jsonify({"success": False, "message": "Nenhuma ferramenta foi devolvida", "resultados": resultados}), 400
+
+        if event_ids:
+            try:
+                from ..services.notification_router import NotificationRouterService
+
+                NotificationRouterService.route_multiple_inventory_events(event_ids)
+            except Exception:
+                logger.warning("Falha ao notificar as devoluções agrupadas", exc_info=True)
+
+        return jsonify({
+            "success": True,
+            "message": f"{feitos} ferramenta(s) devolvida(s) com sucesso",
+            "resultados": resultados,
+            "event_ids": event_ids,
+        }), 201
+
+    except Exception:
+        db.session.rollback()
+        logger.exception("Erro em devolver_custodia_lote_mobile")
+        return jsonify({"success": False, "message": "Erro interno ao processar devoluções"}), 500
+
+
 @blueprint.post("/devolver")
 @token_required
 def devolver_ferramenta_mobile(current_user: Usuario):

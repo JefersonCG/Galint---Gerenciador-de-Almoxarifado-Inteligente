@@ -153,6 +153,26 @@ def test_custodia_diaria_do_dashboard_nao_mostra_a_copia_da_retirada_ja_devolvid
     assert ("retirada_ferramenta", s["j"].id) in feed
 
 
+def test_dados_imagem_posse_agrupa_por_colaborador_com_detalhe(app, monkeypatch):
+    """09/12/2026: a lista em imagem da aba Custódia Diária traz um bloco por colaborador que está com ferramenta, com
+    a matrícula (para o setor/avatar no desenho) e a linha "DIÁRIA/PERMANENTE · N DIAS"."""
+    from galint_flask.services import custodia_ferramentas as cf
+    from galint_flask.utils.time_service import TimeService
+
+    _cenario()
+    monkeypatch.setattr(TimeService, "now_db", classmethod(lambda cls: AGORA))
+    painel = cf.montar(agora=AGORA, so_com_ferramenta=True)
+    dados = cf.dados_imagem_posse(painel, registrado_por="JEFERSON")
+    assert dados["tipo"] == "lista" and dados["titulo"] == "FERRAMENTAS EM POSSE"
+    por_pessoa = {g["pessoa"]: g for g in dados["grupos"]}
+    assert set(por_pessoa) == {"ANA", "RONALDO"}  # BETO (ex, só com perda) fica de fora
+    assert por_pessoa["ANA"]["matricula"] == ANA
+    assert {i["descricao"] for i in por_pessoa["ANA"]["itens"]} == {"FURADEIRA", "ESCADA"}
+    fur = next(i for i in por_pessoa["ANA"]["itens"] if i["descricao"] == "FURADEIRA")
+    assert fur["detalhe"].startswith("DIÁRIA ·") and "ATRASADA" in fur["detalhe"] and fur["ferramenta"] is True
+    assert por_pessoa["RONALDO"]["itens"][0]["descricao"] == "MARTELO"
+
+
 def test_aba_soma_cada_mes_e_filtra_quem_esta_com_ferramenta(app, monkeypatch):
     from galint_flask.services import custodia_ferramentas as cf
 

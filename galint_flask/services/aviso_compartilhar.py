@@ -106,6 +106,47 @@ def _devolucao(evento_id: int) -> dict[str, Any]:
     }
 
 
+def _devolucoes(event_ids: list[int]) -> dict[str, Any]:
+    """Devolução de várias ferramentas de uma vez (card de Custódia Diária, 09/12/2026): um bloco por quem devolveu,
+    para o app montar uma imagem única (returnManyMessage)."""
+    eventos = (
+        InventarioEvento.query.filter(InventarioEvento.id_evento.in_(event_ids))
+        .order_by(InventarioEvento.data_evento, InventarioEvento.id_evento)
+        .all()
+    )
+    eventos = [evento for evento in eventos if "devolucao" in ((evento.tipo or "").lower())]
+    if not eventos:
+        raise NaoCompartilhavel("Essa devolução não existe mais.")
+    grupos: list[dict[str, Any]] = []
+    por_pessoa: dict[str, dict[str, Any]] = {}
+    fotos: list[str] = []
+    for evento in eventos:
+        item = Item.query.get(evento.codigo_item) if evento.codigo_item else None
+        tipo = (evento.tipo or "").lower()
+        devolvido_por = None
+        if tipo == "devolucao_material":
+            metadados = extract_material_return_metadata(evento.descricao)
+            if metadados:
+                quem = metadados["returner"].get("matricula") or evento.matricula
+                devolvido_por = metadados["returner"].get("raw") or format_material_return_actor_label(nome=_nome(quem), matricula=quem)
+        devolvido_por = devolvido_por or _nome(evento.matricula) or ""
+        grupo = por_pessoa.get(devolvido_por)
+        if grupo is None:
+            grupo = {"devolvidoPor": devolvido_por or None, "items": []}
+            por_pessoa[devolvido_por] = grupo
+            grupos.append(grupo)
+        grupo["items"].append({
+            "codigo": evento.codigo_item or "",
+            "descricao": item.descricao if item else (evento.codigo_item or "Item"),
+            "quantidade": visual._format_balance(evento.quantidade, item.unidade if item else None) or "",
+            "ferramenta": tipo == "devolucao_ferramenta" or _e_ferramenta(item),
+        })
+        foto = _foto(item)
+        if foto and foto not in fotos:
+            fotos.append(foto)
+    return {"tipo": "devolucao_lote", "grupos": grupos, "quando": _quando(eventos[0].data_evento), "fotos": fotos}
+
+
 def montar(*, matricula: str, message_id: int) -> dict[str, Any]:
     """Conteúdo para compartilhar o aviso `message_id` da pessoa. Levanta LookupError se o aviso não é dela."""
     recebido = GalintNotifyRecipient.query.filter_by(matricula=matricula, message_id=message_id).first()
@@ -120,4 +161,6 @@ def montar(*, matricula: str, message_id: int) -> dict[str, Any]:
         return _saidas([int(valor) for valor in payload["saidaIds"]])
     if tipo == "inventory_event" and payload.get("eventId"):
         return _devolucao(int(payload["eventId"]))
+    if tipo == "inventory_batch" and payload.get("eventIds"):
+        return _devolucoes([int(valor) for valor in payload["eventIds"]])
     raise NaoCompartilhavel("Só saídas, retiradas e devoluções podem ser compartilhadas.")

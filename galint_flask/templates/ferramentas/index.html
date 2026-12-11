@@ -264,6 +264,9 @@
             <input class="form-control" id="cus-ate" type="date" name="ate" value="{{ c.fim.isoformat() }}">
         </div>
         <button class="btn btn-primary" type="submit"><i class="bi bi-search me-1"></i>Filtrar</button>
+        {% if endpoint_exists('ferramentas.custodia_imagem') %}
+        <button class="btn btn-outline-secondary" type="submit" formaction="{{ url_for('ferramentas.custodia_imagem') }}" title="Lista de quem está com ferramenta, em imagem para o WhatsApp"><i class="bi bi-image me-1"></i>Imagem</button>
+        {% endif %}
         {% if pode_gerir %}
         <button class="btn btn-outline-primary" type="submit" formaction="{{ url_for('ferramentas.custodia_pdf') }}" title="Relatório com fotos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button>
         {% if endpoint_exists('ferramentas.custodia_xlsx') %}

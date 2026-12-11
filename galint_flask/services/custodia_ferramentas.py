@@ -724,6 +724,32 @@ def montar(
     }
 
 
+def dados_imagem_posse(
+    painel: dict[str, Any], *, registrado_por: str | None = None, titulo: str = "FERRAMENTAS EM POSSE",
+) -> dict[str, Any]:
+    """Dados da lista de custódia em imagem (cartao_movimento.desenhar, tipo "lista"): um bloco por colaborador que
+    está com ferramenta agora, cada item com "DIÁRIA/PERMANENTE · N DIAS" (09/12/2026, botão da aba Custódia Diária:
+    "criar um botão na aba custódia diária para gerar uma lista em imagem"). O setor em destaque e o avatar entram pelo
+    próprio desenho, achados pela matrícula."""
+    grupos: list[dict[str, Any]] = []
+    for col in painel.get("colaboradores") or []:
+        em_posse = sorted(col.em_posse, key=lambda c: (-c.dias, _norm(c.descricao)))
+        if not em_posse:
+            continue
+        itens = []
+        for c in em_posse:
+            detalhe = f"{c.tipo_label} · {c.dias} DIA{'S' if c.dias != 1 else ''}" + (" · ATRASADA" if c.atrasada else "")
+            itens.append({
+                "codigo": c.codigo,
+                "descricao": c.descricao,
+                "quantidade": f"{_qtd(c.quantidade)} UN" if float(c.quantidade or 0) != 1 else "",
+                "ferramenta": True,
+                "detalhe": detalhe,
+            })
+        grupos.append({"matricula": col.matricula, "pessoa": col.nome, "itens": itens})
+    return {"tipo": "lista", "titulo": titulo, "grupos": grupos, "registrado_por": registrado_por or ""}
+
+
 def opcoes_de_colaborador(custodias: list[Custodia]) -> list[dict[str, Any]]:
     """Quem já retirou ferramenta, para o filtro (ex-funcionário no fim)."""
     vistos: dict[str, dict[str, Any]] = {}

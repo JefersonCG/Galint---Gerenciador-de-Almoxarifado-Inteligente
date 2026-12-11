@@ -125,6 +125,32 @@ def _verdes(imagem, x0, x1, y0, y1):
                if imagem.getpixel((x, y))[1] > 180 and imagem.getpixel((x, y))[0] < 80)
 
 
+def test_setor_do_colaborador_aparece_no_lugar_do_rotulo(app):
+    """09/12/2026: "nas imagens colocar o setor de atuação do colaborador, em letras bem destacadas e negrito ...
+    ELETRICISTA RAIMUNDO". O setor vem do cadastro, em maiúsculas; sem cadastro, fica "COLABORADOR"."""
+    db.session.add(Usuario(matricula="4050821808442", nome="RAIMUNDO", setor="eletricista"))
+    db.session.commit()
+    _, setor = cartao_movimento._dados_pessoa({"pessoa": "RAIMUNDO", "matricula": "4050821808442"})
+    assert setor == "ELETRICISTA"
+    _, setor_sem = cartao_movimento._dados_pessoa({"pessoa": "FULANO DESCONHECIDO"})
+    assert setor_sem == ""
+    card = _imagem({"tipo": "saida", "grupos": [{"pessoa": "RAIMUNDO", "matricula": "4050821808442",
+                   "itens": [{"codigo": "P1", "descricao": "CONECTOR WAGO 413", "quantidade": "10 UNIDADES"}]}]})
+    assert card.width == cartao_movimento.LARGURA and card.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
+
+
+def test_lista_de_custodia_em_imagem(app):
+    """09/12/2026: "criar um botão na aba custódia diária para gerar uma lista em imagem". Título próprio, cor da
+    saída, item com a foto e a linha "detalhe" (DIÁRIA/PERMANENTE · N DIAS)."""
+    dados = {"tipo": "lista", "titulo": "FERRAMENTAS EM POSSE", "registrado_por": "JEFERSON",
+             "grupos": [{"matricula": "9001", "pessoa": "ADMINISTRADOR",
+                         "itens": [{"codigo": "P1", "descricao": "PAPEL TOALHA", "quantidade": "", "ferramenta": True,
+                                    "detalhe": "DIÁRIA · 5 DIAS"}]}]}
+    imagem = _imagem(dados)
+    assert imagem.width == cartao_movimento.LARGURA and imagem.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
+    assert _vermelhos(imagem, 60, 230, 200, 560) > 10  # a foto do item aparece na lista
+
+
 def test_colaborador_vai_com_o_avatar_ao_lado_do_nome(app):
     """09/12/2026: "coloca os avatares juntamente com o nome deles nas imagens das saídas e devoluções de materiais"."""
     from pathlib import Path

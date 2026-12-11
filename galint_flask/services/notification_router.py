@@ -276,6 +276,47 @@ class NotificationRouterService:
         )
 
     @staticmethod
+    def route_multiple_inventory_events(event_ids: list[int]) -> dict[str, Any]:
+        """Uma notificação só para uma leva de eventos de inventário — a devolução de várias ferramentas de uma vez
+        pelo card de Custódia Diária (09/12/2026, "no apk as notificações ficam separadas ... tem que virar uma imagem
+        única das devoluções"). Com um evento só, cai no aviso normal."""
+        ids = [int(valor) for valor in (event_ids or []) if valor is not None]
+        if not ids:
+            return {"success": False, "error": "Sem eventos para notificar."}
+        if len(ids) == 1:
+            return NotificationRouterService.route_inventory_event(ids[0])
+        events = InventarioEvento.query.filter(InventarioEvento.id_evento.in_(ids)).all()
+        if not events:
+            return {"success": False, "error": "Eventos não encontrados."}
+        recipients: set[str] = set()
+        for event in events:
+            recipients.update(NotificationRouterService._resolve_inventory_recipients(event))
+        visual_payload = operation_visual_payload_service.build_for_inventory_event(events[0])
+        visual_payload["movement"] = {
+            "id": [event.id_evento for event in events],
+            "quantidade": len(events),
+            "quantidade_display": f"{len(events)} itens",
+            "batch": True,
+        }
+        visual_payload["batch_label"] = f"{len(events)} devoluções"
+        visual_payload["gallery"] = operation_visual_payload_service.build_gallery_for_events(events)
+        payload = {
+            "recipient_ids": sorted(recipients),
+            "title": "Devoluções agrupadas",
+            "body": f"{len(events)} ferramentas foram devolvidas e agrupadas para notificação.",
+            "category": "inventory",
+            "message_type": "inventory_batch",
+            "payload": {"kind": "inventory_batch", "eventIds": ids, "visual": visual_payload},
+        }
+        return NotificationRouterService.route_event(
+            event_name="inventory_batch",
+            telegram_callable=lambda: all(
+                TelegramService.notify_inventory_event(event.id_evento) is not False for event in events
+            ),
+            notify_payload=payload,
+        )
+
+    @staticmethod
     def route_item_created(codigo: str, *, entrada_inicial: dict[str, Any] | None = None) -> dict[str, Any]:
         item = Item.query.get(codigo)
         recipients = NotificationRouterService._resolve_item_recipients(item)

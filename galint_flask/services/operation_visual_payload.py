@@ -291,6 +291,37 @@ class OperationVisualPayloadService:
         return gallery
 
     @staticmethod
+    def build_gallery_for_events(events: "list[InventarioEvento] | None", *, limit: int = 4) -> list[dict[str, Any]]:
+        """Galeria (item + foto) de uma leva de eventos de inventário, para a notificação de devolução agrupada
+        (09/12/2026), no mesmo molde de `build_gallery_for_saidas`."""
+        gallery: list[dict[str, Any]] = []
+        seen_codes: set[str] = set()
+        for event in events or []:
+            item = OperationVisualPayloadService._get_item(event.codigo_item)
+            if not item:
+                continue
+            code = (item.codigo_item or event.codigo_item or "").strip()
+            if code and code in seen_codes:
+                continue
+            photo = OperationVisualPayloadService._photo_payload(item)
+            if not photo.get("foto_path") and not photo.get("foto_url"):
+                continue
+            if code:
+                seen_codes.add(code)
+            gallery.append(
+                {
+                    "codigo": code or None,
+                    "descricao": item.descricao,
+                    "quantidade": event.quantidade,
+                    "quantidade_display": OperationVisualPayloadService._format_balance(event.quantidade, item.unidade if item else None),
+                    **photo,
+                }
+            )
+            if len(gallery) >= limit:
+                break
+        return gallery
+
+    @staticmethod
     def resolve_withdrawal_display_context(
         saida: Saida,
         *,

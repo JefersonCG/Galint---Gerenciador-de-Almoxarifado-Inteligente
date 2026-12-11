@@ -1082,12 +1082,17 @@ class ToolCustodyService:
         observacao: str | None = None,
         *,
         devolvedor_matricula: str | None = None,
-    ) -> None:
+        notificar: bool = True,
+    ) -> int | None:
         """Registra devolução de ferramenta (custódia diária).
 
         Importante: os endpoints desta aplicação enviam `Saida.id_saida`.
         Por isso, tentamos resolver primeiro como Saida para evitar colisão
         com `RetiradaFerramenta.id` (pode haver ids iguais em tabelas distintas).
+
+        `notificar=False` não dispara o aviso por item e devolve o id do InventarioEvento criado (ou None quando a
+        devolução só concilia, sem evento novo): a baixa de várias ferramentas de uma vez pelo card de Custódia Diária
+        junta tudo numa notificação só (09/12/2026, "no apk as notificações ficam separadas").
         """
 
         def _has_return_evidence(
@@ -1213,13 +1218,14 @@ class ToolCustodyService:
                     ledger_result.metadata["reference_id"] = str(evento.id_evento)
                     inventory_service.finalize_ledger_mirror(ledger_result)
 
-                try:
-                    from ..services.notification_router import NotificationRouterService
+                if notificar:
+                    try:
+                        from ..services.notification_router import NotificationRouterService
 
-                    NotificationRouterService.route_inventory_event(evento.id_evento)
-                except Exception:
-                    pass
-                return
+                        NotificationRouterService.route_inventory_event(evento.id_evento)
+                    except Exception:
+                        pass
+                return evento.id_evento
 
             # Fluxo normal quando há custódia aberta e ainda não há devolução registrada.
             if retirada.status == "devolvida":
@@ -1257,13 +1263,14 @@ class ToolCustodyService:
                 ledger_result.metadata["reference_id"] = str(evento.id_evento)
                 inventory_service.finalize_ledger_mirror(ledger_result)
 
-            try:
-                from ..services.notification_router import NotificationRouterService
+            if notificar:
+                try:
+                    from ..services.notification_router import NotificationRouterService
 
-                NotificationRouterService.route_inventory_event(evento.id_evento)
-            except Exception:
-                pass
-            return
+                    NotificationRouterService.route_inventory_event(evento.id_evento)
+                except Exception:
+                    pass
+            return evento.id_evento
 
         # Fallback: compatibilidade para lugares que enviem `RetiradaFerramenta.id`
         retirada = RetiradaFerramenta.query.get(retirada_id)
@@ -1324,12 +1331,14 @@ class ToolCustodyService:
             ledger_result.metadata["reference_id"] = str(evento.id_evento)
             inventory_service.finalize_ledger_mirror(ledger_result)
 
-        try:
-            from ..services.notification_router import NotificationRouterService
+        if notificar:
+            try:
+                from ..services.notification_router import NotificationRouterService
 
-            NotificationRouterService.route_inventory_event(evento.id_evento)
-        except Exception:
-            pass
+                NotificationRouterService.route_inventory_event(evento.id_evento)
+            except Exception:
+                pass
+        return evento.id_evento
 
     @staticmethod
     def register_damage(saida_id: int, observacao: str | None = None, *, kind: str = "quebrada", source: str = "saida") -> None:

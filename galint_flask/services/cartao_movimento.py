@@ -110,22 +110,33 @@ def _usuario_do_grupo(grupo: dict[str, Any]) -> Usuario | None:
     return lista[0] if len(lista) == 1 else None
 
 
-def _rosto_do_grupo(grupo: dict[str, Any]) -> Path | None:
-    """Arquivo da foto da pessoa ou do avatar dela (o mesmo círculo do site)."""
+def _dados_pessoa(grupo: dict[str, Any]) -> tuple[Path | None, str]:
+    """Rosto (foto ou avatar, o mesmo círculo do site) e setor da pessoa do grupo, lendo o cadastro uma vez só.
+
+    09/12/2026, pedido do usuário: "nas imagens colocar o setor de atuação do colaborador, em letras bem destacadas e
+    negrito ... ELETRICISTA RAIMUNDO". O setor vem do cadastro (Usuario.setor); sem cadastro ou sem setor, fica vazio e
+    o cartão mostra o rótulo "COLABORADOR" como antes.
+    """
     try:
         usuario = _usuario_do_grupo(grupo)
-        if usuario is None:
-            return None
+    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o cadastro
+        logger.exception("Cartão: pessoa de %s", grupo.get("pessoa"))
+        return None, ""
+    if usuario is None:
+        return None, ""
+    setor = _maiusculo(getattr(usuario, "setor", "") or "")
+    rosto: Path | None = None
+    try:
         from .tool_custody_service import ToolCustodyService
 
         relativo = ToolCustodyService.get_employee_photo_path(usuario.matricula)
-        if not relativo:
-            return None
-        caminho = Path(current_app.root_path) / "static" / str(relativo).lstrip("/")
-        return caminho if caminho.is_file() else None
+        if relativo:
+            caminho = Path(current_app.root_path) / "static" / str(relativo).lstrip("/")
+            if caminho.is_file():
+                rosto = caminho
     except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o rosto
         logger.exception("Cartão: rosto de %s", grupo.get("pessoa"))
-        return None
+    return rosto, setor
 
 
 def _colar_rosto(cartao: Image.Image, caminho: Path, x: int, y: int, cor: tuple[int, int, int], lado: int = AVATAR) -> bool:
@@ -175,8 +186,12 @@ def _titulo(tipo: str, itens: list[dict[str, Any]]) -> tuple[str, tuple[int, int
     return "SAÍDA DE MATERIAL", CORES["saida"]
 
 
-def _dados_do_item(codigo: str) -> dict[str, Any]:
-    """Foto (arquivo em static), marca, categoria e saldo atual do item, pelo código."""
+def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
+    """Foto (arquivo em static), marca, categoria e saldo atual do item, pelo código.
+
+    `com_saldo=False` pula a consulta do saldo (a lista de custódia em imagem não precisa dele e evita uma consulta por
+    item).
+    """
     if not codigo:
         return {}
     item = db.session.get(Item, codigo)
@@ -190,15 +205,16 @@ def _dados_do_item(codigo: str) -> dict[str, Any]:
         caminho = Path(current_app.root_path) / "static" / foto
         if caminho.is_file():
             extra["foto"] = caminho
-    try:
-        from .balance_provider import BalanceProvider
-        from .operation_visual_payload import OperationVisualPayloadService
+    if com_saldo:
+        try:
+            from .balance_provider import BalanceProvider
+            from .operation_visual_payload import OperationVisualPayloadService
 
-        saldo = BalanceProvider.get_balances([codigo], items_by_id={codigo: item}).get(codigo)
-        valor = float(getattr(saldo, "quantity_base", 0.0) or 0.0)
-        extra["saldo"] = OperationVisualPayloadService.format_balance_display(valor, item) or ""
-    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o saldo
-        logger.exception("Cartão: saldo de %s", codigo)
+            saldo = BalanceProvider.get_balances([codigo], items_by_id={codigo: item}).get(codigo)
+            valor = float(getattr(saldo, "quantity_base", 0.0) or 0.0)
+            extra["saldo"] = OperationVisualPayloadService.format_balance_display(valor, item) or ""
+        except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o saldo
+            logger.exception("Cartão: saldo de %s", codigo)
     try:
         from .legacy_stock_normalizer import ignore_packaging_metadata_for_stock, resolve_packaging_factor
         from .operation_visual_payload import OperationVisualPayloadService
@@ -251,25 +267,32 @@ def _colar_foto(cartao: Image.Image, caminho: Path | None, x: int, y: int, lado:
 
 
 def desenhar(dados: dict[str, Any]) -> bytes:
-    tipo = "devolucao" if str(dados.get("tipo") or "") == "devolucao" else "saida"
+    tipo_raw = str(dados.get("tipo") or "")
+    tipo = tipo_raw if tipo_raw in ("devolucao", "lista") else "saida"
     grupos = []
     for grupo in dados.get("grupos") or []:
         itens = [dict(item) for item in (grupo.get("itens") or []) if isinstance(item, dict)]
         if itens:
-            grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")), "itens": itens,
-                           "rosto": _rosto_do_grupo(grupo) if grupo.get("pessoa") or grupo.get("matricula") else None})
+            rosto, setor = _dados_pessoa(grupo) if (grupo.get("pessoa") or grupo.get("matricula")) else (None, "")
+            grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")),
+                           "itens": itens, "rosto": rosto, "setor": setor})
     todos = [item for grupo in grupos for item in grupo["itens"]]
     if not todos:
         raise ValueError("Nada para desenhar.")
     grande = len(todos) <= MAX_FOTOS
     lado = FOTO if grande else FOTO_LISTA
     for item in todos:
-        item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip()).items()
+        item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip(), com_saldo=tipo != "lista").items()
                      if valor not in (None, "")})
-    titulo, cor = _titulo(tipo, todos)
+    if tipo == "lista":
+        # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída, e cada item traz o seu "detalhe".
+        titulo, cor = _maiusculo(dados.get("titulo")) or "FERRAMENTAS EM POSSE", CORES["saida"]
+    else:
+        titulo, cor = _titulo(tipo, todos)
 
     f_titulo = _fonte(46, True)
     f_rotulo = _fonte(22, True)
+    f_setor = _fonte(27, True)  # o setor fica mais destacado que o rótulo "COLABORADOR" (09/12/2026)
     f_pessoa = _fonte(36, True)
     f_local = _fonte(30)
     f_nome = _fonte(33 if grande else 29, True)
@@ -300,7 +323,8 @@ def desenhar(dados: dict[str, Any]) -> bytes:
                 y += max(0, (AVATAR + 4 - 30 - 44 * len(linhas)) // 2)  # texto no meio do círculo
             else:
                 linhas = _quebrar(draw, grupo["pessoa"], f_pessoa, largura_util, 2)
-            draw.text((x_pessoa, y), "COLABORADOR", font=f_rotulo, fill=cor)
+            rotulo_pessoa = grupo.get("setor") or "COLABORADOR"
+            draw.text((x_pessoa, y), rotulo_pessoa, font=f_setor if grupo.get("setor") else f_rotulo, fill=cor)
             y += 30
             for linha in linhas:
                 draw.text((x_pessoa, y), linha, font=f_pessoa, fill=COR_TEXTO)
@@ -321,6 +345,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
             meta = " · ".join(p for p in (_maiusculo(item.get("codigo")), _maiusculo(item.get("marca"))) if p)
             saldo = _maiusculo(item.get("saldo"))
             custodia = _maiusculo(item.get("custodia"))
+            detalhe = _maiusculo(item.get("detalhe"))  # linha livre (ex.: "EM POSSE · 5 DIAS"), usada pela lista
             topo = y
             _colar_foto(cartao, item.get("foto"), MARGEM, y, lado)
             x = MARGEM + lado + 26
@@ -332,7 +357,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
                 if qtd:
                     draw.text((x, y + 2), qtd, font=f_qtd, fill=cor)
                     y += 44
-                detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "")
+                detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
             else:
                 largura_qtd = int(draw.textlength(qtd, font=f_qtd)) if qtd else 0
                 if qtd:
@@ -340,7 +365,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
                 for linha in _quebrar(draw, nome, f_nome, largura_texto - (largura_qtd + 20 if qtd else 0), 2):
                     draw.text((x, y), linha, font=f_nome, fill=COR_TEXTO)
                     y += 36
-                detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "")
+                detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
             for texto in detalhes:
                 if texto:
                     for linha in _quebrar(draw, texto, f_meta, largura_texto, 2):
