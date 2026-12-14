@@ -2748,7 +2748,7 @@
                                             {% if endpoint_exists('nf.novo_codigo_barras') %}
                                             <button type="button" class="btn btn-secondary" id="codigo-gerar" data-url="{{ url_for('nf.novo_codigo_barras') }}" title="Gerar código" aria-label="Gerar código"><i class="bi bi-upc"></i></button>
                                             {% endif %}
-                                            <button type="submit" class="btn btn-primary d-none" id="codigo-aplicar">Aplicar</button>
+                                            <button type="submit" class="btn btn-primary d-none" id="codigo-aplicar" name="aplicar_codigo" value="1">Aplicar</button>
                                         </div>
                                         <small class="form-text d-none" id="codigo-troca-status"></small>
                                         {% else %}

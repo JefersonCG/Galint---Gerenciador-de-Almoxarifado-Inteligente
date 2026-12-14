@@ -32,7 +32,7 @@ class _User:
         return self.id
 
 
-def _make_client(monkeypatch, *, admin=True, change_error=None):
+def _make_client(monkeypatch, *, admin=True, change_error=None, update_ok=False, pre_cadastro=False):
     app = Flask(__name__)
     app.config.update(SECRET_KEY="item-code-change", TESTING=True)
     manager = LoginManager(app)
@@ -41,8 +41,8 @@ def _make_client(monkeypatch, *, admin=True, change_error=None):
     app.register_blueprint(inventory.blueprint)
     monkeypatch.setattr(inventory, "_require_admin_or_supervisor", lambda: None)
 
-    calls = {"change": [], "update": []}
-    items = {ANTIGO: {"codigo": ANTIGO, "descricao": "FITA ALTA FUSÃO 10M", "pre_cadastro_pendente": False}}
+    calls = {"change": [], "update": [], "finalize": []}
+    items = {ANTIGO: {"codigo": ANTIGO, "descricao": "FITA ALTA FUSÃO 10M", "pre_cadastro_pendente": pre_cadastro}}
 
     def fake_get_item(codigo):
         return items.get(codigo)
@@ -55,13 +55,21 @@ def _make_client(monkeypatch, *, admin=True, change_error=None):
         return {"changed": True}
 
     def fake_update(codigo, payload):
-        # O resto da edição não interessa aqui: registra o código e para.
         calls["update"].append(codigo)
+        if update_ok:
+            return codigo  # salvou: segue para o redirecionamento
+        # O resto da edição não interessa aqui: registra o código e para.
         raise ValueError("parou no update")
+
+    def fake_finalize(codigo, usuario_matricula=None):
+        calls["finalize"].append(codigo)
+        return {}
 
     monkeypatch.setattr(inventory_service, "get_item", fake_get_item)
     monkeypatch.setattr(inventory_service, "change_item_code_admin", fake_change)
     monkeypatch.setattr(inventory_service, "update_item", fake_update)
+    monkeypatch.setattr(inventory.finance_service, "process_pending_document_items_for_item", fake_finalize)
+    monkeypatch.setattr(inventory, "_clear_document_runtime_cache", lambda *a, **k: None)
     client = app.test_client()
     client.calls = calls
     return client
@@ -103,6 +111,50 @@ def test_code_already_registered_goes_back_to_the_old_code(monkeypatch):
     assert response.headers["Location"].endswith(f"/itens/{ANTIGO}/editar")
     assert client.calls["update"] == []
     assert "Código já cadastrado" in _flashes(client)
+
+
+def test_aplicar_codigo_mantem_a_edicao_aberta_no_codigo_novo(monkeypatch):
+    """14/12/2026: "Aplicar" o código novo de um pré-cadastrado não pode fechar a edição nem finalizar o
+    pré-cadastro — volta para a própria edição no código novo, com o contexto de pré-cadastro preservado."""
+    client = _make_client(monkeypatch, update_ok=True, pre_cadastro=True)
+    response = client.post(
+        f"/itens/{ANTIGO}/editar",
+        data={
+            "codigo": NOVO,
+            "descricao": "FITA ALTA FUSÃO 10M",
+            "finalizar_pre_cadastro": "1",
+            "return_to": "pre_registered",
+            "pre_registered_document_number": "187932",
+            "aplicar_codigo": "1",
+        },
+    )
+
+    assert client.calls["update"] == [NOVO]
+    assert client.calls["finalize"] == []  # NÃO finalizou o pré-cadastro
+    assert response.status_code == 302
+    location = response.headers["Location"]
+    assert f"/itens/{NOVO}/editar" in location
+    assert "return_to=pre_registered" in location
+    assert "pre_registered_document_number=187932" in location
+
+
+def test_salvar_de_pre_cadastro_finaliza_e_volta_para_a_lista(monkeypatch):
+    """Sem "Aplicar", o Salvar de um pré-cadastrado finaliza (incorpora) e volta para a lista/modal."""
+    client = _make_client(monkeypatch, update_ok=True, pre_cadastro=True)
+    response = client.post(
+        f"/itens/{ANTIGO}/editar",
+        data={
+            "codigo": ANTIGO,  # sem troca de código
+            "descricao": "FITA ALTA FUSÃO 10M",
+            "finalizar_pre_cadastro": "1",
+            "return_to": "pre_registered",
+            "pre_registered_document_number": "187932",
+        },
+    )
+
+    assert client.calls["finalize"] == [ANTIGO]  # finalizou o pré-cadastro
+    assert response.status_code == 302
+    assert "open_pre_registered" in response.headers["Location"]
 
 
 def test_only_admin_changes_the_code(monkeypatch):

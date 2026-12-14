@@ -4009,9 +4009,12 @@ def update_item(codigo: str):
 
     saldo_desejado = 0.0
     saldo_unidades_soltas_raw = ""
+    # "Aplicar" do código de barras é uma gravação parcial (troca o código e continua editando), não a
+    # conclusão do pré-cadastro: não pode incorporar o estoque nem tirar o item de PRÉ CADASTRADOS (14/12/2026).
     finalize_pre_registration = (
         bool(prev_item.get("pre_cadastro_pendente"))
         and str(form.get("finalizar_pre_cadastro") or "").strip() in {"1", "true", "True"}
+        and not form.get("aplicar_codigo")
     )
     registrar_compra_edicao = bool(form.get("registrar_compra_edicao"))
     finance_section_edit_authorized = _can_edit_finance_section(codigo) and str(form.get("finance_section_edit_enabled") or "0").strip() in {"1", "true", "True"}
@@ -4312,6 +4315,18 @@ def update_item(codigo: str):
             flash(f"O código já foi trocado de {codigo_anterior} para {codigo}.", "info")
         flash(str(exc), "danger")
         redirect_kwargs: dict[str, object] = {"codigo": codigo}
+        if return_to == "pre_registered":
+            redirect_kwargs["return_to"] = return_to
+            if pre_registered_document_number:
+                redirect_kwargs["pre_registered_document_number"] = pre_registered_document_number
+        return redirect(url_for("inventory.edit_item_form", **redirect_kwargs))
+
+    # "Aplicar" do código de barras na edição (14/12/2026): trocar o código e CONTINUAR editando, sem voltar
+    # para a lista / modal de pré-cadastro. Erro que originou: ao aplicar o código novo de um pré-cadastrado,
+    # a página de Editar Item fechava e caía no "Pré-cadastrados por NF"; o usuário pediu que ela fique aberta
+    # no código novo para seguir o cadastro (foto, marca, finalizar).
+    if form.get("aplicar_codigo"):
+        redirect_kwargs = {"codigo": updated_codigo}
         if return_to == "pre_registered":
             redirect_kwargs["return_to"] = return_to
             if pre_registered_document_number:
