@@ -36,7 +36,9 @@ PADRAO = ("img", "avatares")
 ACRESCENTADOS = ("uploads", "avatares")
 EXTENSOES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 LADO = 256
-MAXIMO_MB = 8
+# 14/12/2026: os avatares em alta resolução (2048 px, PNG) passavam de 8 MB e eram recusados mesmo o resultado sendo um
+# WebP de 256 px minúsculo ("GUARDIÃO NEGRO.png: MAIOR QUE 8 MB"). O teto só evita arquivos absurdos; subido para 25 MB.
+MAXIMO_MB = 25
 MAXIMO_POR_ENVIO = 30
 # Nome de cada avatar padrão (o arquivo vem sem acento) e outros nomes do mesmo setor no cadastro.
 NOMES = {
@@ -44,11 +46,14 @@ NOMES = {
     "OFICIAL_DE_ELETRICA": "OFICIAL DE ELÉTRICA",
     "OFICIAL_DE_MANUTENCAO": "OFICIAL DE MANUTENÇÃO",
     "TECNICO_CFTV": "TÉCNICO CFTV",
+    "GUARDIAO": "GUARDIÃO DE PISCINA",
 }
 OUTROS_SETORES = {
     "TERCEIRIZADOS": ("TERCERIZADOS", "SERVICOS GERAIS"),
     "OFICIAL_DE_MANUTENCAO": ("1/2 OFICIAL DE MANUTENCAO", "MEIO OFICIAL DE MANUTENCAO"),
     "JARDIM": ("JARDINAGEM", "JARDINEIRO", "JARDINEIROS", "JARDINEIRO TERCEIRIZADO", "JARDINEIROS TERCEIRIZADOS"),
+    # 14/12/2026: guardião de piscina (salva-vidas), negro e caucasiano; casa o setor escrito de um jeito ou de outro.
+    "GUARDIAO": ("GUARDIAO DE PISCINA", "SALVA VIDAS", "SALVA-VIDAS"),
 }
 SEGUNDO = "_2"  # SUPERVISOR_2.png: o 2º avatar do setor (v3)
 

@@ -304,12 +304,13 @@ def test_avatares_v3_dois_por_setor_e_o_primeiro_e_o_automatico(app):
     assert avatares.valido("img/avatares/SUPERVISOR_2.png")
 
 
-def test_a_pasta_do_sistema_tem_os_26_avatares_v3():
+def test_a_pasta_do_sistema_tem_os_avatares_v3_em_pares():
     pasta = TEMPLATES.parent / "static" / "img" / "avatares"
     nomes = sorted(p.stem for p in pasta.glob("*.png"))
-    assert len(nomes) == 26
-    assert all(nome[:-2] in nomes for nome in nomes if nome.endswith("_2")) and sum(n.endswith("_2") for n in nomes) == 13
-    for nome in ("GERENTE", "TERCEIRIZADOS_2", "JARDIM"):  # GERENTE.png é o escolhido por alguém em produção
+    # 14/12/2026: entrou o GUARDIÃO DE PISCINA (negro e caucasiano), virando 14 setores (28 arquivos).
+    assert len(nomes) == 28
+    assert all(nome[:-2] in nomes for nome in nomes if nome.endswith("_2")) and sum(n.endswith("_2") for n in nomes) == 14
+    for nome in ("GERENTE", "TERCEIRIZADOS_2", "JARDIM", "GUARDIAO", "GUARDIAO_2"):  # GERENTE.png é o escolhido por alguém em produção
         with Image.open(pasta / f"{nome}.png") as imagem:
             assert imagem.size == (320, 320) and imagem.convert("RGBA").getchannel("A").getextrema()[0] == 0  # fundo transparente
 
