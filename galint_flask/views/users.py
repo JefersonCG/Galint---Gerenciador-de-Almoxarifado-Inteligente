@@ -406,6 +406,63 @@ def avatares_remover():
     return jsonify({"ok": True, "galeria": avatares_galeria()}), 200
 
 
+# Imagem do grupo (logo por setor) na Equipe (13/12/2026): "no grupo de terceirizados da KLES quero colocar uma imagem
+# da empresa direto da internet, igual ao que temos para itens". Sem banco: a imagem é um arquivo por setor.
+@blueprint.app_template_global("grupo_imagem")
+def grupo_imagem(setor: Any = None) -> str | None:
+    """Imagem (logo) escolhida para o grupo do setor; sem ela, o template usa o avatar automático."""
+    from ..services import grupo_imagem as grupo_imagem_service
+
+    try:
+        return grupo_imagem_service.caminho_relativo(setor)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@blueprint.post("/grupos/imagem")
+@login_required
+def grupo_imagem_definir():
+    """Define a imagem do grupo de um setor por URL (como nos itens) ou arquivo. Só administrador."""
+    _require_admin()
+    from flask import current_app
+
+    from ..services import grupo_imagem as grupo_imagem_service
+
+    dados = request.get_json(silent=True) or {}
+    setor = str(dados.get("setor") or request.form.get("setor") or "").strip()
+    url = str(dados.get("url") or request.form.get("url") or "").strip()
+    if not setor:
+        return jsonify({"ok": False, "mensagem": "Informe o setor."}), 400
+    try:
+        if url:
+            rel = grupo_imagem_service.salvar_de_url(setor, url)
+        elif "imagem" in request.files:
+            rel = grupo_imagem_service.salvar_de_arquivo(setor, request.files.get("imagem"))
+        else:
+            return jsonify({"ok": False, "mensagem": "Informe a URL da imagem."}), 400
+    except ValueError as exc:
+        return jsonify({"ok": False, "mensagem": str(exc)}), 400
+    except Exception:  # noqa: BLE001
+        current_app.logger.exception("Imagem do grupo %s", setor)
+        return jsonify({"ok": False, "mensagem": "Não foi possível salvar a imagem."}), 500
+    return jsonify({"ok": True, "url": url_for("static", filename=rel)}), 200
+
+
+@blueprint.post("/grupos/imagem/remover")
+@login_required
+def grupo_imagem_remover():
+    """Tira a imagem do grupo de um setor. Só administrador."""
+    _require_admin()
+    from ..services import grupo_imagem as grupo_imagem_service
+
+    dados = request.get_json(silent=True) or {}
+    setor = str(dados.get("setor") or request.form.get("setor") or "").strip()
+    if not setor:
+        return jsonify({"ok": False, "mensagem": "Informe o setor."}), 400
+    grupo_imagem_service.remover(setor)
+    return jsonify({"ok": True}), 200
+
+
 @blueprint.post("/<matricula>/excluir")
 @login_required
 def delete_user(matricula: str):

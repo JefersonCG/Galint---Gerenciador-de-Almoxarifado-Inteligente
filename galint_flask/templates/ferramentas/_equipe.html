@@ -34,6 +34,12 @@
     .eq-setor-cab { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 16px; align-items: center; padding: 14px 18px 12px; cursor: pointer; user-select: none;
         background: linear-gradient(90deg, color-mix(in srgb, var(--gf-accent) 9%, var(--gf-panel)) 0%, var(--gf-panel) 70%); border-bottom: 1px solid var(--gf-panel-line); }
     .eq-setor-cab:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: -2px; }
+    /* Imagem (logo) do grupo com botão de admin (13/12/2026). */
+    .eq-setor-av-wrap { grid-row: span 2; position: relative; width: 64px; height: 64px; }
+    .eq-setor-img-btn { position: absolute; right: -4px; bottom: -4px; width: 24px; height: 24px; border-radius: 50%;
+        border: 2px solid var(--gf-panel, #fff); background: var(--gf-accent, #0d6efd); color: #fff; display: inline-flex;
+        align-items: center; justify-content: center; font-size: .66rem; line-height: 1; cursor: pointer; padding: 0; }
+    .eq-setor-img-btn:hover { filter: brightness(1.08); }
     .eq-setor-av { grid-row: span 2; width: 64px; height: 64px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem;
         background: color-mix(in srgb, var(--gf-accent) 14%, #fff); color: var(--gf-accent); box-shadow: 0 0 0 3px var(--gf-panel), 0 0 0 5px color-mix(in srgb, var(--gf-accent) 35%, transparent); }
     .eq-setor-nome { font-size: 1.05rem; font-weight: 800; letter-spacing: .02em; color: var(--gf-text); line-height: 1.15; }
@@ -256,10 +262,14 @@
 {% for colaborador in ex_colaboradores %}{% if (colaborador.setor or '') not in grupos %}{% set _ = grupos.append(colaborador.setor or '') %}{% endif %}{% endfor %}
 <div class="eq-setores" id="eq-setores">
     {% for g in grupos %}
-    {% set g_av = avatar_automatico(g) if (g and avatar_automatico is defined) else None %}
+    {% set g_custom = grupo_imagem(g) if (g and grupo_imagem is defined) else None %}
+    {% set g_av = g_custom or (avatar_automatico(g) if (g and avatar_automatico is defined) else None) %}
     <section class="eq-setor" data-grupo="{{ g }}">
         <header class="eq-setor-cab" tabindex="0" role="button" aria-expanded="true" title="Abrir ou fechar o setor">
-            {% if g_av %}<img class="eq-setor-av" src="{{ url_for('static', filename=g_av) }}" alt="" loading="lazy">{% else %}<span class="eq-setor-av"><i class="bi bi-people-fill"></i></span>{% endif %}
+            <div class="eq-setor-av-wrap">
+                {% if g_av %}<img class="eq-setor-av" src="{{ url_for('static', filename=g_av) }}" alt="" loading="lazy">{% else %}<span class="eq-setor-av"><i class="bi bi-people-fill"></i></span>{% endif %}
+                {% if g and current_user.is_admin and endpoint_exists('users.grupo_imagem_definir') %}<button type="button" class="eq-setor-img-btn" data-grupo-img="{{ g }}" data-tem-img="{{ '1' if g_custom else '' }}" title="Imagem do grupo"><i class="bi bi-camera-fill"></i></button>{% endif %}
+            </div>
             <div>
                 <div class="eq-setor-nome">{{ g or 'SEM SETOR' }}</div>
                 <div class="eq-setor-sub"><span data-g-pessoas></span> · <span data-g-com></span></div>
@@ -499,3 +509,36 @@
     }
 })();
 </script>
+{% if current_user.is_admin and endpoint_exists('users.grupo_imagem_definir') %}
+<script>
+    // Imagem (logo) do grupo (13/12/2026): o botão da câmera pede a URL e baixa, como nos itens. stopPropagation para
+    // não abrir/fechar o setor. Vazio = remover.
+    (function () {
+        const DEFINIR = {{ url_for('users.grupo_imagem_definir')|tojson }};
+        const REMOVER = {{ url_for('users.grupo_imagem_remover')|tojson }};
+        document.querySelectorAll('[data-grupo-img]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                const setor = btn.getAttribute('data-grupo-img') || '';
+                const tem = btn.getAttribute('data-tem-img') === '1';
+                const dica = tem ? 'Cole o link (URL) da nova imagem (vazio para remover):' : 'Cole o link (URL) da imagem da empresa:';
+                const resp = prompt('Grupo "' + setor + '"\n' + dica, '');
+                if (resp === null) return;
+                const link = resp.trim();
+                if (!link && !tem) return;
+                if (!link && !confirm('Remover a imagem do grupo "' + setor + '"?')) return;
+                btn.disabled = true;
+                fetch(link ? DEFINIR : REMOVER, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(link ? { setor: setor, url: link } : { setor: setor }),
+                }).then((r) => r.json()).then((d) => {
+                    if (!d.ok) { alert(d.mensagem || 'Não foi possível salvar a imagem.'); btn.disabled = false; return; }
+                    window.location.reload();
+                }).catch(() => { alert('Falha de rede ao salvar a imagem.'); btn.disabled = false; });
+            });
+        });
+    })();
+</script>
+{% endif %}
