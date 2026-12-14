@@ -304,14 +304,15 @@ def test_cancelled_false_return_keeps_tool_in_former_employee_custody(app):
     from galint_flask.services.balance_provider import balance_provider
     from galint_flask.services.tool_custody_service import tool_custody_service
 
-    base = datetime(2026, 11, 10, 8, 0)
+    # Evento recente: o histórico do colaborador só olha os últimos 30 dias, então a data precisa ser relativa ao
+    # "agora" (antes era uma data fixa que, passados 30 dias, caía fora da janela e derrubava o teste).
     db.session.add(InventarioEvento(
         codigo_item="F1",
         matricula="8442390562553",
         tipo="devolucao_ferramenta_cancelada",
         quantidade=1,
         descricao="Devolução cancelada: ferramenta não retornou.",
-        data_evento=base + timedelta(days=1),
+        data_evento=TimeService.now_db() - timedelta(days=1),
     ))
     db.session.commit()
 
