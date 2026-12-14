@@ -148,6 +148,7 @@ class GeneralSearchService:
                 }
             )
         self._enriquecer_itens(results, items, incluir_valores=incluir_valores)
+        results = self._juntar_grupos(results, incluir_valores=incluir_valores)
         known_codes = {str(result.get("codigo_item") or "") for result in results}
         for record in archived:
             if record.codigo_item in known_codes:
@@ -169,6 +170,67 @@ class GeneralSearchService:
             if len(results) >= max(int(limit or 0), 1):
                 break
         return results
+
+    @staticmethod
+    def _juntar_grupos(results: list[dict[str, Any]], *, incluir_valores: bool) -> list[dict[str, Any]]:
+        """Itens do mesmo grupo viram UMA linha, com o saldo das NFs somado (14/12/2026).
+
+        Pedido do usuário: "o saldo dos 2 itens das NFs distintas somado como se fosse 1". O valor em estoque
+        acompanha a soma (cada membro pelo seu próprio preço), porque os membros podem ter preços diferentes.
+        """
+        itens = [result for result in results if result.get("entity_type") == "item"]
+        if not itens:
+            return results
+        try:
+            from . import item_grupo_service
+
+            info = item_grupo_service.groups_for_codes(
+                [str(result.get("codigo_item") or "") for result in itens]
+            )
+        except Exception:  # noqa: BLE001 - a busca não pode cair por causa do grupo
+            current_app.logger.exception("Busca do topo: falha ao juntar os grupos")
+            return results
+        grupos = info.get("grupos") or {}
+        por_codigo = info.get("por_codigo") or {}
+        if not grupos:
+            return results
+
+        valores: dict[int, float] = {}
+        if incluir_valores:
+            todos = sorted({code for grupo in grupos.values() for code in (grupo.get("membros") or [])})
+            modelos = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(todos)).all()} if todos else {}
+            for grupo_id, grupo in grupos.items():
+                total = 0.0
+                for code, quantidade in (grupo.get("saldos") or {}).items():
+                    modelo = modelos.get(code)
+                    if modelo is None or quantidade <= 0:
+                        continue
+                    preco = float(getattr(modelo, "preco_compra_unitario_base", None) or 0.0) or float(
+                        getattr(modelo, "preco_reposicao_unitario_base", None) or 0.0
+                    )
+                    total += quantidade * preco
+                valores[grupo_id] = round(total, 2)
+
+        juntados: list[dict[str, Any]] = []
+        vistos: set[int] = set()
+        for result in results:
+            grupo_id = por_codigo.get(str(result.get("codigo_item") or "")) if result.get("entity_type") == "item" else None
+            if grupo_id is None:
+                juntados.append(result)
+                continue
+            if grupo_id in vistos:
+                continue  # outro membro do mesmo grupo: já representado na linha somada
+            vistos.add(grupo_id)
+            grupo = grupos[grupo_id]
+            linha = dict(result)
+            linha["saldo"] = float(grupo.get("saldo_total") or 0.0)
+            linha["grupo_id"] = grupo_id
+            linha["grupo_nome"] = grupo.get("nome")
+            linha["grupo_itens"] = len(grupo.get("membros") or [])
+            if incluir_valores:
+                linha["valor_estoque"] = valores.get(grupo_id)
+            juntados.append(linha)
+        return juntados
 
     @staticmethod
     def _enriquecer_itens(results: list[dict[str, Any]], items: list[Item], *, incluir_valores: bool) -> None:

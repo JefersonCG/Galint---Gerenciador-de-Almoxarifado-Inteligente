@@ -90,6 +90,58 @@ def find_item_by_code_or_ean(value: str | None) -> Item | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def juntar_grupos(resultados: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Itens do mesmo grupo viram UMA linha, com o saldo das NFs somado (14/12/2026).
+
+    Pedido do usuário: "o item está em grupo, o saldo dos 2 itens das NFs distintas tem que ser somado e
+    mostrado como se fosse uma NF" — para não precisar dar saída duas vezes no mesmo material. A linha fica
+    com o nome padrão do grupo, o saldo somado de todos os membros e `grupo_id`/`grupo_ordem`, que a saída
+    usa para baixar do lote mais antigo primeiro.
+    """
+    if not resultados:
+        return resultados
+    try:
+        from . import item_grupo_service
+    except Exception:  # noqa: BLE001 - a busca não pode cair por causa do grupo
+        return resultados
+    try:
+        info = item_grupo_service.groups_for_codes(_codigos(resultados))
+    except Exception:  # noqa: BLE001
+        from flask import current_app
+
+        current_app.logger.exception("Busca da saída: falha ao juntar os grupos")
+        return resultados
+    grupos = info.get("grupos") or {}
+    por_codigo = info.get("por_codigo") or {}
+    if not grupos:
+        return resultados
+
+    juntados: list[dict[str, Any]] = []
+    vistos: set[int] = set()
+    for payload in resultados:
+        grupo_id = por_codigo.get(str(payload.get("codigo") or "").strip())
+        if grupo_id is None:
+            juntados.append(payload)
+            continue
+        if grupo_id in vistos:
+            continue  # outro membro do mesmo grupo: já está representado na linha somada
+        vistos.add(grupo_id)
+        grupo = grupos[grupo_id]
+        total = float(grupo.get("saldo_total") or 0.0)
+        linha = dict(payload)
+        linha["descricao"] = grupo.get("nome") or linha.get("descricao")
+        linha["saldo"] = total
+        linha["saldo_unidades_total"] = total
+        linha["grupo_id"] = grupo_id
+        linha["grupo_nome"] = grupo.get("nome")
+        linha["grupo_ordem"] = list(grupo.get("ordem") or [])
+        linha["grupo_itens"] = len(grupo.get("membros") or [])
+        # O saldo_display do item sozinho não vale mais para a linha somada: deixa a tela refazer pelo saldo.
+        linha.pop("saldo_display", None)
+        juntados.append(linha)
+    return juntados
+
+
 def search_items(
     query: str,
     *,
@@ -110,6 +162,7 @@ def search_items(
     resultados = inventory_service.search_items_for_autocomplete(texto, limit=limit)
     if only_available:
         resultados = [item for item in resultados if item.get("is_available") is not False]
+    resultados = juntar_grupos(resultados)
 
     modelos = carregar_modelos(_codigos(resultados))
 

@@ -618,8 +618,10 @@ ${parent.scripts()}
 
     // apenasCodigo (30/11/2026): só esse item, depois de o estoque dele ser editado no modal.
     async function refreshRestoredDraftAvailability(apenasCodigo) {
+        // Linha de grupo (14/12/2026): o saldo dela é a SOMA das NFs dos membros; revalidar pelo código do
+        // representante traria só o saldo daquele lote e desfaria a soma. Essas linhas ficam de fora.
         const codigos = Array.from(new Set(
-            items.map((item) => String(item?.codigo || '').trim()).filter(Boolean)
+            items.filter((item) => !item?.grupo_id).map((item) => String(item?.codigo || '').trim()).filter(Boolean)
         )).filter((codigo) => !apenasCodigo || codigo === String(apenasCodigo).trim());
         if (codigos.length === 0) {
             return;
@@ -650,6 +652,9 @@ ${parent.scripts()}
         }
 
         items.forEach((item) => {
+            if (item?.grupo_id) {
+                return;  // saldo somado do grupo: não sobrescrever pelo saldo de um lote só
+            }
             const data = atualizados.get(String(item.codigo || '').trim());
             if (!data) {
                 return;
@@ -2398,6 +2403,7 @@ ${parent.scripts()}
                     quantidade_input: quantidade,
                     usuario: usuario,
                     local: local,
+                    grupo_id: data.grupo_id || null,
                     tipo_embalagem: tipoEmbalagemDetectado,
                     unidades_por_embalagem: capacidadeEmbalagem,
                     nome_embalagem: data.nome_embalagem,
@@ -2446,6 +2452,7 @@ ${parent.scripts()}
                     quantidade_exibicao: quantidade,
                     usuario: usuario,
                     local: local,
+                    grupo_id: data.grupo_id || null,
                     em_embalagens: false,
                     unidade_label: unidadeBaseSafe,
                     observacao_unit: 'UNIDADE=' + buildObservationUnitCode(data, unidadeBaseSafe) + ';QTD_ORIGINAL=' + quantidade,
@@ -3708,7 +3715,10 @@ ${parent.scripts()}
                         quantidade: item.quantidade,
                         observacao: item.observacao_unit || null,
                         em_embalagens: item.em_embalagens,
-                        unidade_fracionada: item.unidade_fracionada || null
+                        unidade_fracionada: item.unidade_fracionada || null,
+                        // Linha de grupo (saldo somado das NFs): o servidor reparte a baixa entre os lotes,
+                        // do mais antigo primeiro (14/12/2026).
+                        grupo_id: item.grupo_id || null
                     }))
                 };
 

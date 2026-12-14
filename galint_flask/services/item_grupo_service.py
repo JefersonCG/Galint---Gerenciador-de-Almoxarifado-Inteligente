@@ -97,6 +97,51 @@ def _membership() -> dict[str, ItemGrupo]:
     return {codigo: grupo for codigo, grupo in rows}
 
 
+def groups_for_codes(codes: Iterable[str]) -> dict[str, Any]:
+    """Grupos a que os códigos informados pertencem, já com o SALDO SOMADO e a ordem de saída.
+
+    Serve para a busca da saída mostrar o grupo como um produto só (pedido do usuário 14/12/2026: "o saldo
+    das duas NFs somado e mostrado como se fosse uma NF"), e para a baixa sair do mais antigo primeiro.
+    Devolve {"grupos": {grupo_id: {id, nome, membros, ordem, saldo_total}}, "por_codigo": {codigo: grupo_id}}.
+    "ordem" segue a mesma regra de withdrawal_order: só quem tem saldo, última entrada mais antiga primeiro.
+    """
+    codes = [str(code or "").strip() for code in codes if str(code or "").strip()]
+    if not codes:
+        return {"grupos": {}, "por_codigo": {}}
+    membership = _membership()
+    modelos: dict[int, ItemGrupo] = {}
+    por_codigo: dict[str, int] = {}
+    for code in codes:
+        grupo = membership.get(code)
+        if grupo is None:
+            continue
+        por_codigo[code] = grupo.id
+        modelos[grupo.id] = grupo
+    if not modelos:
+        return {"grupos": {}, "por_codigo": {}}
+
+    todos = [membro.codigo_item for grupo in modelos.values() for membro in grupo.membros]
+    items = {item.codigo_item: item for item in Item.query.filter(Item.codigo_item.in_(todos)).all()} if todos else {}
+    dates = _last_entry_dates(todos)
+    grupos: dict[int, dict[str, Any]] = {}
+    for grupo_id, grupo in modelos.items():
+        membros = [membro.codigo_item for membro in grupo.membros if membro.codigo_item in items]
+        saldos = {code: _saldo(items[code]) for code in membros}
+        ordem = sorted(
+            [code for code in membros if saldos[code] > 0],
+            key=lambda code: (dates[code].isoformat() if dates.get(code) else "0000-00-00", code),
+        )
+        grupos[grupo_id] = {
+            "id": grupo_id,
+            "nome": grupo.nome,
+            "membros": membros,
+            "ordem": ordem,
+            "saldos": saldos,
+            "saldo_total": round(sum(saldo for saldo in saldos.values() if saldo > 0), 6),
+        }
+    return {"grupos": grupos, "por_codigo": por_codigo}
+
+
 def suggestions(limit: int = SUGGESTION_LIMIT) -> list[dict[str, Any]]:
     """Materiais fora de grupo com o mesmo nome (sem acento/caixa) e a mesma unidade base.
 

@@ -888,6 +888,61 @@ def saidas_hub():
 #     )
 
 
+def _expandir_saidas_de_grupo(entradas: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Uma linha de grupo vira uma baixa por lote/NF, do mais antigo para o mais novo (14/12/2026).
+
+    Pedido do usuário: "tem 3 no total com as duas NFs e o pedido de saída é 3: coloco 3 e saem as três,
+    1 de uma NF e 2 da outra". A busca já mostra o grupo como uma linha só, com o saldo somado; aqui a
+    quantidade pedida é repartida entre os membros na ordem de saída (withdrawal_order: quem tem saldo,
+    última entrada mais antiga primeiro).
+
+    Só para o caso simples (unidade base, sem embalagem e sem fracionado): membros podem ter embalagens
+    diferentes e a conversão por item deixaria de valer. Se o grupo não cobre a quantidade, nada é
+    repartido — a linha original segue e falha com a mensagem normal de saldo, sem baixa pela metade.
+    """
+    from ..models import ItemGrupo
+    from ..services import item_grupo_service
+
+    expandidas: list[dict[str, Any]] = []
+    for entrada in entradas:
+        grupo_id_raw = entrada.get("grupo_id")
+        quantidade = _parse_quantidade(entrada.get("quantidade"))
+        em_embalagens_raw = entrada.get("em_embalagens")
+        em_embalagens = (
+            (em_embalagens_raw == "1" if isinstance(em_embalagens_raw, str) else bool(em_embalagens_raw))
+            if em_embalagens_raw is not None
+            else False
+        )
+        simples = not _normalize_saida_unit_code(entrada.get("unidade_fracionada")) and not em_embalagens
+        if not grupo_id_raw or quantidade <= 0 or not simples:
+            expandidas.append(entrada)
+            continue
+        try:
+            grupo = db.session.get(ItemGrupo, int(grupo_id_raw))
+        except (TypeError, ValueError):
+            grupo = None
+        if grupo is None:
+            expandidas.append(entrada)
+            continue
+
+        restante = quantidade
+        partes: list[dict[str, Any]] = []
+        for card in item_grupo_service.withdrawal_order(grupo):
+            if restante <= 1e-9:
+                break
+            disponivel = float(card.get("saldo") or 0.0)
+            if disponivel <= 0:
+                continue
+            leva = min(disponivel, restante)
+            partes.append({**entrada, "codigo": card["codigo"], "quantidade": leva, "grupo_id": None})
+            restante -= leva
+        if not partes or restante > 1e-6:
+            expandidas.append(entrada)
+            continue
+        expandidas.extend(partes)
+    return expandidas
+
+
 @blueprint.post("/saida-multipla")
 @login_required
 def registrar_saida_multipla():
@@ -900,6 +955,9 @@ def registrar_saida_multipla():
         
         if not itens or not isinstance(itens, list):
             return jsonify({"success": False, "message": "Lista de itens é obrigatória"}), 400
+
+        # Linha de grupo (saldo somado das NFs) vira uma baixa por lote, do mais antigo primeiro.
+        itens = _expandir_saidas_de_grupo(itens)
         
         # Validar usuário comum para todos os itens
         identificador = data.get("usuario")
@@ -1164,6 +1222,50 @@ def registrar_saida():
 
     try:
         usuario = _resolve_usuario(identificador)
+
+        # Linha de grupo: o saldo mostrado é a soma das NFs, então a baixa é repartida entre os lotes
+        # (mais antigo primeiro). Ex.: 3 no total = 1 de uma NF + 2 da outra (pedido do usuário, 14/12/2026).
+        grupo_id_form = (request.form.get("grupo_id") or "").strip()
+        if grupo_id_form:
+            partes = _expandir_saidas_de_grupo([{
+                "codigo": codigo,
+                "quantidade": quantidade,
+                "grupo_id": grupo_id_form,
+                "em_embalagens": em_embalagens_raw,
+                "unidade_fracionada": request.form.get("unidade_fracionada"),
+            }])
+            if partes and not any(parte.get("grupo_id") for parte in partes):
+                tipo_custodia_grupo = _normalize_tipo_custodia(request.form.get("tipo_custodia"))
+                for parte in partes:
+                    modelo_parte = db.session.get(Item, parte["codigo"])
+                    preparada = _prepare_saida_quantity(
+                        item_model=modelo_parte,
+                        quantidade=float(parte["quantidade"]),
+                        unidade_fracionada=None,
+                        observacao=observacao,
+                        em_embalagens=None,
+                    )
+                    inventory_service.registrar_saida(MovimentoPayload(
+                        codigo=parte["codigo"],
+                        quantidade=float(preparada["quantidade"]),
+                        matricula=usuario.id,
+                        observacao=preparada["observacao"],
+                        local_servico=local_servico,
+                        tipo_custodia=tipo_custodia_grupo,
+                        atividade_operacional=operational_context.get("atividade_operacional"),
+                        ordem_servico=operational_context.get("ordem_servico"),
+                        centro_custo=operational_context.get("centro_custo"),
+                        em_embalagens=preparada["em_embalagens"],
+                        modo_fracionado=bool(preparada["modo_fracionado"]),
+                        quantidade_retirada_em_litros=preparada["quantidade_retirada_em_litros"],
+                        quantidade_retirada_em_quilos=preparada["quantidade_retirada_em_quilos"],
+                        canal_saida="materiais",
+                    ))
+                if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.accept_mimetypes.accept_json:
+                    return jsonify({"success": True, "message": "Saída registrada com sucesso."}), 200
+                flash("Saída registrada com sucesso.", "success")
+                return redirect(url_for("movements.saida_page"))
+
         item_info = inventory_service.get_item(codigo)
         if not item_info:
             raise ValueError("Item não encontrado")
