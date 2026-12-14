@@ -2521,6 +2521,18 @@ def registrar_nf():
         if not codigo and novo_codigo:
             codigo = novo_codigo
 
+        # "Registrar" sem item no formulário, mas a NF já recebeu itens pelo "+ ADICIONAR" = CONCLUIR a NF.
+        # Erro que originou (14/12/2026): depois de adicionar os 12 itens da NF 1173642 pelo "+ ADICIONAR",
+        # o formulário fica vazio e "Registrar" dizia "Selecione um item existente..." (tentava lançar mais
+        # um item). Agora, se não há item para lançar e a nota já tem itens, o "Registrar" fecha a nota.
+        if not codigo and not request.form.get("continuar") and nota:
+            nota_existente = inventory_service.get_nota_fiscal(nota)
+            itens_existentes = (nota_existente or {}).get("itens") or []
+            if itens_existentes:
+                total = len(itens_existentes)
+                flash(f"NF {nota} concluída com {total} {'item' if total == 1 else 'itens'}.", "success")
+                return redirect(_redirect_to_nf_context(numero_documento=nota, fallback_tab="registro"))
+
         if quantidade <= 0:
             raise ValueError("Informe uma quantidade válida")
         if not nota:
