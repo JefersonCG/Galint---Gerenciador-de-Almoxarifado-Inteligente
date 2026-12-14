@@ -143,6 +143,10 @@ export default function EstoqueScreen({ navigation, route }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [grupoMenu, setGrupoMenu] = useState(null); // submenu aberto no ☰: 'fiscal' ou 'config'
     const tipoMenu = useTipoMenu();
+    // 2.11.0: no modo círculo a tela inicial (Estoque) fica limpa, só com o botão do menu no meio; a Conferência (câmera)
+    // abre pela rota Conferencia (route.params.conferir). Com os três traços, a tela inicial segue como antes.
+    const conferir = route.params?.conferir === true;
+    const telaLimpa = tipoMenu === SEMICIRCULO && route.name === 'Estoque' && !conferir;
     const [torch, setTorch] = useState(false);
     const [armed, setArmed] = useState(false);
     const [panel, setPanel] = useState(null); // { item, loading, note }
@@ -612,13 +616,9 @@ export default function EstoqueScreen({ navigation, route }) {
     }, []);
 
     useLayoutEffect(() => {
-        navigation.setOptions({
-            title: 'GALINT',
-            headerLeft: () => (tipoMenu === TRACOS ? (
-                <TouchableOpacity onPress={() => { InactivityService.recordActivity(); setGrupoMenu(null); setMenuOpen(true); }} style={styles.headerButton} accessibilityLabel="Abrir menu">
-                    <Text style={styles.headerHamburger}>☰</Text>
-                </TouchableOpacity>
-            ) : null),
+        const opcoes = {
+            title: conferir ? 'Conferência' : 'GALINT',
+            headerShown: !telaLimpa, // a tela inicial limpa (modo círculo) não tem cabeçalho, como no app da Pipoca
             headerRight: () => (
                 <TouchableOpacity onPress={openNotifications} style={[styles.headerButton, inbox.unread > 0 && styles.headerBellOn]} accessibilityLabel={`Avisos${inbox.unread ? `, ${inbox.unread} novos` : ''}`}>
                     <Text style={styles.headerBell}>🔔</Text>
@@ -629,8 +629,17 @@ export default function EstoqueScreen({ navigation, route }) {
                     ) : null}
                 </TouchableOpacity>
             ),
-        });
-    }, [inbox.unread, navigation, openNotifications, tipoMenu]);
+        };
+        // Só na tela inicial (Estoque) o cabeçalho tem o ☰ (três traços) ou nada; na Conferencia fica o "← Voltar" padrão.
+        if (route.name === 'Estoque') {
+            opcoes.headerLeft = () => (tipoMenu === TRACOS ? (
+                <TouchableOpacity onPress={() => { InactivityService.recordActivity(); setGrupoMenu(null); setMenuOpen(true); }} style={styles.headerButton} accessibilityLabel="Abrir menu">
+                    <Text style={styles.headerHamburger}>☰</Text>
+                </TouchableOpacity>
+            ) : null);
+        }
+        navigation.setOptions(opcoes);
+    }, [conferir, inbox.unread, navigation, openNotifications, route.name, telaLimpa, tipoMenu]);
 
     const menuEntry = (icon, label, onPress, badge = 0, destaque = false) => (
         <TouchableOpacity key={label} style={[styles.menuEntry, destaque && styles.menuEntryDestaque]} onPress={onPress} activeOpacity={0.8}>
@@ -697,7 +706,7 @@ export default function EstoqueScreen({ navigation, route }) {
                             <View key="tipo-menu" style={styles.menuEntry}>
                                 <Text style={styles.menuEntryIcon}>◐</Text>
                                 <View style={{ flex: 1 }}>
-                                    <Text style={styles.menuEntryLabel}>Semicírculo</Text>
+                                    <Text style={styles.menuEntryLabel}>Círculo</Text>
                                 </View>
                                 <Switch
                                     value={tipoMenu === SEMICIRCULO}
@@ -708,7 +717,7 @@ export default function EstoqueScreen({ navigation, route }) {
                                     }}
                                     trackColor={{ false: heroPalette.border, true: heroPalette.primary }}
                                     thumbColor={tipoMenu === SEMICIRCULO ? heroPalette.primaryStrong : '#f4f4f5'}
-                                    accessibilityLabel="Menu em semicírculo"
+                                    accessibilityLabel="Menu em círculo"
                                 />
                             </View>,
                         ])}
@@ -759,6 +768,11 @@ export default function EstoqueScreen({ navigation, route }) {
             </TouchableOpacity>
         </View>
     );
+
+    // 2.11.0: tela inicial limpa do modo círculo — só o fundo; o botão do menu (MenuRadial) fica no meio, por cima.
+    if (telaLimpa) {
+        return <View style={styles.container} />;
+    }
 
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

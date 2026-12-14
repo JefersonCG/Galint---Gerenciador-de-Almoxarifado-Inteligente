@@ -1,24 +1,18 @@
-// Menu circular, no molde do menu do AnyDesk (2.9.2 e 2.9.3, 02/12/2026).
-// Pedidos do usuário (prints do AnyDesk): "quero saber se tem como criar um menu no apk igual ao do anydesk app? se tiver
-// faça, e faça melhor, e que as cores mudem com o tema"; depois, "tem submenu, olha o print. o que vc acha? ... tenta".
-// Um botão redondo preso na beirada da tela. O toque abre o anel de dentro, em fatias, com os grupos (Movimento, Notas,
-// Estoque, Avisos, Mais) e o ✕ vermelho no lugar do botão. O grupo com mais de uma opção abre o anel de fora (submenu),
-// em fatias, centrado nele, com a fatia do grupo realçada; grupo de uma opção só vai direto. Toque fora fecha.
-// O que tem a mais que o do AnyDesk:
-// - vale em todas as telas (some no login, nas telas de câmera e com o teclado aberto);
-// - arrasta para cima/baixo e para a outra beirada; o lugar fica guardado no celular;
-// - nome de cada fatia ao lado; contadores da fila de saída e dos avisos (e um ponto no botão quando há algum);
-// - só o que a pessoa pode usar (as mesmas regras do ☰), sem a tela em que já está;
-// - "Digitalizar NF" abre o Ler NF já com o scanner;
-// - abre com mola e vibra de leve; cores do tema da Aparência (heroPalette, aplicada antes das telas).
-// As fatias são desenhadas com react-native-svg; o toque é medido pelo ângulo e pela distância do centro do botão.
-// 2.9.4 (03/12/2026): ícones de traço como os do AnyDesk, escolhidos do zip "ICONES GALINT" do usuário (Streamline Core,
-// CC BY 4.0: assets/menu/CREDITOS.txt), pintados de escuro ou de branco conforme o contraste com a fatia (o tema muda a
-// cor da fatia, o ícone acompanha).
-// 2.9.5 (03/12/2026), pedidos do usuário: "coloque nos menus a opção de escolher o semicírculo e o três traços, no caso
-// é um toggle" (services/tipoMenu.js: com os três traços escolhidos, este menu some) e os grupos com os nomes do ☰:
-// Fiscal (Ler NF, Pré-cadastrados, Relatórios; Digitalizar NF segue aqui como atalho) e Configurações (Entrar no
-// computador, Painel e "Três traços", que troca o menu).
+// Menu circular (360°) do app, no molde do app da equipe da Pipoca (0.11.0), que nasceu deste mesmo menu quando ainda era
+// semicírculo (AnyDesk, 2.9.2). 2.11.0 (14/12/2026), pedido do usuário: "aplique o mesmo menu circular que o apk da pipoca
+// tem no apk do galint. a camera que fica direto na tela vai pro menu circular também".
+// Um botão redondo: no MEIO da tela inicial (Estoque, que fica limpa, sem a câmera e sem os cards) e, nas outras telas,
+// na beirada, arrastável, para não cobrir a tela. O toque leva o botão para o meio da tela e abre em volta dele, em 360°,
+// o anel dos grupos: o primeiro em cima e os outros no sentido do relógio, com o ícone e o nome dentro de cada fatia e o
+// ✕ vermelho no centro. O grupo com mais de uma opção abre o anel de fora (submenu), centrado nele, com a fatia realçada;
+// o grupo de uma opção só vai direto. Toque fora (ou no ✕) fecha.
+// O que tem: só o que a pessoa pode usar (as mesmas regras do ☰), sem a tela em que já está; "Conferência" (a câmera que
+// saía direto na tela inicial) virou uma opção do menu (📷), que abre a rota Conferencia; "Digitalizar NF" abre o Ler NF
+// já com o scanner; contadores da fila de saída e dos avisos (e um ponto no botão quando há algum); abre com mola e vibra
+// de leve; cores do tema da Aparência (heroPalette). Some no login, nas telas de câmera cheia e com o teclado aberto.
+// Em Configurações, "Três traços" troca para o ☰ do cabeçalho (services/tipoMenu.js); o rótulo visível do círculo é
+// "Círculo" (o valor guardado continua "semicirculo", então a escolha de quem já usa vale).
+// As fatias são desenhadas com react-native-svg; o toque é medido pelo ângulo e pela distância do meio da tela.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Dimensions, Image, Keyboard, PanResponder, StyleSheet, Text, TouchableWithoutFeedback, Vibration, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -33,12 +27,14 @@ import { SEMICIRCULO, TRACOS, definirTipoMenu, useTipoMenu } from '../services/t
 
 const BOTAO = 58;
 const MARGEM = 6;
-const ANEL1 = [36, 116]; // raio de dentro e de fora do anel dos grupos
-const ANEL2 = [122, 192]; // anel do submenu
-const ARCO = [95, 265]; // graus do semicírculo (0° = direita, 90° = para baixo), do lado de dentro da tela
-const PASSO_SUB = 30; // graus de cada fatia do submenu
+const FURO = 38; // raio do vão do meio, em volta do ✕
+const RAIO_MIN = 150; // raio de fora do anel: o que cabe na tela, entre estes dois
+const RAIO_MAX = 210;
+const TOPO = 270; // o meio da primeira fatia: em cima (0° = direita, 90° = para baixo)
+const PASSO_SUB = 40; // graus de cada fatia do submenu (menos, se não couberem na volta)
 const FOLGA = 1.6; // graus entre as fatias
 const GUARDADO = 'galint_menu_radial_v1';
+const HOME = 'Estoque'; // a tela inicial: o botão fica parado no meio e a tela fica limpa
 const SEM_MENU = new Set(['Login', 'Scanner', 'SeraQueTemos', 'EntrarComputador']);
 
 const sim = (valor) => valor === true || valor === 1 || String(valor ?? '').trim() === '1';
@@ -93,6 +89,10 @@ export function gruposDoMenu(user, rota) {
     const enviaNF = podeEnviarNF(user);
     const admin = sim(user?.is_admin);
     const grupos = [
+        // 2.11.0: a Conferência (câmera) saiu da tela inicial e virou a primeira opção do menu (fatia de cima).
+        { chave: 'conferencia', emoji: '📷', rotulo: 'Conferência', itens: [
+            !soRetirada && { chave: 'conferencia', emoji: '📷', rotulo: 'Conferência', tela: 'Conferencia' },
+        ] },
         { chave: 'mov', icone: ICONES.movimento, rotulo: 'Movimento', itens: [
             movimenta && { chave: 'fila', icone: ICONES.retirada, rotulo: 'Retirada', tela: 'FilaSaida' },
             movimenta && { chave: 'devolucao', icone: ICONES.devolucao, rotulo: 'Devolução', tela: 'Devolucao' },
@@ -124,39 +124,47 @@ export function gruposDoMenu(user, rota) {
         .filter((grupo) => grupo.itens.length);
 }
 
-// Graus do lado da tela: na beirada direita o semicírculo abre para a esquerda (95° a 265°); na esquerda, espelhado
-// (180° − grau, de −85° a 85°, sem dar a volta no 0°/360°: com o "% 360" a fatia de 180° virava 0° e ia até 326°).
-export const espelhar = (grau, lado) => (lado === 'esquerda' ? 180 - grau : grau);
-
-// Fatias do anel de dentro: [início, fim] em graus (lado direito), do alto para baixo.
-export function fatiasDosGrupos(quantidade) {
-    const passo = (ARCO[1] - ARCO[0]) / Math.max(1, quantidade);
-    return Array.from({ length: quantidade }, (_, i) => [ARCO[1] - (i + 1) * passo, ARCO[1] - i * passo]);
+// Os raios do anel dos grupos e do submenu, pelo raio que cabe na tela; o dos grupos é um pouco mais largo.
+export function aneis(raioQueCabe) {
+    const fora = Math.min(RAIO_MAX, Math.max(RAIO_MIN, raioQueCabe));
+    const divisa = FURO + (fora - FURO) * 0.52;
+    return [[FURO, divisa], [divisa + 5, fora]];
 }
 
-// Fatias do submenu: centradas no grupo aberto, sem sair do semicírculo.
+// Fatias do anel dos grupos: a volta inteira, a primeira centrada em cima e as outras no sentido do relógio.
+export function fatiasDoCirculo(quantidade) {
+    const passo = 360 / Math.max(1, quantidade);
+    const inicio = TOPO - passo / 2;
+    return Array.from({ length: quantidade }, (_, i) => [inicio + i * passo, inicio + (i + 1) * passo]);
+}
+
+// Fatias do submenu, centradas no grupo aberto, no sentido do relógio.
 export function fatiasDoSubmenu(quantidade, centro) {
-    const total = quantidade * PASSO_SUB;
-    const fim = Math.min(ARCO[1], Math.max(ARCO[0] + total, centro + total / 2));
-    return Array.from({ length: quantidade }, (_, i) => [fim - (i + 1) * PASSO_SUB, fim - i * PASSO_SUB]);
+    const passo = Math.min(PASSO_SUB, 360 / Math.max(1, quantidade));
+    const inicio = centro - (quantidade * passo) / 2;
+    return Array.from({ length: quantidade }, (_, i) => [inicio + i * passo, inicio + (i + 1) * passo]);
 }
 
-// [início, fim] já no lado da tela, em ordem crescente (o espelho inverte a ordem).
-export const noLado = (fatia, lado) => fatia.map((g) => espelhar(g, lado)).sort((a, b) => a - b);
+// O ângulo do toque (atan2, de −180° a 180°) dentro da fatia, dando a volta no 0°/360°.
+export function dentro(grau, [a0, a1]) {
+    const meio = (a0 + a1) / 2;
+    const abertura = a1 - a0;
+    const distancia = (((grau - meio) % 360) + 540) % 360 - 180;
+    return Math.abs(distancia) <= abertura / 2;
+}
 
 // Caminho SVG de uma fatia de anel (graus no sentido da tela), com o centro em (c, c).
 function caminhoDaFatia(c, r0, r1, a0, a1) {
     const rad = (g) => (g * Math.PI) / 180;
     const ponto = (r, g) => `${(c + r * Math.cos(rad(g))).toFixed(2)} ${(c + r * Math.sin(rad(g))).toFixed(2)}`;
+    if (a1 - a0 >= 359) {
+        // Uma volta inteira (um grupo só): dois semicírculos, para o arco não colapsar.
+        const meio = a0 + 180;
+        return `M ${ponto(r1, a0)} A ${r1} ${r1} 0 1 1 ${ponto(r1, meio)} A ${r1} ${r1} 0 1 1 ${ponto(r1, a0)} Z`
+            + `M ${ponto(r0, a0)} A ${r0} ${r0} 0 1 0 ${ponto(r0, meio)} A ${r0} ${r0} 0 1 0 ${ponto(r0, a0)} Z`;
+    }
     const grande = a1 - a0 > 180 ? 1 : 0;
     return `M ${ponto(r1, a0)} A ${r1} ${r1} 0 ${grande} 1 ${ponto(r1, a1)} L ${ponto(r0, a1)} A ${r0} ${r0} 0 ${grande} 0 ${ponto(r0, a0)} Z`;
-}
-
-// Ângulo do toque (atan2, de −180° a 180°) dentro da fatia [a0, a1] já no lado: na direita, as fatias vão de 95° a
-// 265°, então o toque vai para 0°–360°; na esquerda (−85° a 85°), fica como veio.
-export function dentro(grau, [a0, a1], lado = 'direita') {
-    const g = lado === 'esquerda' ? grau : ((grau % 360) + 360) % 360;
-    return g >= a0 && g <= a1;
 }
 
 function Contador({ numero }) {
@@ -208,14 +216,26 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
         AsyncStorage.getItem('user').then((texto) => setUser(JSON.parse(texto || 'null'))).catch(() => setUser(null));
     }, [rota]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const topo = (insets?.top || 0) + ANEL2[1] + 34; // espaço para o nome da fatia de cima
-    const fundo = tela.height - (insets?.bottom || 0) - ANEL2[1] - 34;
-    const prender = useCallback((y) => Math.max(topo, Math.min(fundo, y)), [fundo, topo]);
-    const cy = prender(pos.y ?? tela.height * 0.6);
-    const cx = pos.lado === 'esquerda' ? MARGEM + BOTAO / 2 : tela.width - MARGEM - BOTAO / 2;
+    const largura = tela.width;
+    const cima = insets?.top || 0;
+    const baixo = tela.height - (insets?.bottom || 0);
+    // O meio da tela, entre as barras do celular: o centro do anel aberto e o lugar do botão na tela inicial.
+    const meio = useMemo(() => ({ x: largura / 2, y: (cima + baixo) / 2 }), [largura, cima, baixo]);
+    const [anel1, anel2] = useMemo(() => aneis(Math.min(largura, baixo - cima) / 2 - 8), [largura, baixo, cima]);
+    const R = anel2[1];
+
+    const folga = BOTAO / 2 + MARGEM;
+    const prender = useCallback((y) => Math.max(cima + folga, Math.min(baixo - folga, y)), [cima, baixo, folga]);
+    const ehHome = rota === HOME; // na tela inicial o botão fica parado no meio; nas outras, na beirada e arrasta
+    const repouso = ehHome
+        ? meio
+        : {
+            x: pos.lado === 'esquerda' ? MARGEM + BOTAO / 2 : largura - MARGEM - BOTAO / 2,
+            y: prender(pos.y ?? tela.height * 0.6),
+        };
 
     const grupos = useMemo(() => gruposDoMenu(user, rota), [rota, user]);
-    const fatias = useMemo(() => fatiasDosGrupos(grupos.length), [grupos.length]);
+    const fatias = useMemo(() => fatiasDoCirculo(grupos.length), [grupos.length]);
     const indiceAberto = grupos.findIndex((grupo) => grupo.chave === grupoAberto);
     const sub = indiceAberto >= 0 ? grupos[indiceAberto].itens : [];
     const fatiasSub = useMemo(() => {
@@ -288,44 +308,34 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
         Animated.spring(animSub, { toValue: 1, friction: 7, tension: 80, useNativeDriver: true }).start();
     }, [animSub, grupoAberto, ir]);
 
-    // Toque no menu aberto: pela distância e pelo ângulo em relação ao centro do botão.
+    // Toque no menu aberto: pela distância e pelo ângulo em relação ao meio da tela.
     const tocar = useCallback((evento) => {
         const { pageX, pageY } = evento.nativeEvent;
-        const distancia = Math.hypot(pageX - cx, pageY - cy);
-        const grau = (Math.atan2(pageY - cy, pageX - cx) * 180) / Math.PI;
-        if (distancia >= ANEL1[0] && distancia <= ANEL1[1] + 4) {
-            const indice = fatias.findIndex((fatia) => dentro(grau, noLado(fatia, pos.lado), pos.lado));
-            if (indice >= 0) {
-                abrirGrupo(grupos[indice]);
-                return;
-            }
-        }
-        // O nome fica por fora do anel: tocar nele também vale (até 70 px além do anel do submenu).
-        if (sub.length && distancia >= ANEL2[0] - 4 && distancia <= ANEL2[1] + 70) {
-            const indice = fatiasSub.findIndex((fatia) => dentro(grau, noLado(fatia, pos.lado), pos.lado));
-            if (indice >= 0) {
+        const distancia = Math.hypot(pageX - meio.x, pageY - meio.y);
+        const grau = (Math.atan2(pageY - meio.y, pageX - meio.x) * 180) / Math.PI;
+        if (sub.length) {
+            const indice = fatiasSub.findIndex((fatia) => dentro(grau, fatia));
+            if (indice >= 0 && distancia >= anel2[0] - 4 && distancia <= anel2[1] + 14) {
                 ir(sub[indice]);
                 return;
             }
         }
-        if (!sub.length && distancia > ANEL1[1] && distancia <= ANEL1[1] + 80) {
-            const indice = fatias.findIndex((fatia) => dentro(grau, noLado(fatia, pos.lado), pos.lado));
-            if (indice >= 0) {
-                abrirGrupo(grupos[indice]);
-                return;
-            }
+        const indice = fatias.findIndex((fatia) => dentro(grau, fatia));
+        if (indice >= 0 && distancia >= anel1[0] && distancia <= anel1[1] + 4) {
+            abrirGrupo(grupos[indice]);
+            return;
         }
         fechar();
-    }, [abrirGrupo, cx, cy, fatias, fatiasSub, fechar, grupos, ir, pos.lado, sub]);
+    }, [abrirGrupo, anel1, anel2, fatias, fatiasSub, fechar, grupos, ir, meio, sub]);
 
-    const posRef = useRef({ cx, cy, aberto, largura: tela.width });
-    posRef.current = { cx, cy, aberto, largura: tela.width };
+    const posRef = useRef({ repouso, aberto, largura, ehHome });
+    posRef.current = { repouso, aberto, largura, ehHome };
 
     const responder = useMemo(() => PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: (_, g) => !posRef.current.aberto && Math.abs(g.dx) + Math.abs(g.dy) > 6,
+        onMoveShouldSetPanResponder: (_, g) => !posRef.current.aberto && !posRef.current.ehHome && Math.abs(g.dx) + Math.abs(g.dy) > 6,
         onPanResponderMove: (_, g) => {
-            if (!posRef.current.aberto) arrasto.setValue({ x: g.dx, y: g.dy });
+            if (!posRef.current.aberto && !posRef.current.ehHome) arrasto.setValue({ x: g.dx, y: g.dy });
         },
         onPanResponderRelease: (_, g) => {
             arrasto.setValue({ x: 0, y: 0 });
@@ -334,9 +344,9 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
                 else abrir();
                 return;
             }
-            if (posRef.current.aberto) return;
-            const lado = posRef.current.cx + g.dx < posRef.current.largura / 2 ? 'esquerda' : 'direita';
-            const novo = { lado, y: prender(posRef.current.cy + g.dy) };
+            if (posRef.current.aberto || posRef.current.ehHome) return;
+            const lado = posRef.current.repouso.x + g.dx < posRef.current.largura / 2 ? 'esquerda' : 'direita';
+            const novo = { lado, y: prender(posRef.current.repouso.y + g.dy) };
             setPos(novo);
             AsyncStorage.setItem(GUARDADO, JSON.stringify(novo)).catch(() => {});
         },
@@ -352,34 +362,41 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
     };
     const escala = anim.interpolate({ inputRange: [0, 1], outputRange: [0.25, 1] });
     const opacidade = anim.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' });
-    const opacidadeRotulo = anim.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 0, 1], extrapolate: 'clamp' });
     const escalaSub = animSub.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] });
     const giro = anim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
+    // Da beirada para o meio enquanto o anel abre, e de volta ao fechar (na home não se move: repouso já é o meio).
+    const vaiX = anim.interpolate({ inputRange: [0, 1], outputRange: [0, meio.x - repouso.x] });
+    const vaiY = anim.interpolate({ inputRange: [0, 1], outputRange: [0, meio.y - repouso.y] });
 
-    // Ponto no meio da fatia, num raio, em coordenadas da tela.
+    const caixa = { position: 'absolute', left: meio.x - R, top: meio.y - R, width: R * 2, height: R * 2 };
+    // Ponto no meio da fatia, num raio, em coordenadas da caixa (que tem o centro em R, R).
     const noAnel = (fatia, raio) => {
-        const meio = espelhar((fatia[0] + fatia[1]) / 2, pos.lado);
-        const rad = (meio * Math.PI) / 180;
-        return { x: cx + Math.cos(rad) * raio, y: cy + Math.sin(rad) * raio };
+        const meioAng = (fatia[0] + fatia[1]) / 2;
+        const rad = (meioAng * Math.PI) / 180;
+        return { x: R + Math.cos(rad) * raio, y: R + Math.sin(rad) * raio };
     };
-    const R = ANEL2[1];
-    const caixa = { position: 'absolute', left: cx - R, top: cy - R, width: R * 2, height: R * 2 };
-    // Ícone dentro da caixa do anel (coordenadas da caixa), para crescer junto com ela.
-    const icone = (imagem, fatia, raio, chave, numero, fundoDaFatia) => {
+    // A corda da fatia no meio do anel, para a largura do nome (numa fatia larga, até 104).
+    const larguraDoNome = (fatia, raio) => {
+        const abertura = Math.min(fatia[1] - fatia[0], 180);
+        const corda = 2 * raio * Math.sin((abertura * Math.PI) / 360);
+        return Math.min(104, Math.max(44, corda * 0.84));
+    };
+    // Ícone (imagem ou emoji) e nome dentro da fatia, no meio do anel.
+    const opcaoNaFatia = (opcao, fatia, anel, chave, numero, fundoDaFatia) => {
+        const raio = (anel[0] + anel[1]) / 2;
         const ponto = noAnel(fatia, raio);
+        const w = larguraDoNome(fatia, raio);
+        const cor = corDoIcone(fundoDaFatia);
         return (
-            <View key={chave} pointerEvents="none" style={[styles.icone, { left: ponto.x - (cx - R) - 20, top: ponto.y - (cy - R) - 20 }]}>
-                <Image source={imagem} style={[styles.iconeImagem, { tintColor: corDoIcone(fundoDaFatia) }]} resizeMode="contain" />
-                <Contador numero={numero} />
+            <View key={chave} pointerEvents="none" style={[styles.fatiaConteudo, { width: w, left: ponto.x - w / 2, top: ponto.y - 24 }]}>
+                <View>
+                    {opcao.emoji
+                        ? <Text style={styles.fatiaEmoji}>{opcao.emoji}</Text>
+                        : <Image source={opcao.icone} style={[styles.fatiaIcone, { tintColor: cor }]} resizeMode="contain" />}
+                    <Contador numero={numero} />
+                </View>
+                <Text style={[styles.fatiaNome, { color: opcao.emoji ? '#fff' : cor }]} numberOfLines={2}>{opcao.rotulo}</Text>
             </View>
-        );
-    };
-    const rotulo = (texto, fatia, raio, opacity, chave) => {
-        const ponto = noAnel(fatia, raio);
-        return (
-            <Animated.View key={chave} pointerEvents="none" style={[styles.rotulo, pos.lado === 'esquerda' ? { left: ponto.x } : { right: tela.width - ponto.x }, { top: ponto.y - 11, opacity }]}>
-                <Text style={[styles.rotuloTexto, { textAlign: pos.lado === 'esquerda' ? 'left' : 'right' }]} numberOfLines={1}>{texto}</Text>
-            </Animated.View>
         );
     };
 
@@ -394,12 +411,11 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
             {aberto && sub.length ? (
                 <Animated.View pointerEvents="none" style={[caixa, { opacity: animSub, transform: [{ scale: escalaSub }] }]}>
                     <Svg width={R * 2} height={R * 2}>
-                        {fatiasSub.map((fatia, i) => {
-                            const [a0, a1] = noLado(fatia, pos.lado);
-                            return <Path key={sub[i].chave} d={caminhoDaFatia(R, ANEL2[0], ANEL2[1], a0 + FOLGA / 2, a1 - FOLGA / 2)} fill={heroPalette.primary} stroke={heroPalette.bg} strokeWidth={1} />;
-                        })}
+                        {fatiasSub.map((fatia, i) => (
+                            <Path key={sub[i].chave} d={caminhoDaFatia(R, anel2[0], anel2[1], fatia[0] + FOLGA / 2, fatia[1] - FOLGA / 2)} fill={heroPalette.primary} stroke={heroPalette.bg} strokeWidth={1} />
+                        ))}
                     </Svg>
-                    {sub.map((item, i) => icone(item.icone, fatiasSub[i], (ANEL2[0] + ANEL2[1]) / 2, `si-${item.chave}`, contadorDe(item.chave), heroPalette.primary))}
+                    {sub.map((item, i) => opcaoNaFatia(item, fatiasSub[i], anel2, `si-${item.chave}`, contadorDe(item.chave), heroPalette.primary))}
                 </Animated.View>
             ) : null}
 
@@ -407,27 +423,28 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
                 <Animated.View pointerEvents="none" style={[caixa, { opacity: opacidade, transform: [{ scale: escala }] }]}>
                     <Svg width={R * 2} height={R * 2}>
                         {fatias.map((fatia, i) => {
-                            const [a0, a1] = noLado(fatia, pos.lado);
                             const realce = i === indiceAberto;
-                            return <Path key={grupos[i].chave} d={caminhoDaFatia(R, ANEL1[0], ANEL1[1], a0 + FOLGA / 2, a1 - FOLGA / 2)} fill={realce ? heroPalette.warning : heroPalette.primaryStrong} stroke={heroPalette.bg} strokeWidth={1} />;
+                            return <Path key={grupos[i].chave} d={caminhoDaFatia(R, anel1[0], anel1[1], fatia[0] + FOLGA / 2, fatia[1] - FOLGA / 2)} fill={realce ? heroPalette.warning : heroPalette.primaryStrong} stroke={heroPalette.bg} strokeWidth={1} />;
                         })}
                     </Svg>
-                    {grupos.map((grupo, i) => icone(grupo.icone, fatias[i], (ANEL1[0] + ANEL1[1]) / 2 + 6, `gi-${grupo.chave}`, contadorDe(grupo.chave), i === indiceAberto ? heroPalette.warning : heroPalette.primaryStrong))}
+                    {grupos.map((grupo, i) => opcaoNaFatia(grupo, fatias[i], anel1, `gi-${grupo.chave}`, contadorDe(grupo.chave), i === indiceAberto ? heroPalette.warning : heroPalette.primaryStrong))}
                 </Animated.View>
             ) : null}
-
-            {/* Nomes por fora do anel: dos grupos (submenu fechado) ou das opções do submenu aberto. */}
-            {aberto && !sub.length ? grupos.map((grupo, i) => rotulo(grupo.rotulo, fatias[i], ANEL1[1] + 12, opacidadeRotulo, `gr-${grupo.chave}`)) : null}
-            {aberto && sub.length ? sub.map((item, i) => rotulo(item.rotulo, fatiasSub[i], ANEL2[1] + 12, animSub, `sr-${item.chave}`)) : null}
 
             <Animated.View
                 {...responder.panHandlers}
                 style={[styles.botao, {
-                    left: cx - BOTAO / 2,
-                    top: cy - BOTAO / 2,
+                    left: repouso.x - BOTAO / 2,
+                    top: repouso.y - BOTAO / 2,
                     backgroundColor: aberto ? heroPalette.danger : heroPalette.primaryStrong,
                     borderColor: aberto ? 'rgba(255,255,255,0.35)' : heroPalette.borderStrong,
-                    transform: [{ translateX: arrasto.x }, { translateY: arrasto.y }, { rotate: giro }],
+                    transform: [
+                        { translateX: vaiX },
+                        { translateY: vaiY },
+                        { translateX: arrasto.x },
+                        { translateY: arrasto.y },
+                        { rotate: giro },
+                    ],
                 }]}
                 accessibilityRole="button"
                 accessibilityLabel={aberto ? 'Fechar menu' : 'Abrir menu'}
@@ -441,12 +458,12 @@ export default function MenuRadial({ navigationRef, rota, insets }) {
 
 const styles = StyleSheet.create({
     fundo: { backgroundColor: 'rgba(2, 6, 23, 0.6)' },
-    icone: { position: 'absolute', width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-    iconeImagem: { width: 26, height: 26 },
+    fatiaConteudo: { position: 'absolute', alignItems: 'center', justifyContent: 'flex-start' },
+    fatiaIcone: { width: 26, height: 26 },
+    fatiaEmoji: { fontSize: 24, textAlign: 'center', width: 26, height: 30 },
+    fatiaNome: { color: '#fff', fontSize: 11, fontWeight: '800', textAlign: 'center', lineHeight: 13, marginTop: 2 },
     contador: { position: 'absolute', top: -4, right: -6, minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
     contadorTexto: { color: '#fff', fontSize: 10, fontWeight: '900' },
-    rotulo: { position: 'absolute', maxWidth: 180 },
-    rotuloTexto: { color: '#fff', fontSize: 14, fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.85)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4, paddingHorizontal: 4 },
     botao: { position: 'absolute', width: BOTAO, height: BOTAO, borderRadius: BOTAO / 2, alignItems: 'center', justifyContent: 'center', borderWidth: 2, elevation: 12, shadowColor: '#020617', shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } },
     botaoTexto: { fontSize: 24, fontWeight: '900' },
     ponto: { position: 'absolute', top: 4, right: 4, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#fff' },

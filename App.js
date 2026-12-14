@@ -286,6 +286,8 @@ function AppNavigator() {
                 >
                     <Stack.Screen name="Login" component={S.LoginScreen} options={{ headerShown: false }} />
                     <Stack.Screen name="Estoque" component={S.EstoqueScreen} options={{ title: 'GALINT', headerBackVisible: false }} />
+                    {/* 2.11.0: a Conferência (câmera) saiu da tela inicial e virou uma opção do menu circular; é a mesma tela, com a câmera ligada. */}
+                    <Stack.Screen name="Conferencia" component={S.EstoqueScreen} initialParams={{ conferir: true }} options={{ title: 'Conferência' }} />
                     <Stack.Screen name="Movimento" component={S.MovimentoScreen} options={{ title: 'Movimento de material' }} />
                     <Stack.Screen name="EntradaNF" component={S.EntradaNFScreen} options={{ title: 'Lançar entrada' }} />
                     {/* Em espera desde a 2.2.0 (config/features.js): a rota fica, o menu não mostra. */}
