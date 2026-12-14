@@ -10,6 +10,11 @@
 <style>
     .usr-cracha { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
     .usr-cracha img { background: #fff; border: 1px solid var(--gf-panel-line); border-radius: 4px; padding: 6px; }
+    /* Setor como checklist de chips (13/12/2026): clicar é mais rápido do que escrever. */
+    .gf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .gf-chip { border: 1px solid var(--gf-panel-line, #cbd5e1); background: #fff; color: var(--gf-text, #111827); border-radius: 999px; padding: 7px 14px; font-size: .92rem; line-height: 1.1; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+    .gf-chip:hover { border-color: var(--gf-accent, #0d6efd); }
+    .gf-chip.is-sel { background: var(--gf-accent, #0d6efd); border-color: var(--gf-accent, #0d6efd); color: #fff; font-weight: 700; }
 </style>
 {% endblock %}
 {% block page_header %}{% endblock %}
@@ -34,16 +39,22 @@
                     {% if not usuario %}<button id="refresh-matricula" type="button" class="btn btn-outline-secondary" title="Gerar outra"><i class="bi bi-arrow-repeat"></i></button>{% endif %}
                 </div>
             </div>
-            <div class="col-md-5">
+            <div class="col-md-9">
                 <label class="form-label gf-req" for="nome-field">Nome</label>
                 <input id="nome-field" class="form-control" name="nome" value="{{ usuario.nome if usuario else '' }}" required>
             </div>
-            <div class="col-md-4">
-                <label class="form-label gf-req" for="setor-field">Setor</label>
-                <select id="setor-field" class="form-select" name="setor" required>
-                    {% for opcao in opcoes %}<option value="{{ opcao }}" {{ 'selected' if setor_atual == opcao else '' }}>{{ opcao }}</option>{% endfor %}
-                    {% if setor_atual and setor_atual not in opcoes %}<option value="{{ setor_atual }}" selected>{{ setor_atual }}</option>{% endif %}
-                </select>
+            {% set setor_opcoes = [] %}
+            {% for o in opcoes %}{% if o not in setor_opcoes %}{% set _ = setor_opcoes.append(o) %}{% endif %}{% endfor %}
+            {% for o in (setores_existentes or []) %}{% if o and o|string|trim and o|string|trim not in setor_opcoes %}{% set _ = setor_opcoes.append(o|string|trim) %}{% endif %}{% endfor %}
+            {% set setor_outro = setor_atual and setor_atual not in setor_opcoes %}
+            <div class="col-12">
+                <label class="form-label gf-req">Setor</label>
+                <input type="hidden" name="setor" id="setor-field" value="{{ setor_atual }}">
+                <div class="gf-chips" id="setor-chips" role="radiogroup" aria-label="Setor">
+                    {% for opcao in setor_opcoes %}<button type="button" class="gf-chip{{ ' is-sel' if setor_atual == opcao else '' }}" data-setor="{{ opcao }}">{{ opcao }}</button>
+                    {% endfor %}<button type="button" class="gf-chip gf-chip-outro{{ ' is-sel' if setor_outro else '' }}" data-setor="__outro__"><i class="bi bi-pencil me-1"></i>Outro</button>
+                </div>
+                <input type="text" class="form-control mt-2{{ '' if setor_outro else ' d-none' }}" id="setor-outro" placeholder="Digite o setor" style="max-width: 360px;" value="{{ setor_atual if setor_outro else '' }}">
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="cargo-field">Função</label>
@@ -114,4 +125,29 @@
     });
 </script>
 {% endif %}
+<script>
+    // Setor em chips (13/12/2026): clicar escolhe; "Outro" revela o campo de digitar. O avatar automático
+    // escuta change/input no [name="setor"], então disparamos change ao escolher.
+    (function () {
+        const hidden = document.getElementById('setor-field');
+        const chips = document.getElementById('setor-chips');
+        const outro = document.getElementById('setor-outro');
+        if (!hidden || !chips) return;
+        const marcar = (btn) => chips.querySelectorAll('.gf-chip').forEach((c) => c.classList.toggle('is-sel', c === btn));
+        const mostrarOutro = (v) => { if (outro) { outro.classList.toggle('d-none', !v); if (v) outro.focus(); } };
+        const avisar = () => hidden.dispatchEvent(new Event('change', { bubbles: true }));
+        chips.addEventListener('click', (e) => {
+            const btn = e.target.closest('.gf-chip');
+            if (!btn) return;
+            marcar(btn);
+            if (btn.dataset.setor === '__outro__') { mostrarOutro(true); hidden.value = ((outro && outro.value) || '').trim(); }
+            else { mostrarOutro(false); hidden.value = btn.dataset.setor; }
+            avisar();
+        });
+        if (outro) outro.addEventListener('input', () => { hidden.value = outro.value.trim(); avisar(); });
+        hidden.closest('form')?.addEventListener('submit', (e) => {
+            if (!(hidden.value || '').trim()) { e.preventDefault(); alert('Escolha o setor.'); }
+        });
+    })();
+</script>
 {% endblock %}
