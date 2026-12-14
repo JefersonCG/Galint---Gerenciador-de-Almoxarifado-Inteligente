@@ -170,3 +170,22 @@ def test_colaborador_vai_com_o_avatar_ao_lado_do_nome(app):
     assert cartao_movimento._usuario_do_grupo({"pessoa": "X", "matricula": "8865734284155"}).nome == "NILTON"
     assert _vermelhos(_imagem(_saida(1)), 60, 230, 300, 560) > 10  # a foto do item continua lá
 
+
+def test_muitos_colaboradores_viram_duas_colunas(app):
+    """14/12/2026: "quando tem mais de 4 colaboradores e muitos itens, a imagem perde muita qualidade". Muitos
+    colaboradores passam a 2 colunas: a imagem fica mais larga (não uma coluna só) e bem mais baixa, para o WhatsApp
+    não precisar espremer. Com 1 colaborador segue em 1 coluna, igual a antes."""
+    def card(nc, ni):
+        return {"tipo": "saida", "quando": "14/12/2026", "grupos": [
+            {"pessoa": f"PESSOA {c}", "itens": [{"descricao": f"ITEM {i}", "quantidade": f"{i + 1}"} for i in range(ni)]}
+            for c in range(nc)]}
+
+    poucos = Image.open(BytesIO(cartao_movimento.desenhar(card(1, 3)))).convert("RGB")
+    muitos = Image.open(BytesIO(cartao_movimento.desenhar(card(6, 3)))).convert("RGB")
+    assert poucos.width == cartao_movimento.LARGURA  # 1 colaborador: 1 coluna, como antes
+    assert muitos.width > cartao_movimento.LARGURA   # muitos colaboradores: 2 colunas (mais largo)
+    assert muitos.height < poucos.height * 4         # 2 colunas deixam o cartão bem mais baixo que empilhar tudo
+    # o cabeçalho (faixa colorida) ocupa a largura toda das duas colunas
+    assert muitos.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
+    assert muitos.getpixel((muitos.width - 5, 5)) == cartao_movimento.CORES["saida"]
+

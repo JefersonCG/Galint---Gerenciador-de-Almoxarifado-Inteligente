@@ -49,6 +49,9 @@ MAX_FOTOS = 4  # até aqui a foto grande; acima, a foto menor (FOTO_LISTA)
 FOTO = 190
 FOTO_LISTA = 132
 AVATAR = 150  # círculo do colaborador (09/12/2026; 96 → 150 para as ferramentas do avatar aparecerem)
+COLUNA = 820  # largura de cada coluna no modo de 2 colunas (14/12/2026)
+GAP_COL = 48  # espaço entre as duas colunas
+LIMITE_2_COLUNAS = 2000  # acima desta altura estimada (px), muitos colaboradores vão para 2 colunas (mais baixo, nítido)
 GUARDAR_POR_SEGUNDOS = 2 * 24 * 3600
 _NOME_ARQUIVO = re.compile(r"^[0-9a-f]{32}$")
 
@@ -266,6 +269,76 @@ def _colar_foto(cartao: Image.Image, caminho: Path | None, x: int, y: int, lado:
     ImageDraw.Draw(cartao).rounded_rectangle((x, y, x + lado, y + lado), radius=14, outline=COR_LINHA, width=3)
 
 
+def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int, f: dict[str, Any],
+                    cor: tuple[int, int, int]) -> Image.Image:
+    """Desenha UM colaborador (cabeçalho + local + itens) numa tira de `largura` px e devolve a imagem recortada na
+    altura exata. A tira começa em x=0; a margem externa e a coluna são resolvidas por quem a cola (14/12/2026, para o
+    cartão poder ir em 2 colunas quando há muitos colaboradores)."""
+    alt = 560 + (lado + 180) * max(1, len(grupo["itens"]))
+    tira = Image.new("RGB", (largura, alt), COR_FUNDO)
+    draw = ImageDraw.Draw(tira)
+    y = 0
+    if grupo["pessoa"]:
+        topo = y
+        x_pessoa = 0
+        if grupo.get("rosto") and _colar_rosto(tira, grupo["rosto"], 2, y + 2, cor):
+            x_pessoa = AVATAR + 28
+            linhas = _quebrar(draw, grupo["pessoa"], f["pessoa"], largura - x_pessoa, 2)
+            y += max(0, (AVATAR + 4 - 30 - 44 * len(linhas)) // 2)  # texto no meio do círculo
+        else:
+            linhas = _quebrar(draw, grupo["pessoa"], f["pessoa"], largura, 2)
+        rotulo_pessoa = grupo.get("setor") or "COLABORADOR"
+        draw.text((x_pessoa, y), rotulo_pessoa, font=f["setor"] if grupo.get("setor") else f["rotulo"], fill=cor)
+        y += 30
+        for linha in linhas:
+            draw.text((x_pessoa, y), linha, font=f["pessoa"], fill=COR_TEXTO)
+            y += 44
+        if x_pessoa:
+            y = max(y, topo + AVATAR + 8)
+    if grupo["local"]:
+        y += 6
+        draw.text((0, y), "LOCAL", font=f["rotulo"], fill=cor)
+        y += 30
+        for linha in _quebrar(draw, grupo["local"], f["local"], largura, 3):
+            draw.text((0, y), linha, font=f["local"], fill=COR_TEXTO)
+            y += 38
+    y += 14
+    for item in grupo["itens"]:
+        nome = _maiusculo(item.get("descricao") or item.get("codigo") or "ITEM")
+        qtd = _com_equivalente(_maiusculo(item.get("quantidade")), item)
+        meta = " · ".join(p for p in (_maiusculo(item.get("codigo")), _maiusculo(item.get("marca"))) if p)
+        saldo = _maiusculo(item.get("saldo"))
+        custodia = _maiusculo(item.get("custodia"))
+        detalhe = _maiusculo(item.get("detalhe"))  # linha livre (ex.: "EM POSSE · 5 DIAS"), usada pela lista
+        topo = y
+        _colar_foto(tira, item.get("foto"), 0, y, lado)
+        x = lado + 26
+        largura_texto = largura - x
+        if grande:
+            for linha in _quebrar(draw, nome, f["nome"], largura_texto, 3):
+                draw.text((x, y), linha, font=f["nome"], fill=COR_TEXTO)
+                y += 41
+            if qtd:
+                draw.text((x, y + 2), qtd, font=f["qtd"], fill=cor)
+                y += 44
+            detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
+        else:
+            largura_qtd = int(draw.textlength(qtd, font=f["qtd"])) if qtd else 0
+            if qtd:
+                draw.text((largura, y), qtd, font=f["qtd"], fill=cor, anchor="ra")
+            for linha in _quebrar(draw, nome, f["nome"], largura_texto - (largura_qtd + 20 if qtd else 0), 2):
+                draw.text((x, y), linha, font=f["nome"], fill=COR_TEXTO)
+                y += 36
+            detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
+        for texto in detalhes:
+            if texto:
+                for linha in _quebrar(draw, texto, f["meta"], largura_texto, 2):
+                    draw.text((x, y + 4), linha, font=f["meta"], fill=COR_SUAVE)
+                    y += 29 if not grande else 31
+        y = max(y, topo + lado) + (24 if grande else 18)
+    return tira.crop((0, 0, largura, y))
+
+
 def desenhar(dados: dict[str, Any]) -> bytes:
     tipo_raw = str(dados.get("tipo") or "")
     tipo = tipo_raw if tipo_raw in ("devolucao", "lista") else "saida"
@@ -290,104 +363,67 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     else:
         titulo, cor = _titulo(tipo, todos)
 
+    f = {
+        "rotulo": _fonte(22, True),
+        "setor": _fonte(27, True),  # o setor fica mais destacado que o rótulo "COLABORADOR" (09/12/2026)
+        "pessoa": _fonte(36, True),
+        "local": _fonte(30),
+        "nome": _fonte(33 if grande else 29, True),
+        "qtd": _fonte(33 if grande else 29, True),
+        "meta": _fonte(23 if grande else 21),
+    }
     f_titulo = _fonte(46, True)
-    f_rotulo = _fonte(22, True)
-    f_setor = _fonte(27, True)  # o setor fica mais destacado que o rótulo "COLABORADOR" (09/12/2026)
-    f_pessoa = _fonte(36, True)
-    f_local = _fonte(30)
-    f_nome = _fonte(33 if grande else 29, True)
-    f_qtd = _fonte(33 if grande else 29, True)
-    f_meta = _fonte(23 if grande else 21)
     f_rodape = _fonte(26)
     f_rodape_b = _fonte(26, True)
 
-    altura_max = 600 + 300 * len(grupos) + (lado + 140) * len(todos)
-    cartao = Image.new("RGB", (LARGURA, altura_max), COR_FUNDO)
+    # Muitos colaboradores deixam o cartão alto demais e o WhatsApp encolhe tudo ao reduzir (14/12/2026). Quando a
+    # altura estimada passa do limite, os colaboradores vão para 2 colunas: a imagem fica mais larga e mais baixa, o
+    # WhatsApp para de espremer e o texto fica legível. Com 1 grupo (ou poucos), segue em 1 coluna igual a antes.
+    estimativa = (118 + 26) + sum(220 + len(grupo["itens"]) * (lado + 110) for grupo in grupos)
+    duas = len(grupos) >= 2 and estimativa > LIMITE_2_COLUNAS
+    col_largura = COLUNA if duas else LARGURA - 2 * MARGEM
+    canvas_w = (MARGEM + COLUNA + GAP_COL + COLUNA + MARGEM) if duas else LARGURA
+
+    tiras = [_desenhar_grupo(grupo, col_largura, grande, lado, f, cor) for grupo in grupos]
+
+    topo_y = 118 + 26
+    xs = [MARGEM, MARGEM + col_largura + GAP_COL] if duas else [MARGEM]
+    alturas = [topo_y] * len(xs)
+    posicoes: list[tuple[int, int, Image.Image]] = []  # (x, y, tira)
+    for tira in tiras:
+        col = min(range(len(alturas)), key=lambda i: alturas[i])  # vai para a coluna mais curta (equilibra)
+        if alturas[col] > topo_y:
+            alturas[col] += 24  # espaço entre colaboradores da mesma coluna
+        posicoes.append((xs[col], alturas[col], tira))
+        alturas[col] += tira.height
+    corpo_fim = max(alturas)
+
+    rodape_h = 22 + 36 + (36 if _maiusculo(dados.get("registrado_por")) else 0) + 18 + 10
+    cartao = Image.new("RGB", (canvas_w, corpo_fim + rodape_h), COR_FUNDO)
     draw = ImageDraw.Draw(cartao)
-    y = 0
-    draw.rectangle((0, 0, LARGURA, 118), fill=cor)
+    draw.rectangle((0, 0, canvas_w, 118), fill=cor)
     draw.text((MARGEM, 59), titulo, font=f_titulo, fill=(255, 255, 255), anchor="lm")
-    y = 118 + 26
-    largura_util = LARGURA - 2 * MARGEM
+    for x, y_tira, tira in posicoes:
+        if y_tira > topo_y:  # separador entre colaboradores empilhados na mesma coluna
+            draw.line((x, y_tira - 12, x + col_largura, y_tira - 12), fill=COR_LINHA, width=3)
+        cartao.paste(tira, (x, y_tira))
 
-    for indice, grupo in enumerate(grupos):
-        if indice:
-            draw.line((MARGEM, y, LARGURA - MARGEM, y), fill=COR_LINHA, width=3)
-            y += 24
-        if grupo["pessoa"]:
-            topo = y
-            x_pessoa = MARGEM
-            if grupo.get("rosto") and _colar_rosto(cartao, grupo["rosto"], MARGEM + 2, y + 2, cor):
-                x_pessoa = MARGEM + AVATAR + 28
-                linhas = _quebrar(draw, grupo["pessoa"], f_pessoa, LARGURA - MARGEM - x_pessoa, 2)
-                y += max(0, (AVATAR + 4 - 30 - 44 * len(linhas)) // 2)  # texto no meio do círculo
-            else:
-                linhas = _quebrar(draw, grupo["pessoa"], f_pessoa, largura_util, 2)
-            rotulo_pessoa = grupo.get("setor") or "COLABORADOR"
-            draw.text((x_pessoa, y), rotulo_pessoa, font=f_setor if grupo.get("setor") else f_rotulo, fill=cor)
-            y += 30
-            for linha in linhas:
-                draw.text((x_pessoa, y), linha, font=f_pessoa, fill=COR_TEXTO)
-                y += 44
-            if x_pessoa != MARGEM:
-                y = max(y, topo + AVATAR + 8)
-        if grupo["local"]:
-            y += 6
-            draw.text((MARGEM, y), "LOCAL", font=f_rotulo, fill=cor)
-            y += 30
-            for linha in _quebrar(draw, grupo["local"], f_local, largura_util, 3):
-                draw.text((MARGEM, y), linha, font=f_local, fill=COR_TEXTO)
-                y += 38
-        y += 14
-        for item in grupo["itens"]:
-            nome = _maiusculo(item.get("descricao") or item.get("codigo") or "ITEM")
-            qtd = _com_equivalente(_maiusculo(item.get("quantidade")), item)
-            meta = " · ".join(p for p in (_maiusculo(item.get("codigo")), _maiusculo(item.get("marca"))) if p)
-            saldo = _maiusculo(item.get("saldo"))
-            custodia = _maiusculo(item.get("custodia"))
-            detalhe = _maiusculo(item.get("detalhe"))  # linha livre (ex.: "EM POSSE · 5 DIAS"), usada pela lista
-            topo = y
-            _colar_foto(cartao, item.get("foto"), MARGEM, y, lado)
-            x = MARGEM + lado + 26
-            largura_texto = LARGURA - MARGEM - x
-            if grande:
-                for linha in _quebrar(draw, nome, f_nome, largura_texto, 3):
-                    draw.text((x, y), linha, font=f_nome, fill=COR_TEXTO)
-                    y += 41
-                if qtd:
-                    draw.text((x, y + 2), qtd, font=f_qtd, fill=cor)
-                    y += 44
-                detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
-            else:
-                largura_qtd = int(draw.textlength(qtd, font=f_qtd)) if qtd else 0
-                if qtd:
-                    draw.text((LARGURA - MARGEM, y), qtd, font=f_qtd, fill=cor, anchor="ra")
-                for linha in _quebrar(draw, nome, f_nome, largura_texto - (largura_qtd + 20 if qtd else 0), 2):
-                    draw.text((x, y), linha, font=f_nome, fill=COR_TEXTO)
-                    y += 36
-                detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
-            for texto in detalhes:
-                if texto:
-                    for linha in _quebrar(draw, texto, f_meta, largura_texto, 2):
-                        draw.text((x, y + 4), linha, font=f_meta, fill=COR_SUAVE)
-                        y += 29 if not grande else 31
-            y = max(y, topo + lado) + (24 if grande else 18)
-
-    draw.line((MARGEM, y, LARGURA - MARGEM, y), fill=COR_LINHA, width=3)
+    y = corpo_fim
+    draw.line((MARGEM, y, canvas_w - MARGEM, y), fill=COR_LINHA, width=3)
     y += 22
     quando = _maiusculo(dados.get("quando")) or TimeService.now_local().strftime("%d/%m/%Y ÀS %H:%M")
     draw.text((MARGEM, y), quando, font=f_rodape_b, fill=COR_TEXTO)
-    draw.text((LARGURA - MARGEM, y), "GALINT", font=f_rodape_b, fill=cor, anchor="ra")
+    draw.text((canvas_w - MARGEM, y), "GALINT", font=f_rodape_b, fill=cor, anchor="ra")
     y += 36
     quem = _maiusculo(dados.get("registrado_por"))
     if quem:
         draw.text((MARGEM, y), f"REGISTRADO POR: {quem}", font=f_rodape, fill=COR_SUAVE)
         y += 36
     y += 18
-    draw.rectangle((0, y - 8, LARGURA, y), fill=cor)
+    draw.rectangle((0, y - 8, canvas_w, y), fill=cor)
 
     saida = BytesIO()
-    cartao.crop((0, 0, LARGURA, y)).save(saida, "PNG", optimize=True)
+    cartao.crop((0, 0, canvas_w, y)).save(saida, "PNG", optimize=True)
     return saida.getvalue()
 
 
