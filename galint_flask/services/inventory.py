@@ -1040,6 +1040,30 @@ def replace_stale_generic_base_unit(item: Item) -> str | None:
     return alvo
 
 
+def _reaproveitar_unit_persistida(item: Item, unit_code: str) -> "ProductUnit | None":
+    """Acha no banco uma linha de product_units com esse unit_code que já esteja gravada para o item,
+    mesmo quando ela não está na coleção em memória (órfã de uma troca de código de barras).
+
+    Sem isso, `_sync_packaging_conversion_graph` dava `append` de uma nova base/embalagem e o INSERT no
+    commit violava uq_product_units_product_unit_code — foi o 500 de 14/12/2026 ao salvar a edição de um
+    item cujo código tinha sido trocado para 7898946493399 (que já tinha a linha "unidade"). Devolve a
+    linha achada (já ligada à coleção), ou None. Usa no_autoflush para não disparar o flush pendente aqui.
+    """
+    alvo = str(unit_code or "").strip().lower()
+    if not alvo:
+        return None
+    with db.session.no_autoflush:
+        linha = (
+            ProductUnit.query
+            .filter(ProductUnit.product_id == item.codigo_item)
+            .filter(db.func.lower(ProductUnit.unit_code) == alvo)
+            .first()
+        )
+    if linha is not None and linha not in item.product_units:
+        item.product_units.append(linha)
+    return linha
+
+
 def _sync_packaging_conversion_graph(item: Item) -> None:
     # 07/12/2026: antes de tudo, a base velha "unidade" de item medido em litro/quilo/metro (TINTA PISO BRANCO).
     replace_stale_generic_base_unit(item)
@@ -1064,17 +1088,24 @@ def _sync_packaging_conversion_graph(item: Item) -> None:
     packaging_dimension = base_dimension
     packaging_label = packaging_unit_raw.capitalize()
 
+    # O código de armazenamento final (ex.: "unidade"): precisa casar com uma linha já existente pelo unit_code real,
+    # e não só pela chave canônica. Sem isso, quando a normalização canônica difere do unit_code gravado, a busca não
+    # achava a base e uma segunda "unidade" era inserida, violando uq_product_units_product_unit_code (14/12/2026).
+    target_base_code = _storage_unit_code_from_canonical(base_key, fallback="unidade")
     base_unit = next(
         (
             row for row in item.product_units
             if _normalize_unit_code_key(getattr(row, "unit_code", None)) == base_key
+            or str(getattr(row, "unit_code", "") or "").strip().lower() == target_base_code.strip().lower()
         ),
         None,
     )
     if base_unit is None:
+        base_unit = _reaproveitar_unit_persistida(item, target_base_code)
+    if base_unit is None:
         base_unit = ProductUnit(
             product_id=item.codigo_item,
-            unit_code=_storage_unit_code_from_canonical(base_key, fallback="unidade"),
+            unit_code=target_base_code,
             unit_label=base_label,
             dimension=base_dimension,
             is_base=True,
@@ -1091,13 +1122,22 @@ def _sync_packaging_conversion_graph(item: Item) -> None:
         if base_dimension and base_unit.dimension != base_dimension:
             base_unit.dimension = base_dimension
 
+    # Mesmo cuidado da base: casar por unit_code real além da chave canônica, para não inserir uma embalagem
+    # duplicada que colida com uma linha já existente (uq_product_units_product_unit_code).
+    target_packaging_code = str(packaging_unit_raw or "").strip()
     packaging_unit = next(
         (
             row for row in item.product_units
             if _normalize_unit_code_key(getattr(row, "unit_code", None)) == packaging_key
+            or (
+                target_packaging_code
+                and str(getattr(row, "unit_code", "") or "").strip().lower() == target_packaging_code.lower()
+            )
         ),
         None,
     )
+    if packaging_unit is None and target_packaging_code:
+        packaging_unit = _reaproveitar_unit_persistida(item, target_packaging_code)
     if packaging_unit is None:
         packaging_unit = ProductUnit(
             product_id=item.codigo_item,
