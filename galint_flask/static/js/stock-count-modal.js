@@ -22,6 +22,8 @@
         const photo = document.getElementById('stockCountPhoto');
         const photoEmptyIcon = document.getElementById('stockCountPhotoEmptyIcon');
         const photoEmptyText = document.getElementById('stockCountPhotoEmptyText');
+        const nfsBox = document.getElementById('stockCountNfsBox');
+        const nfsList = document.getElementById('stockCountNfsList');
         let selectedItem = null;
         let requestVersion = 0;
         // Aberto pela busca do topo: ao fechar, o cursor volta para ela. Aberto por outra tela (ex.: o estoque da
@@ -84,11 +86,42 @@
             }
         });
 
+        // Últimas NFs de entrada do item (15/12/2026): de onde veio o que está na prateleira.
+        // Sem NF, a caixa some em vez de mostrar texto nenhum.
+        function renderNfs(item) {
+            if (!nfsBox || !nfsList) {
+                return;
+            }
+            const entradas = Array.isArray(item.ultimas_nfs) ? item.ultimas_nfs : [];
+            nfsList.textContent = '';
+            nfsBox.classList.toggle('d-none', entradas.length === 0);
+            entradas.forEach((nf) => {
+                const linha = document.createElement('li');
+                const numero = document.createElement('span');
+                numero.className = 'stock-count-nf-numero';
+                const tipo = String(nf?.tipo_documento || '').trim().toLowerCase();
+                numero.textContent = `${tipo && tipo !== 'nf' ? tipo : 'NF'} ${String(nf?.numero || '').trim()}`.trim();
+                linha.appendChild(numero);
+                const extra = [nf?.data_display, nf?.quantidade_display, nf?.fornecedor]
+                    .map((parte) => String(parte || '').trim())
+                    .filter(Boolean)
+                    .join(' · ');
+                if (extra) {
+                    const complemento = document.createElement('span');
+                    complemento.className = 'stock-count-nf-extra';
+                    complemento.textContent = ` · ${extra}`;
+                    linha.appendChild(complemento);
+                }
+                nfsList.appendChild(linha);
+            });
+        }
+
         function renderItem(item) {
             selectedItem = item;
             document.getElementById('stockCountItemCode').textContent = `Código: ${item.codigo}`;
             document.getElementById('stockCountItemDescription').textContent = item.descricao || 'Item';
             renderPhoto(item);
+            renderNfs(item);
             document.getElementById('stockCountSystemBalance').textContent = item.saldo_display || `${item.saldo} ${item.unidade || 'un'}`;
 
             const input = item.input || {};
@@ -260,6 +293,10 @@
             form.reset();
             details.classList.add('d-none');
             showPhotoPlaceholder();
+            nfsBox?.classList.add('d-none');
+            if (nfsList) {
+                nfsList.textContent = '';
+            }
             setFeedback('', false);
             focarBusca();
             voltarParaBusca = true;

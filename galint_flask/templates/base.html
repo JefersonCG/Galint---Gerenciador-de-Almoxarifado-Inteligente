@@ -29,7 +29,7 @@
     {% endif %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/consumption-search.css', v='20261202-busca') }}">
     {% if stock_count_available or stock_count_workbook_available %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/stock-count-modal.css', v='20261119-categorias') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/stock-count-modal.css', v='20261215-nfs') }}">
     {% endif %}
     <style>
         .workspace-window-badge {
@@ -466,6 +466,11 @@
                                 </div>
                             </div>
                         </div>
+                        {# Últimas NFs de entrada do item (15/12/2026): na conferência, de onde veio o que está na prateleira. #}
+                        <div class="stock-count-nfs d-none" id="stockCountNfsBox">
+                            <span class="stock-count-balance-label">Últimas NFs</span>
+                            <ul class="stock-count-nfs-list" id="stockCountNfsList"></ul>
+                        </div>
                         <div id="stockCountPendingWarning" class="alert alert-warning py-2 d-none">
                             Este item ainda está pendente de cadastro e não pode ter o estoque ajustado.
                         </div>
@@ -534,7 +539,7 @@
     <script src="{{ url_for('static', filename='js/nf-search-modal.js', v='20261209-uploads-nfs') }}"></script>
     {% endif %}
     {% if stock_count_available %}
-    <script src="{{ url_for('static', filename='js/stock-count-modal.js', v='20261130-saida') }}"></script>
+    <script src="{{ url_for('static', filename='js/stock-count-modal.js', v='20261215-nfs') }}"></script>
     {% endif %}
     {% if stock_count_workbook_available %}
     <script src="{{ url_for('static', filename='js/stock-count-workbook.js', v='20261119') }}"></script>

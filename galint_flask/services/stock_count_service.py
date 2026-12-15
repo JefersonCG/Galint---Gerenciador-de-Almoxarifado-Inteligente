@@ -59,6 +59,65 @@ def photo_static_path(item: Item) -> str | None:
     return path or None
 
 
+ULTIMAS_NFS_LIMITE = 3
+
+
+def _quantidade_texto(quantidade: Any, unidade: Any) -> str:
+    """"2 UN", "1,5 M": número sem zeros à toa e a unidade como veio na NF."""
+    try:
+        valor = float(quantidade or 0.0)
+    except (TypeError, ValueError):
+        valor = 0.0
+    texto = f"{valor:.3f}".rstrip("0").rstrip(".") or "0"
+    texto = texto.replace(".", ",")
+    rotulo = str(unidade or "").strip()
+    return f"{texto} {rotulo}".strip()
+
+
+def ultimas_entradas(codigo: str, *, limite: int = ULTIMAS_NFS_LIMITE) -> list[dict[str, Any]]:
+    """Últimas NFs (ou documentos) em que o item entrou, da mais nova para a mais antiga.
+
+    Pedido do usuário em 15/12/2026: na conferência, depois de achar o item, ver de onde veio o
+    que está na prateleira. A data é a do recebimento; sem ela, a da emissão; sem as duas, a do
+    lançamento. A mesma lista serve ao modal do site e ao app (o snapshot é um só).
+    """
+    from ..extensions import db
+    from ..models import DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem
+
+    codigo_norm = str(codigo or "").strip()
+    if not codigo_norm:
+        return []
+
+    data_documento = db.func.coalesce(DocumentoEntradaEstoque.data_recebimento, DocumentoEntradaEstoque.data_emissao)
+    linhas = (
+        db.session.query(DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem)
+        .join(DocumentoEntradaEstoqueItem, DocumentoEntradaEstoqueItem.documento_id == DocumentoEntradaEstoque.id_documento)
+        .filter(DocumentoEntradaEstoqueItem.codigo_item == codigo_norm)
+        .order_by(data_documento.desc().nullslast(), DocumentoEntradaEstoqueItem.id_documento_item.desc())
+        .limit(max(int(limite or 0), 0))
+        .all()
+    )
+
+    entradas: list[dict[str, Any]] = []
+    for documento, linha in linhas:
+        data_ref = (
+            documento.data_recebimento
+            or documento.data_emissao
+            or (linha.criado_em.date() if getattr(linha, "criado_em", None) else None)
+        )
+        entradas.append({
+            "numero": documento.numero_documento,
+            "tipo_documento": documento.tipo_documento,
+            "data": data_ref.isoformat() if data_ref else None,
+            "data_display": data_ref.strftime("%d/%m/%Y") if data_ref else None,
+            "quantidade": float(linha.quantidade) if linha.quantidade is not None else None,
+            "unidade": linha.unidade_quantidade,
+            "quantidade_display": _quantidade_texto(linha.quantidade, linha.unidade_quantidade),
+            "fornecedor": documento.nome_emitente(),
+        })
+    return entradas
+
+
 def item_snapshot(item: Item) -> dict[str, Any]:
     """O que a tela de contagem mostra do item (sem a URL da foto, que cada lado monta)."""
     try:
@@ -73,7 +132,20 @@ def item_snapshot(item: Item) -> dict[str, Any]:
         "saldo_display": snapshot["saldo_display"],
         "input": snapshot["admin_balance_input"],
         "pre_cadastro_pendente": snapshot["pre_cadastro_pendente"],
+        # A lista de NFs é um extra: falha nela não pode tirar do ar a contagem (o saldo e a foto
+        # são o que a pessoa está esperando com o material na mão).
+        "ultimas_nfs": _ultimas_entradas_seguras(snapshot["codigo"]),
     }
+
+
+def _ultimas_entradas_seguras(codigo: str) -> list[dict[str, Any]]:
+    import logging
+
+    try:
+        return ultimas_entradas(codigo)
+    except Exception:
+        logging.getLogger(__name__).exception("Conferência: falha ao listar as últimas NFs de %s", codigo)
+        return []
 
 
 def build_adjustment_payload(data: Any) -> dict[str, Any]:

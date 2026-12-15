@@ -130,6 +130,41 @@
     font-size: 1.15rem;
 }
 
+/* Últimas NFs de entrada do item (15/12/2026): lista curta, sem rolagem própria. */
+
+.stock-count-nfs {
+    margin: 0 0 1rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: rgba(148, 163, 184, 0.1);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.stock-count-nfs-list {
+    margin: 0.35rem 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.2rem;
+}
+
+.stock-count-nfs-list li {
+    color: #e5eef5;
+    font-size: 0.85rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    text-transform: uppercase;
+}
+
+.stock-count-nfs-list .stock-count-nf-numero {
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.stock-count-nfs-list .stock-count-nf-extra {
+    color: #9fb0c5;
+}
+
 /* Escolha de categorias do botão "Conferência física". */
 
 .stock-count-modal-content .modal-footer {
