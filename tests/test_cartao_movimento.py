@@ -171,6 +171,49 @@ def test_colaborador_vai_com_o_avatar_ao_lado_do_nome(app):
     assert _vermelhos(_imagem(_saida(1)), 60, 230, 300, 560) > 10  # a foto do item continua lá
 
 
+def _textos_desenhados(monkeypatch, dados) -> list[str]:
+    """Todo texto que o cartão escreveu, para conferir o que aparece (e o que não aparece mais)."""
+    from PIL import ImageDraw as PILImageDraw
+
+    vistos: list[str] = []
+    original = PILImageDraw.ImageDraw.text
+
+    def espiao(self, xy, text, *args, **kwargs):
+        vistos.append(str(text))
+        return original(self, xy, text, *args, **kwargs)
+
+    monkeypatch.setattr(PILImageDraw.ImageDraw, "text", espiao)
+    cartao_movimento.desenhar(dados)
+    return vistos
+
+
+def test_saida_nao_mostra_o_saldo_do_estoque(app, monkeypatch):
+    """15/12/2026: "nas imagens de saída de material não coloca o saldo do estoque. remove, ninguém precisa saber".
+
+    O cartão vai para o WhatsApp de quem recebeu o material. Antes saía "SALDO ATUAL: 38 METROS" embaixo de cada
+    item. Na devolução o saldo continua. O saldo que chegar no pedido também é descartado na saída.
+    """
+    from galint_flask.services.balance_provider import BalanceProvider
+
+    consultas: list[list[str]] = []
+    monkeypatch.setattr(BalanceProvider, "get_balances",
+                        staticmethod(lambda codigos, **kwargs: consultas.append(list(codigos)) or {}))
+
+    def card(tipo):
+        return {"tipo": tipo, "quando": "15/12/2026 às 08:10", "grupos": [{"pessoa": "NILTON", "itens": [
+            {"codigo": "P1", "descricao": "FITA ISOLANTE", "quantidade": "1 ROLO", "saldo": "38 METROS"}]}]}
+
+    saida = _textos_desenhados(monkeypatch, card("saida"))
+    assert not any("SALDO" in texto for texto in saida), saida
+    assert any("FITA ISOLANTE" in texto for texto in saida)  # o resto do cartão continua igual
+    assert any("1 ROLO" in texto for texto in saida)
+    assert consultas == []  # nem consulta o saldo: uma consulta a menos por item
+
+    devolucao = _textos_desenhados(monkeypatch, card("devolucao"))
+    assert any("SALDO" in texto for texto in devolucao), devolucao
+    assert consultas == [["P1"]]
+
+
 def test_muitos_colaboradores_viram_duas_colunas(app):
     """14/12/2026: "quando tem mais de 4 colaboradores e muitos itens, a imagem perde muita qualidade". Muitos
     colaboradores passam a 2 colunas: a imagem fica mais larga (não uma coluna só) e bem mais baixa, para o WhatsApp

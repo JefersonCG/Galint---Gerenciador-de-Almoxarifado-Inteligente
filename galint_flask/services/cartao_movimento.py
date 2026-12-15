@@ -19,9 +19,12 @@ materiais". Ao lado de COLABORADOR vai o círculo com a foto da pessoa ou, sem f
 setor, services/avatares.py). A pessoa é achada pela matrícula (do grupo ou do fim do texto) ou pelo nome exato do
 cadastro; sem achar, o cartão sai como antes, sem o círculo.
 
+15/12/2026, ordem do usuário: "nas imagens de saída de material não coloca o saldo do estoque. remove, ninguém precisa
+saber". O saldo do estoque só sai no cartão de devolução; na saída e na retirada ele nem é consultado.
+
 Entrada (montar_cartao): {tipo: "saida" | "devolucao", grupos: [{pessoa, local, itens: [{codigo, descricao,
 quantidade (texto pronto), ferramenta, custodia}]}], quando ("02/12/2026 às 17:30"), registrado_por}. Pelo código, o
-servidor acrescenta foto, marca, categoria e o saldo atual do item.
+servidor acrescenta foto, marca e categoria do item (e o saldo, só na devolução).
 """
 from __future__ import annotations
 
@@ -192,8 +195,8 @@ def _titulo(tipo: str, itens: list[dict[str, Any]]) -> tuple[str, tuple[int, int
 def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
     """Foto (arquivo em static), marca, categoria e saldo atual do item, pelo código.
 
-    `com_saldo=False` pula a consulta do saldo (a lista de custódia em imagem não precisa dele e evita uma consulta por
-    item).
+    `com_saldo=False` pula a consulta do saldo (saída, retirada e lista de custódia não mostram saldo, e assim some
+    uma consulta por item).
     """
     if not codigo:
         return {}
@@ -354,9 +357,15 @@ def desenhar(dados: dict[str, Any]) -> bytes:
         raise ValueError("Nada para desenhar.")
     grande = len(todos) <= MAX_FOTOS
     lado = FOTO if grande else FOTO_LISTA
+    # Saída e retirada não mostram o saldo do estoque (15/12/2026, ordem do usuário: "nas imagens de saída de
+    # material não coloca o saldo do estoque, ninguém precisa saber"). O cartão vai para o WhatsApp de quem
+    # recebeu o material. O saldo que chegar no pedido também é descartado, venha de onde vier.
+    com_saldo = tipo == "devolucao"
     for item in todos:
-        item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip(), com_saldo=tipo != "lista").items()
+        item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip(), com_saldo=com_saldo).items()
                      if valor not in (None, "")})
+        if not com_saldo:
+            item.pop("saldo", None)
     if tipo == "lista":
         # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída, e cada item traz o seu "detalhe".
         titulo, cor = _maiusculo(dados.get("titulo")) or "FERRAMENTAS EM POSSE", CORES["saida"]
