@@ -35,6 +35,23 @@ function normalizeNumber(text) {
     return String(text || '').replace(',', '.').trim();
 }
 
+// Últimas NFs de entrada do item (15/12/2026, pedido do usuário: as mesmas que o site mostra na
+// conferência). Vêm prontas do servidor em item.ultimas_nfs; sem servidor (base do celular), o
+// bloco nem aparece.
+export function tituloDaNf(nf) {
+    const tipo = String(nf?.tipo_documento || '').trim();
+    const rotulo = !tipo || tipo.toLowerCase() === 'nf' ? 'NF' : tipo.toUpperCase();
+    return `${rotulo} ${String(nf?.numero || '').trim()}`.trim();
+}
+
+export function detalheDaNf(nf) {
+    return [nf?.quantidade_display, nf?.fornecedor]
+        .map((parte) => String(parte || '').trim())
+        .filter(Boolean)
+        .join(' • ')
+        .toUpperCase();
+}
+
 function isValidQuantity(text, allowDecimal) {
     const value = normalizeNumber(text);
     if (value === '') return false;
@@ -63,6 +80,7 @@ export default function StockCountPanel({ item, detailsLoading, note, onSaved, o
         ? isValidQuantity(packages, false) && isValidQuantity(loose || '0', allowDecimal)
         : isValidQuantity(quantity, allowDecimal));
     const photoUri = photoFailed ? null : resolvePhotoUri(item);
+    const nfs = Array.isArray(item?.ultimas_nfs) ? item.ultimas_nfs : [];
     const codigo = item?.codigo || item?.codigo_barras || item?.id || '';
     // Itens antigos têm "None" gravado no local: não mostrar.
     const local = ['', 'none', 'null'].includes(String(item?.localizacao || '').trim().toLowerCase()) ? '' : item.localizacao;
@@ -115,6 +133,20 @@ export default function StockCountPanel({ item, detailsLoading, note, onSaved, o
                 <Text style={styles.balanceLabel}>NO SISTEMA</Text>
                 <Text style={styles.balanceValue}>{item?.saldo_display || '—'}</Text>
             </View>
+
+            {nfs.length ? (
+                <View style={styles.nfsBox}>
+                    <Text style={styles.nfsLabel}>ÚLTIMAS NFS</Text>
+                    {nfs.map((nf, indice) => (
+                        <View key={`${nf?.numero || ''}-${indice}`} style={styles.nfRow}>
+                            <Text style={styles.nfNumero} numberOfLines={1}>
+                                {tituloDaNf(nf)}{nf?.data_display ? ` • ${nf.data_display}` : ''}
+                            </Text>
+                            {detalheDaNf(nf) ? <Text style={styles.nfDetalhe} numberOfLines={1}>{detalheDaNf(nf)}</Text> : null}
+                        </View>
+                    ))}
+                </View>
+            ) : null}
 
             {note ? <Text style={styles.note}>{note}</Text> : null}
 
@@ -172,6 +204,11 @@ const styles = StyleSheet.create({
     balanceBox: { alignSelf: 'center', marginTop: 12, paddingVertical: 8, paddingHorizontal: 18, borderRadius: 12, backgroundColor: 'rgba(96,165,250,0.14)', borderWidth: 1, borderColor: 'rgba(96,165,250,0.4)', alignItems: 'center' },
     balanceLabel: { color: heroPalette.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
     balanceValue: { color: heroPalette.text, fontSize: 20, fontWeight: '800', marginTop: 2 },
+    nfsBox: { marginTop: 12, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, backgroundColor: heroPalette.panelAlt, borderWidth: 1, borderColor: heroPalette.border },
+    nfsLabel: { color: heroPalette.textMuted, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+    nfRow: { marginTop: 6 },
+    nfNumero: { color: heroPalette.text, fontSize: 14, fontWeight: '800' },
+    nfDetalhe: { color: heroPalette.textSoft, fontSize: 12, marginTop: 1 },
     note: { color: heroPalette.warning, fontSize: 13, fontWeight: '700', textAlign: 'center', marginTop: 12 },
     loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 16 },
     loadingText: { color: heroPalette.textMuted, fontSize: 14 },
