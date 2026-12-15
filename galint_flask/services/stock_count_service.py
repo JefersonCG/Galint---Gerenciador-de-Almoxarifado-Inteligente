@@ -114,6 +114,9 @@ def ultimas_entradas(codigo: str, *, limite: int = ULTIMAS_NFS_LIMITE) -> list[d
             "unidade": linha.unidade_quantidade,
             "quantidade_display": _quantidade_texto(linha.quantidade, linha.unidade_quantidade),
             "fornecedor": documento.nome_emitente(),
+            # Chave de acesso da NF-e (15/12/2026): vai no cartão em imagem da saída, para consultar a
+            # nota pela chave sem precisar do sistema.
+            "chave_acesso": str(documento.chave_acesso or "").strip() or None,
         })
     return entradas
 

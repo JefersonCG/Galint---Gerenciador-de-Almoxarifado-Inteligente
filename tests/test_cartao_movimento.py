@@ -214,6 +214,42 @@ def test_saida_nao_mostra_o_saldo_do_estoque(app, monkeypatch):
     assert consultas == [["P1"]]
 
 
+def test_imagem_mostra_as_nfs_e_a_chave_de_acesso_do_item(app, monkeypatch):
+    """15/12/2026, print da imagem marcada: "quero isso em todas as imagens" (NFs e chave de acesso).
+
+    De qual nota veio o material que saiu, na própria imagem que vai para o WhatsApp. A lista é a mesma da
+    conferência (stock_count_service.ultimas_entradas), para não haver duas contas do mesmo dado.
+    """
+    from galint_flask.services import stock_count_service
+
+    chave = "76063496587659897369285918457238759487"  # dígitos a mais ou a menos não mudam o desenho
+    monkeypatch.setattr(stock_count_service, "ultimas_entradas", lambda codigo, **kwargs: [
+        {"numero": "127986", "chave_acesso": chave, "quantidade_display": "1 UNIDADE", "fornecedor": "INTELBRAS"},
+        {"numero": "621600", "chave_acesso": None},
+    ])
+
+    for tipo in ("saida", "devolucao"):
+        textos = _textos_desenhados(monkeypatch, {"tipo": tipo, "quando": "15/12/2026 às 16:18", "grupos": [
+            {"pessoa": "JÚLIO CESAR", "local": "ELEVADOR BLOCO 9",
+             "itens": [{"codigo": "P1", "descricao": "INTERFONE TDMI 300", "quantidade": "1 UNIDADE"}]}]})
+        assert any("NFS: 127986, 621600" in texto for texto in textos), (tipo, textos)
+        # a chave vai em grupos de 4, como no DANFE: corrida ela passava da largura da coluna
+        assert any(texto.startswith("CHAVE DE ACESSO: 7606 3496") for texto in textos), (tipo, textos)
+
+    assert cartao_movimento._chave_legivel("7606.3496/5876") == "7606 3496 5876"
+    assert cartao_movimento._chave_legivel(None) == ""
+
+
+def test_item_sem_nf_continua_saindo_igual(app, monkeypatch):
+    """Item cadastrado à mão (sem documento de entrada): nenhuma linha de NF, e o cartão sai como antes."""
+    from galint_flask.services import stock_count_service
+
+    monkeypatch.setattr(stock_count_service, "ultimas_entradas", lambda codigo, **kwargs: [])
+    textos = _textos_desenhados(monkeypatch, _saida(1))
+    assert not any("NFS:" in texto or "CHAVE DE ACESSO" in texto for texto in textos)
+    assert any("ITEM 0" in texto for texto in textos)
+
+
 def test_muitos_colaboradores_viram_duas_colunas(app):
     """14/12/2026: "quando tem mais de 4 colaboradores e muitos itens, a imagem perde muita qualidade". Muitos
     colaboradores passam a 2 colunas: a imagem fica mais larga (não uma coluna só) e bem mais baixa, para o WhatsApp

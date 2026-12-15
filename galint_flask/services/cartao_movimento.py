@@ -222,6 +222,18 @@ def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o saldo
             logger.exception("Cartão: saldo de %s", codigo)
     try:
+        # NFs de entrada e chave de acesso (15/12/2026, pedido do usuário com o print da imagem marcada:
+        # "quero isso em todas as imagens"): de qual nota veio o material que saiu. A lista é a mesma da
+        # conferência, para não haver duas contas do mesmo dado.
+        from .stock_count_service import ultimas_entradas
+
+        entradas = ultimas_entradas(codigo)
+        numeros = [str(nf.get("numero") or "").strip() for nf in entradas]
+        extra["nfs"] = [numero for numero in numeros if numero]
+        extra["chave_acesso"] = next((nf.get("chave_acesso") for nf in entradas if nf.get("chave_acesso")), None)
+    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem as NFs
+        logger.exception("Cartão: NFs de %s", codigo)
+    try:
         from .legacy_stock_normalizer import ignore_packaging_metadata_for_stock, resolve_packaging_factor
         from .operation_visual_payload import OperationVisualPayloadService
 
@@ -258,6 +270,17 @@ def _com_equivalente(qtd: str, item: dict[str, Any]) -> str:
     return f"{qtd} = {_maiusculo(texto)}" if texto else qtd
 
 
+def _chave_legivel(chave: Any) -> str:
+    """Chave de acesso em grupos de 4, como no DANFE: cabe em duas linhas do cartão e dá para ler no celular.
+
+    Corrida, a chave de 44 dígitos passa da largura da coluna e o texto vazava para fora da área do item.
+    """
+    digitos = re.sub(r"\D", "", str(chave or ""))
+    if not digitos:
+        return ""
+    return " ".join(digitos[i:i + 4] for i in range(0, len(digitos), 4))
+
+
 def _colar_foto(cartao: Image.Image, caminho: Path | None, x: int, y: int, lado: int = FOTO) -> None:
     caixa = Image.new("RGB", (lado, lado), COR_FUNDO_FOTO)
     if caminho is not None:
@@ -277,7 +300,9 @@ def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int
     """Desenha UM colaborador (cabeçalho + local + itens) numa tira de `largura` px e devolve a imagem recortada na
     altura exata. A tira começa em x=0; a margem externa e a coluna são resolvidas por quem a cola (14/12/2026, para o
     cartão poder ir em 2 colunas quando há muitos colaboradores)."""
-    alt = 560 + (lado + 180) * max(1, len(grupo["itens"]))
+    # Folga por item (180 → 340 em 15/12/2026): as linhas NFS e CHAVE DE ACESSO podem somar 3 linhas a mais por item,
+    # e o que passar da altura da tira é cortado (a imagem não cresce sozinha).
+    alt = 560 + (lado + 340) * max(1, len(grupo["itens"]))
     tira = Image.new("RGB", (largura, alt), COR_FUNDO)
     draw = ImageDraw.Draw(tira)
     y = 0
@@ -313,6 +338,10 @@ def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int
         saldo = _maiusculo(item.get("saldo"))
         custodia = _maiusculo(item.get("custodia"))
         detalhe = _maiusculo(item.get("detalhe"))  # linha livre (ex.: "EM POSSE · 5 DIAS"), usada pela lista
+        # De qual nota veio o material (15/12/2026): as últimas NFs de entrada do item e a chave de acesso da
+        # mais recente que tiver uma.
+        nfs = ", ".join(str(numero).strip() for numero in (item.get("nfs") or []) if str(numero).strip())
+        chave = _chave_legivel(item.get("chave_acesso"))
         topo = y
         _colar_foto(tira, item.get("foto"), 0, y, lado)
         x = lado + 26
@@ -324,7 +353,8 @@ def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int
             if qtd:
                 draw.text((x, y + 2), qtd, font=f["qtd"], fill=cor)
                 y += 44
-            detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
+            detalhes = (meta, f"SALDO ATUAL: {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "",
+                        f"NFS: {nfs}" if nfs else "", f"CHAVE DE ACESSO: {chave}" if chave else "", detalhe)
         else:
             largura_qtd = int(draw.textlength(qtd, font=f["qtd"])) if qtd else 0
             if qtd:
@@ -332,7 +362,8 @@ def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int
             for linha in _quebrar(draw, nome, f["nome"], largura_texto - (largura_qtd + 20 if qtd else 0), 2):
                 draw.text((x, y), linha, font=f["nome"], fill=COR_TEXTO)
                 y += 36
-            detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "", detalhe)
+            detalhes = (meta, f"SALDO {saldo}" if saldo else "", f"CUSTÓDIA {custodia}" if custodia else "",
+                        f"NFS: {nfs}" if nfs else "", f"CHAVE DE ACESSO: {chave}" if chave else "", detalhe)
         for texto in detalhes:
             if texto:
                 for linha in _quebrar(draw, texto, f["meta"], largura_texto, 2):
@@ -388,7 +419,9 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     # Muitos colaboradores deixam o cartão alto demais e o WhatsApp encolhe tudo ao reduzir (14/12/2026). Quando a
     # altura estimada passa do limite, os colaboradores vão para 2 colunas: a imagem fica mais larga e mais baixa, o
     # WhatsApp para de espremer e o texto fica legível. Com 1 grupo (ou poucos), segue em 1 coluna igual a antes.
-    estimativa = (118 + 26) + sum(220 + len(grupo["itens"]) * (lado + 110) for grupo in grupos)
+    # 110 → 170 em 15/12/2026: cada item ganhou as linhas das NFs e da chave de acesso, então a estimativa por item
+    # subiu junto (senão o cartão alto demais continuaria em 1 coluna).
+    estimativa = (118 + 26) + sum(220 + len(grupo["itens"]) * (lado + 170) for grupo in grupos)
     duas = len(grupos) >= 2 and estimativa > LIMITE_2_COLUNAS
     col_largura = COLUNA if duas else LARGURA - 2 * MARGEM
     canvas_w = (MARGEM + COLUNA + GAP_COL + COLUNA + MARGEM) if duas else LARGURA
