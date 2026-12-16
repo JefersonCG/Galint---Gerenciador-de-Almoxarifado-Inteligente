@@ -133,11 +133,18 @@ def _painel():
     preco = {"fornecedor_id": 1, "fornecedor": "LOJA A", "preco": 0.5, "quantidade": 100, "total": 50.0, "compras": 1}
     return {
         "exercicio": {"label": "2026"}, "exercicios": [{"label": "2026"}, {"label": "2025"}], "fornecedores": [fornecedor],
-        "comparacoes": [{"codigo": "P1", "descricao": "PARAFUSO", "unidade": "UN", "precos": [{**preco, "fornecedor": "LOJA B", "preco": 0.3}, preco],
-                         "melhor": preco, "pior": preco, "diferenca_pct": 66.7, "economia": 20.0}],
+        "comparacoes": [
+            {"codigo": "P1", "descricao": "PARAFUSO", "unidade": "UN", "precos": [{**preco, "fornecedor": "LOJA B", "preco": 0.3}, preco],
+             "melhor": preco, "pior": preco, "diferenca_pct": 66.7, "economia": 20.0, "conferir": []},
+            # 16/12/2026: item fora de escala — sai com o chip e sem economia (ver test_fornecedores_painel_precos)
+            {"codigo": "B1", "descricao": "BOCAL DE PORCELANA", "unidade": "UN", "precos": [{**preco, "preco": 5.0}, {**preco, "preco": 46.7}],
+             "melhor": preco, "pior": preco, "diferenca_pct": 834.0, "economia": 0.0,
+             "conferir": ["9x de diferença entre fornecedores"]},
+        ],
         "mais_comprados": [{"codigo": "T1", "descricao": "TINTA", "unidade": "UN", "categoria": "Pintura", "total": 250.0, "quantidade": 3.0,
                             "compras": 2, "fornecedores": 2, "preco_medio": 83.33}],
-        "resumo": {"total": 360.0, "sem_fornecedor": 10.0, "fornecedores": 1, "nfs": 1, "sem_comprovacao": 0.0, "economia": 20.0},
+        "resumo": {"total": 360.0, "sem_fornecedor": 10.0, "fornecedores": 1, "nfs": 1, "sem_comprovacao": 0.0, "economia": 20.0,
+                   "conferir": 1},
     }
 
 
@@ -164,5 +171,9 @@ def test_page_renders_in_every_tab(aba):
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
     esperado = {"lista": "LOJA A", "precos": "PARAFUSO", "comprados": "TINTA", "fornecedor": CHAVE_A1, "cadastro": 'name="razao_social"'}[aba]
     assert esperado in html
+    if aba == "precos":
+        # o item fora de escala aparece com o aviso e sem economia; o comparável mantém o melhor preço em destaque
+        assert ">conferir<" in html and "9x de diferença entre fornecedores" in html
+        assert "is-melhor" in html
     if aba == "cadastro":
         assert 'value="LOJA A LTDA"' in html and "inativo" in html

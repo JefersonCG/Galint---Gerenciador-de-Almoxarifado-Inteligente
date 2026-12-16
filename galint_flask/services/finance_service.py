@@ -588,9 +588,22 @@ def _resolve_financial_entry_metrics(entry: FinanceLedgerEntry) -> dict[str, flo
     if unit_price_base in (None, 0.0):
         unit_price_base = normalized_unit_price_base if normalized_unit_price_base not in (None, 0.0) else (raw_unit_price or 0.0)
 
+    quantity_base_value = float(quantity_base or 0.0)
+    unit_price_base_value = float(unit_price_base or 0.0)
+    total_value = float(raw_total or 0.0)
+    # 16/12/2026: o preço por unidade base tem de fechar com o total da nota e com a quantidade base que o estoque
+    # usou. Erro que originou: o COPO DESCARTÁVEL 200ML entrou com 2 pacotes = 200 unidades, mas o preço ficou em
+    # R$ 14,99 "por unidade" (era por pacote) porque a unidade do preço veio diferente da unidade da quantidade. A
+    # mesma compra aparecia como R$ 0,15 no preço médio e R$ 14,99 em Menor/Maior/Último. Regra igual à de
+    # normalize_document_line: com total e quantidade base, o preço por unidade base é o total dividido por ela.
+    if quantity_base_value > 0 and total_value and abs(
+        quantity_base_value * unit_price_base_value - total_value
+    ) > max(0.01, abs(total_value) * 0.005):
+        unit_price_base_value = total_value / quantity_base_value
+
     return {
-        "quantity_base": float(quantity_base or 0.0),
-        "unit_price_base": float(unit_price_base or 0.0),
+        "quantity_base": quantity_base_value,
+        "unit_price_base": unit_price_base_value,
     }
 
 

@@ -90,6 +90,7 @@
     <div class="gf-stats">
         <div class="gf-stat"><span>Itens com 2+ fornecedores</span><strong>{{ p.comparacoes|length }}</strong></div>
         <div class="gf-stat is-ok"><span>Economia possível</span><strong>{{ r.economia|currency_br }}</strong></div>
+        <div class="gf-stat {{ 'is-warn' if r.conferir else '' }}"><span>A conferir</span><strong>{{ r.conferir }}</strong></div>
     </div>
     <div class="gf-panel p-0">
         <table class="gf-table table table-hover align-middle mb-0">
@@ -97,11 +98,11 @@
             <tbody>
                 {% for c in p.comparacoes[:80] %}
                 <tr>
-                    <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}</span></td>
+                    <td><strong>{{ c.descricao }}</strong> <span class="gf-muted">{{ c.codigo }}</span>{% if c.conferir %} <span class="gf-chip warn" title="{{ c.conferir|join(' · ') }}">conferir</span>{% endif %}</td>
                     <td class="gf-muted">{{ c.unidade }}</td>
-                    <td>{% for preco in c.precos %}<span class="forn-preco {{ 'is-melhor' if loop.first else ('is-pior' if loop.last else '') }}" title="{{ preco.compras }} compras · {{ preco.quantidade|number_br(2, true) }} {{ c.unidade }} · {{ preco.total|currency_br }}">{{ preco.fornecedor }} {{ preco.preco|currency_br }}</span>{% endfor %}</td>
+                    <td>{% for preco in c.precos %}<span class="forn-preco {{ '' if c.conferir else ('is-melhor' if loop.first else ('is-pior' if loop.last else '')) }}" title="{{ preco.compras }} compras · {{ preco.quantidade|number_br(2, true) }} {{ c.unidade }} · {{ preco.total|currency_br }}">{{ preco.fornecedor }} {{ preco.preco|currency_br }}</span>{% endfor %}</td>
                     <td class="text-end text-nowrap">{{ c.diferenca_pct|number_br(1) }}%</td>
-                    <td class="text-end text-nowrap fw-semibold">{{ c.economia|currency_br }}</td>
+                    <td class="text-end text-nowrap fw-semibold">{% if c.conferir %}<span class="gf-muted">—</span>{% else %}{{ c.economia|currency_br }}{% endif %}</td>
                 </tr>
                 {% else %}
                 <tr><td colspan="5" class="text-center text-muted py-4">Nenhum item comprado de mais de um fornecedor em {{ ex }}.</td></tr>

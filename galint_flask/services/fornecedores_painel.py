@@ -23,6 +23,7 @@ from ..models import FinanceLedgerEntry, FinanceSupplier
 from ..utils.formatters import format_currency_br
 from ..utils.time_service import TimeService
 from .finance_service import FinanceService, _resolve_financial_entry_metrics
+from .legacy_stock_normalizer import is_packaging_unit_code, resolve_packaging_factor
 
 
 def _data(valor: Any) -> date | None:
@@ -57,6 +58,54 @@ def _lancamentos(exercicio: dict[str, Any], fornecedor_id: int | None = None) ->
     if fornecedor_id is not None:
         consulta = consulta.filter(FinanceLedgerEntry.fornecedor_id == fornecedor_id)
     return consulta.order_by(FinanceLedgerEntry.data_lancamento.desc(), FinanceLedgerEntry.id.desc()).all()
+
+
+_NOME_EMBALAGEM = {
+    "lata": "LATA", "rolo": "ROLO", "pacote": "PACOTE", "caixa": "CAIXA", "fardo": "FARDO",
+    "litro": "LITRO", "balde": "BALDE", "bombona": "BOMBONA", "saco": "SACO",
+}
+# Acima desta razão (pior ÷ melhor) o preço não é barganha, é escala trocada: o BOCAL DE PORCELANA aparecia por
+# R$ 5,00 num fornecedor e R$ 46,70 no outro porque uma das notas foi lançada na embalagem, não na unidade.
+_DIFERENCA_FORA_DE_ESCALA = 5.0
+
+
+def _fator_aplicado(entrada: FinanceLedgerEntry, quantidade_base: float) -> float | None:
+    """Quantas unidades base cada unidade do documento virou. 1 = a embalagem não foi convertida."""
+    do_documento = float(entrada.quantidade or 0.0)
+    if do_documento <= 0 or quantidade_base <= 0:
+        return None
+    return round(quantidade_base / do_documento, 4)
+
+
+def _sem_conteudo_cadastrado(item_model: Any) -> bool:
+    """O item vem em embalagem e o cadastro não diz quanto cabe nela: a compra em PACOTE fica valendo 1 unidade.
+
+    Embalagem que contém mesmo 1 (saco de rejunte de 1 kg, frasco de 1 L) tem fator 1 e não entra aqui.
+    """
+    if item_model is None:
+        return False
+    if not (getattr(item_model, "tipo_embalagem_novo", None) or "").strip():
+        return False
+    return float(resolve_packaging_factor(item_model) or 0.0) <= 0.0
+
+
+def _motivos_de_conferir(item: dict[str, Any], *, melhor: float, pior: float) -> list[str]:
+    """Por que os preços deste item não podem ser comparados como estão."""
+    motivos: list[str] = []
+    if len(item["fatores"]) > 1:
+        motivos.append("Compras convertidas de formas diferentes")
+    for embalagem in sorted(item["por_embalagem"]):
+        motivos.append(f"Preço por {_NOME_EMBALAGEM.get(embalagem, embalagem.upper())}: falta o conteúdo no cadastro")
+    if melhor > 0 and pior / melhor >= _DIFERENCA_FORA_DE_ESCALA:
+        motivos.append(f"{pior / melhor:.0f}x de diferença entre fornecedores")
+    return motivos
+
+
+def _unidade_da_conta(item: dict[str, Any]) -> str:
+    """A unidade em que o preço saiu: sem o conteúdo da embalagem no cadastro, o preço é por embalagem."""
+    if len(item["por_embalagem"]) == 1 and item["fatores"] == {1.0}:
+        return _NOME_EMBALAGEM.get(next(iter(item["por_embalagem"])), item["unidade"])
+    return item["unidade"]
 
 
 def _nome(fornecedor: FinanceSupplier | None) -> str:
@@ -107,10 +156,21 @@ def painel(exercicio_label: str | None = None) -> dict[str, Any]:
             "codigo": e.codigo_item, "descricao": (e.item.descricao if e.item else None) or e.codigo_item,
             "unidade": (e.item.unidade if e.item else None) or "", "categoria": e.categoria_nome or "",
             "total": 0.0, "quantidade": 0.0, "compras": 0, "por_fornecedor": defaultdict(lambda: {"total": 0.0, "quantidade": 0.0, "compras": 0}),
+            "fatores": set(), "por_embalagem": set(),
         })
         item["total"] += valor
         item["quantidade"] += qtd
         item["compras"] += 1
+        fator = _fator_aplicado(e, qtd)
+        if fator is not None:
+            item["fatores"].add(fator)
+            unidade_do_documento = (e.unidade_quantidade or "").strip().lower()
+            if (
+                abs(fator - 1.0) <= 1e-6
+                and is_packaging_unit_code(unidade_do_documento)
+                and _sem_conteudo_cadastrado(e.item)
+            ):
+                item["por_embalagem"].add(unidade_do_documento)
         if e.fornecedor_id:
             pf = item["por_fornecedor"][int(e.fornecedor_id)]
             pf["total"] += valor
@@ -140,16 +200,24 @@ def painel(exercicio_label: str | None = None) -> dict[str, Any]:
             continue
         precos.sort(key=lambda p: p["preco"])
         melhor, pior = precos[0], precos[-1]
-        economia = sum(p["quantidade"] * (p["preco"] - melhor["preco"]) for p in precos[1:])
+        # 16/12/2026: preço fora de escala não vira economia. Erro que originou: o painel somava a "economia" de
+        # itens cujos fornecedores foram lançados em unidades diferentes (2 BALDES contra 20 KG), como se o mais
+        # caro fosse desperdício — era a mesma compra escrita de outro jeito.
+        conferir = _motivos_de_conferir(item, melhor=melhor["preco"], pior=pior["preco"])
+        economia = 0.0 if conferir else sum(p["quantidade"] * (p["preco"] - melhor["preco"]) for p in precos[1:])
         comparacoes.append({
-            "codigo": item["codigo"], "descricao": item["descricao"], "unidade": item["unidade"], "precos": precos,
+            "codigo": item["codigo"], "descricao": item["descricao"], "unidade": _unidade_da_conta(item), "precos": precos,
             "melhor": melhor, "pior": pior, "diferenca_pct": round((pior["preco"] - melhor["preco"]) / melhor["preco"] * 100, 1),
-            "economia": round(economia, 2),
+            "economia": round(economia, 2), "conferir": conferir,
         })
-    comparacoes.sort(key=lambda c: -c["economia"])
+    comparacoes.sort(key=lambda c: (-c["economia"], -c["diferenca_pct"]))
 
     mais_comprados = sorted(
-        ({k: v for k, v in item.items() if k != "por_fornecedor"} for item in itens.values()),
+        (
+            {k: v for k, v in item.items() if k not in {"por_fornecedor", "fatores", "por_embalagem"}}
+            | {"unidade": _unidade_da_conta(item)}
+            for item in itens.values()
+        ),
         key=lambda i: -i["total"],
     )[:40]
     return {
@@ -165,6 +233,7 @@ def painel(exercicio_label: str | None = None) -> dict[str, Any]:
             "nfs": sum(f["nfs"] for f in lista),
             "sem_comprovacao": round(sum(f["sem_comprovacao"] for f in lista), 2),
             "economia": round(sum(c["economia"] for c in comparacoes), 2),
+            "conferir": sum(1 for c in comparacoes if c["conferir"]),
         },
     }
 
