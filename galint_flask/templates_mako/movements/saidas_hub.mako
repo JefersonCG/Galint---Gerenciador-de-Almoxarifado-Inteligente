@@ -184,7 +184,12 @@
             <p class="saida-mode-description" id="saida-mode-description" aria-live="polite"></p>
         </section>
 
-        <div class="saida-form-panel" id="saida-form-panel" aria-busy="true">
+        <%doc>
+            16/12/2026 (print do usuário: "olha isso!!! está errado"): data-entrada e data-sessao deixam o
+            quadro reconhecer a tela de entrada e conferir a sessão sem recarregar a página toda.
+        </%doc>
+        <div class="saida-form-panel" id="saida-form-panel" aria-busy="true"
+            data-entrada="${url_for('auth.login_form')}" data-sessao="${url_for('auth.session_activity')}">
             <div class="saida-form-loading" id="saida-form-loading" role="status">
                 <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
                 Carregando formulário...
@@ -219,6 +224,9 @@
         };
         let activeMode = null;
         const frameStylesBeforeModal = new WeakMap();
+        const enderecoDaEntrada = panel.dataset.entrada || '/auth/login';
+        const enderecoDaSessao = panel.dataset.sessao || '/auth/session-activity';
+        let conferindoSessao = false;
 
         function updateIndicator(button) {
             const first = buttons[0].getBoundingClientRect();
@@ -235,6 +243,65 @@
             frame.style.height = height + 'px';
         }
 
+        function avisarQuadroIndisponivel(frame) {
+            if (activeMode !== frame.dataset.mode) return;
+            panel.setAttribute('aria-busy', 'false');
+            loading.textContent = 'Não foi possível exibir este formulário. Atualize a página e tente novamente.';
+            loading.hidden = false;
+        }
+
+        // 16/12/2026, print do usuário ("olha isso!!! está errado"): o quadro dos Lançamentos aparecia como um
+        // retângulo escuro com o ◆ do menu no canto — era a TELA DE ENTRADA desenhada dentro do quadro, porque o
+        // pedido do formulário voltou para ela (sessão terminada na aba aberta há horas). Entrar é da janela
+        // inteira: nunca dentro do quadro.
+        function ehTelaDeEntrada(url) {
+            return url.pathname === enderecoDaEntrada;
+        }
+
+        async function estadoDaSessao() {
+            try {
+                const resposta = await fetch(enderecoDaSessao, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (resposta.ok) return 'viva';
+                if (resposta.status === 401 || resposta.status === 403) return 'terminada';
+                return 'sem-resposta';
+            } catch (error) {
+                return 'sem-resposta';  // sem resposta do GALINT: a página fica como está, sem jogar ninguém fora
+            }
+        }
+
+        async function tratarQuadroNaEntrada(frame) {
+            if (conferindoSessao) return;
+            conferindoSessao = true;
+            const estado = await estadoDaSessao();
+            conferindoSessao = false;
+
+            if (estado === 'terminada') {
+                const destino = new URL(enderecoDaEntrada, window.location.origin);
+                destino.searchParams.set('next', window.location.href);
+                try {
+                    (window.top || window).location.replace(destino.href);
+                } catch (error) {
+                    window.location.replace(destino.href);  // janela de fora em outra origem
+                }
+                return;
+            }
+
+            // Sessão viva e mesmo assim veio a entrada (resposta guardada no navegador): pede o formulário de novo,
+            // uma única vez e sem o guardado. Se repetir, fica o aviso em vez da tela escura.
+            if (estado === 'viva' && frame.dataset.entradaNoQuadro !== 'true') {
+                frame.dataset.entradaNoQuadro = 'true';
+                delete frame.dataset.loaded;
+                const base = frame.dataset.src;
+                frame.src = base + (base.indexOf('?') >= 0 ? '&' : '?') + '_novo=' + Date.now();
+                return;
+            }
+            avisarQuadroIndisponivel(frame);
+        }
+
         function prepareLoadedFrame(frame) {
             try {
                 const loadedUrl = new URL(frame.contentWindow.location.href);
@@ -242,15 +309,17 @@
                 if (loadedUrl.origin !== window.location.origin) {
                     throw new Error('O formulário foi carregado em uma origem inesperada.');
                 }
+                if (ehTelaDeEntrada(loadedUrl)) {
+                    frame.classList.remove('is-ready');  // o quadro fica escondido; só o "Carregando" no meio
+                    delete frame.dataset.loading;
+                    tratarQuadroNaEntrada(frame);
+                    return;
+                }
                 frame.dataset.loaded = 'true';
                 delete frame.dataset.loading;
                 prepareFrame(frame);
             } catch (error) {
-                if (activeMode === frame.dataset.mode) {
-                    panel.setAttribute('aria-busy', 'false');
-                    loading.textContent = 'Não foi possível exibir este formulário. Atualize a página e tente novamente.';
-                    loading.hidden = false;
-                }
+                avisarQuadroIndisponivel(frame);
             }
         }
 
@@ -357,11 +426,7 @@
                     loading.hidden = true;
                 }
             } catch (error) {
-                if (activeMode === frame.dataset.mode) {
-                    panel.setAttribute('aria-busy', 'false');
-                    loading.textContent = 'Não foi possível exibir este formulário. Atualize a página e tente novamente.';
-                    loading.hidden = false;
-                }
+                avisarQuadroIndisponivel(frame);
             }
         }
 

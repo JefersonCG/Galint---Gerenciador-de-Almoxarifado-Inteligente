@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Blueprint, current_app, render_template, redirect, url_for, flash, request, session, jsonify
+from flask import Blueprint, current_app, make_response, render_template, redirect, url_for, flash, request, session, jsonify
 from flask_login import login_required
 
 from ..services.auth import authenticate, end_session
@@ -27,6 +27,31 @@ def _normalize_login_module(raw_module: str | None) -> str:
     from ..modulos_em_espera import em_espera
 
     return "almoxarifado" if em_espera(modulo) else modulo
+
+
+def _destino_depois_da_entrada(padrao: str) -> str:
+    """Volta para a página de onde a pessoa veio.
+
+    16/12/2026: o GALINT já mandava o endereço da página no `next` ao pedir que alguém entrasse (extensions.py),
+    mas a entrada ignorava e todo mundo caía no painel. Quem foi tirado dos Lançamentos pela sessão terminada
+    volta para os Lançamentos. Só caminho do próprio GALINT: endereço de fora não leva ninguém para fora daqui.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    destino = str(request.form.get("next") or request.args.get("next") or "").strip()
+    if not destino:
+        return padrao
+    partes = urlsplit(destino)
+    if partes.scheme and partes.scheme not in ("http", "https"):
+        return padrao
+    if partes.netloc and partes.netloc != urlsplit(request.host_url).netloc:
+        return padrao
+    caminho = urlunsplit(("", "", partes.path or "", partes.query, ""))
+    if not caminho.startswith("/") or caminho.startswith("//"):
+        return padrao
+    if caminho.split("?", 1)[0] == url_for("auth.login_form"):
+        return padrao  # a própria entrada não é destino
+    return caminho
 
 
 def _build_login_redirect(*, login_module: str, is_management_login: bool) -> str:
@@ -90,11 +115,18 @@ def login_form():
     # Passar configuração da empresa para personalizar login
     empresa_config = ConfigService.get_empresa_config()
     login_branding = ConfigService.get_login_branding_config()
-    return render_template(
-        "auth/login.html",
-        empresa_config=empresa_config,
-        login_branding=login_branding,
+    resposta = make_response(
+        render_template(
+            "auth/login.html",
+            empresa_config=empresa_config,
+            login_branding=login_branding,
+        )
     )
+    # 16/12/2026: a tela de entrada não fica guardada no navegador. Guardada, ela reaparecia depois (foi assim que
+    # ela surgiu dentro do quadro dos Lançamentos) e o QR, que vale 2 minutos, voltaria vencido.
+    resposta.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resposta.headers["Pragma"] = "no-cache"
+    return resposta
 
 
 @blueprint.route("/gestao", methods=["GET", "POST"])
@@ -178,7 +210,7 @@ def login_submit():
             pass
 
         flash("Bem-vindo!", "success")
-        return redirect(url_for("dashboard.index"))
+        return redirect(_destino_depois_da_entrada(url_for("dashboard.index")))
     flash("Credenciais inválidas.", "danger")
     return redirect(login_redirect)
 

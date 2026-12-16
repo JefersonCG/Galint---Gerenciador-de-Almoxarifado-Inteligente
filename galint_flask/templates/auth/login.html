@@ -1134,6 +1134,8 @@
         </div>
         <form method="post" class="login-form">
             <input type="hidden" name="modulo" id="login-module-input" value="{{ active_login_module }}">
+            {# 16/12/2026: quem foi mandado para cá por uma página do GALINT volta para ela depois de entrar. #}
+            <input type="hidden" name="next" value="{{ request.args.get('next', '') }}">
             <div class="login-form-intro">
                 <span class="login-form-kicker">Portal de acesso</span>
                 <strong>{{ empresa_config.nome_fantasia if empresa_config and empresa_config.nome_fantasia else (empresa_config.nome_empresa if empresa_config and empresa_config.nome_empresa else 'Galint Web') }}</strong>
