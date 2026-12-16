@@ -54,6 +54,7 @@
         </div>
         {% if not ativo %}<span class="gf-chip danger">Excluído em {{ excluido_em.strftime('%d/%m/%Y %H:%M') }}</span>{% endif %}
         <div class="gf-tabs-end">
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('tool_custody.employee_ficha_imagem', matricula=e.matricula) }}" title="Pendências, perdas e quebras em imagem"><i class="bi bi-image me-1"></i>Imagem da ficha</a>
             {% if pode_gerir %}
             <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#employeeReportRangeModal" title="Configurar intervalo do relatório individual"><i class="bi bi-file-earmark-pdf me-1"></i>Relatório retiradas/devoluções</button>
             {% if ativo %}

@@ -121,6 +121,51 @@ def employee_detail(matricula: str):
     )
 
 
+@bp.route("/funcionario/<matricula>/ficha.imagem")
+@login_required
+def employee_ficha_imagem(matricula: str):
+    """Ficha do colaborador em imagem (16/12/2026, pedido do usuário no "Ver ficha" do painel de custódia): "um botão
+    de gerar a imagem do relatório da ficha de todos os materiais que o colaborador está pendente á devolver. e os que
+    ele perdeu e quebrou sobre posse".
+
+    Sem valores, como a lista de custódia em imagem: a ficha é para mostrar ao colaborador, então não é só de admin.
+    """
+    from pathlib import Path
+
+    from ..services import custodia_ferramentas, relatorio_retiradas
+    from ..utils.report_branding import get_company_header_lines
+
+    usuario = db.session.get(Usuario, matricula)
+    if usuario is None:
+        flash("Funcionário não encontrado", "danger")
+        return redirect(url_for("ferramentas.index"))
+
+    painel = custodia_ferramentas.montar(
+        matricula=matricula, custodias=custodia_ferramentas.carregar(matricula=matricula),
+    )
+    colaboradores = painel["colaboradores"]
+    if not colaboradores:
+        flash("Este colaborador não tem ferramenta em posse, perda nem quebra para a ficha.", "info")
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+
+    dados = custodia_ferramentas.dados_imagem_ficha(
+        colaboradores[0],
+        raiz_static=Path(current_app.root_path) / "static",
+        setor=str(usuario.setor or "").strip(),
+        cargo=str(usuario.cargo or "").strip(),
+        foto_colaborador=tool_custody_service.get_employee_photo_path(matricula),
+        empresa=list(get_company_header_lines()),
+        registrado_por=getattr(current_user, "nome", None),
+    )
+    if not dados["linhas"]:
+        flash("Este colaborador não tem ferramenta em posse, perda nem quebra para a ficha.", "info")
+        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
+
+    imagem = relatorio_retiradas.desenhar(dados)
+    nome = f"FICHA-{str(usuario.nome or matricula).replace(' ', '-')}-{matricula}.png"
+    return send_file(BytesIO(imagem), mimetype="image/png", as_attachment=True, download_name=nome, max_age=0)
+
+
 @bp.route("/funcionario/<matricula>/extrato.pdf")
 @login_required
 def employee_statement_pdf(matricula: str):

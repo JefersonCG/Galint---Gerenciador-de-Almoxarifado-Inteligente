@@ -750,6 +750,98 @@ def dados_imagem_posse(
     return {"tipo": "lista", "titulo": titulo, "grupos": grupos, "registrado_por": registrado_por or ""}
 
 
+# Largura da tabela da ficha. 1560 → 2040 depois de ver as amostras: o código de barras de 13 dígitos, a data da
+# retirada e o motivo da perda saíam cortados com "…", e são justamente o que a ficha precisa provar.
+LARGURA_FICHA = 2040
+
+
+def dados_imagem_ficha(
+    colaborador: Colaborador, *, raiz_static: Path, setor: str = "", cargo: str = "",
+    foto_colaborador: str | None = None, empresa: list[str] | None = None, registrado_por: str | None = None,
+) -> dict[str, Any]:
+    """Ficha do colaborador em imagem (16/12/2026, pedido do usuário no "Ver ficha" do painel de custódia): "um botão
+    de gerar a imagem do relatório da ficha de todos os materiais que o colaborador está pendente á devolver. e os
+    que ele perdeu e quebrou sobre posse".
+
+    Uma tabela só, com a miniatura de cada ferramenta: primeiro o que ele tem a devolver (atrasadas na frente), depois
+    o que perdeu e quebrou. A coluna SITUAÇÃO separa as duas partes, e as caixas de cima contam cada uma. Sem valores,
+    como a lista de custódia em imagem — a ficha vai para o colaborador, não para a diretoria.
+
+    Desenhada por `relatorio_retiradas.desenhar`, o mesmo motor das imagens de retirada.
+    """
+    # Atrasadas na frente, depois as diárias (mais antigas primeiro) e por último as permanentes, que ele não
+    # precisa devolver hoje.
+    pendentes = sorted(
+        colaborador.em_posse,
+        key=lambda c: (not c.atrasada, c.tipo == "permanente", -c.dias, _norm(c.descricao)),
+    )
+    perdas = sorted(
+        (c for c in colaborador.custodias if c.situacao in ("perdida", "quebrada")),
+        key=lambda c: (c.desfecho_em or datetime.min), reverse=True,
+    )
+
+    def _situacao(c: Custodia) -> str:
+        if not c.em_posse:
+            return c.situacao_label
+        if c.tipo == "permanente":
+            return "PERMANENTE"
+        return "ATRASADA" if c.atrasada else "A DEVOLVER"
+
+    def _onde(c: Custodia) -> str:
+        """Pendente: onde está. Perda e quebra: quando foi e por quê (o local só entra sem motivo escrito)."""
+        if c.em_posse:
+            return c.local or "—"
+        partes = (_data(c.desfecho_em), c.motivo or c.local)
+        return " · ".join(parte for parte in partes if parte and parte != "—") or "—"
+
+    linhas = [
+        [
+            str(_caminho_da_foto(c.foto_path, raiz_static) or ""),
+            c.descricao or c.codigo,
+            c.codigo,
+            _qtd(c.quantidade),
+            _situacao(c),
+            _data(c.retirada_em),
+            str(c.dias),
+            _onde(c),
+        ]
+        for c in (*pendentes, *perdas)
+    ]
+
+    perdidas = sum(1 for c in perdas if c.situacao == "perdida")
+    etiquetas = [f"MATRÍCULA {colaborador.matricula}", setor, cargo]
+    if colaborador.ex_funcionario:
+        etiquetas.append("EX-FUNCIONÁRIO")
+
+    return {
+        "titulo": "Ficha de ferramentas",
+        "assunto": colaborador.nome,
+        "empresa": list(empresa or []),
+        "etiquetas": [etiqueta for etiqueta in etiquetas if str(etiqueta or "").strip()],
+        "foto": str(_caminho_da_foto(foto_colaborador, raiz_static) or "") or None,
+        "resumo": [
+            ("A devolver", str(len(pendentes))),
+            ("Atrasadas", str(sum(1 for c in pendentes if c.atrasada))),
+            ("Perdidas", str(perdidas)),
+            ("Quebradas", str(len(perdas) - perdidas)),
+        ],
+        "largura": LARGURA_FICHA,
+        "colunas": [
+            {"titulo": "", "peso": 2, "foto": True},
+            {"titulo": "Ferramenta", "peso": 8, "destaque": True},
+            {"titulo": "Código", "peso": 4},
+            {"titulo": "Qtd", "peso": 1},
+            {"titulo": "Situação", "peso": 3, "destaque": True},
+            {"titulo": "Retirada", "peso": 3},
+            {"titulo": "Dias", "peso": 1},
+            {"titulo": "Local / motivo", "peso": 8},
+        ],
+        "linhas": linhas,
+        "quando": TimeService.now_local().strftime("%d/%m/%Y às %H:%M"),
+        "registrado_por": registrado_por or "",
+    }
+
+
 def opcoes_de_colaborador(custodias: list[Custodia]) -> list[dict[str, Any]]:
     """Quem já retirou ferramenta, para o filtro (ex-funcionário no fim)."""
     vistos: dict[str, dict[str, Any]] = {}

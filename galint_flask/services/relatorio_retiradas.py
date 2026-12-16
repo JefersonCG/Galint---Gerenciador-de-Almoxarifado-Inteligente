@@ -53,6 +53,8 @@ from .legacy_stock_normalizer import (
 
 LARGURA_TABELA = 1240  # largura de uma coluna de lista, em pixels
 ALTURA_LINHA = 48
+ALTURA_LINHA_FOTO = 84  # linha mais alta quando a lista tem a miniatura do item (16/12/2026, ficha do colaborador)
+MINIATURA = 68
 LIMITE_2_COLUNAS = 2600  # acima desta altura estimada (px) a lista vai para 2 colunas
 COR_ZEBRA = (244, 246, 250)
 COR_CABECALHO = (31, 41, 55)
@@ -285,43 +287,57 @@ def _texto_cortado(draw: ImageDraw.ImageDraw, texto: str, fonte: Any, largura: i
     return texto.rstrip() + "…"
 
 
+def altura_da_linha(dados: dict[str, Any]) -> int:
+    """Lista com miniatura do item precisa de linha mais alta (16/12/2026, ficha do colaborador)."""
+    return ALTURA_LINHA_FOTO if any(coluna.get("foto") for coluna in (dados.get("colunas") or [])) else ALTURA_LINHA
+
+
 def _desenhar_lista(dados: dict[str, Any], largura: int, fontes: dict[str, Any],
                     linhas: list[list[str]]) -> Image.Image:
-    """Uma coluna da lista: cabeçalho escuro, linhas zebradas e colunas alinhadas."""
+    """Uma coluna da lista: cabeçalho escuro, linhas zebradas e colunas alinhadas.
+
+    A coluna marcada com `foto` recebe o caminho do arquivo na célula e vira a miniatura do item.
+    """
     colunas = dados.get("colunas") or []
     pesos = [max(1, int(coluna.get("peso") or 1)) for coluna in colunas]
     vaos = 16 * (len(colunas) - 1) if colunas else 0
     livre = max(largura - vaos, 1)
     larguras = [int(livre * peso / sum(pesos)) for peso in pesos]
+    alt_linha = altura_da_linha(dados)
 
-    altura = ALTURA_LINHA * (len(linhas) + 1)
+    altura = alt_linha * (len(linhas) + 1)
     tira = Image.new("RGB", (largura, altura), COR_FUNDO)
     draw = ImageDraw.Draw(tira)
 
-    draw.rectangle((0, 0, largura, ALTURA_LINHA), fill=COR_CABECALHO)
+    draw.rectangle((0, 0, largura, alt_linha), fill=COR_CABECALHO)
     x = 0
     for coluna, coluna_largura in zip(colunas, larguras):
-        draw.text((x + 10, ALTURA_LINHA // 2), _maiusculo(coluna.get("titulo")), font=fontes["coluna"],
+        draw.text((x + 10, alt_linha // 2), _maiusculo(coluna.get("titulo")), font=fontes["coluna"],
                   fill=(255, 255, 255), anchor="lm")
         x += coluna_largura + 16
 
     for indice, linha in enumerate(linhas):
-        topo = ALTURA_LINHA * (indice + 1)
+        topo = alt_linha * (indice + 1)
         if indice % 2 == 1:
-            draw.rectangle((0, topo, largura, topo + ALTURA_LINHA), fill=COR_ZEBRA)
+            draw.rectangle((0, topo, largura, topo + alt_linha), fill=COR_ZEBRA)
         x = 0
         for coluna, coluna_largura, valor in zip(colunas, larguras, linha):
+            if coluna.get("foto"):
+                caminho = str(valor or "").strip()
+                _colar_foto(tira, Path(caminho) if caminho else None, x + 10, topo + (alt_linha - MINIATURA) // 2, MINIATURA)
+                x += coluna_largura + 16
+                continue
             destaque = bool(coluna.get("destaque"))
             fonte = fontes["destaque"] if destaque else fontes["celula"]
             draw.text(
-                (x + 10, topo + ALTURA_LINHA // 2),
+                (x + 10, topo + alt_linha // 2),
                 _texto_cortado(draw, _maiusculo(valor), fonte, coluna_largura - 20),
                 font=fonte,
                 fill=COR_TEXTO if destaque else COR_SUAVE,
                 anchor="lm",
             )
             x += coluna_largura + 16
-        draw.line((0, topo + ALTURA_LINHA, largura, topo + ALTURA_LINHA), fill=COR_LINHA, width=1)
+        draw.line((0, topo + alt_linha, largura, topo + alt_linha), fill=COR_LINHA, width=1)
     draw.rectangle((0, 0, largura - 1, altura - 1), outline=COR_LINHA, width=2)
     return tira
 
@@ -347,12 +363,14 @@ def desenhar(dados: dict[str, Any]) -> bytes:
         "rodape_b": _fonte(26, True),
     }
 
-    duas = ALTURA_LINHA * (len(linhas) + 1) > LIMITE_2_COLUNAS
+    duas = altura_da_linha(dados) * (len(linhas) + 1) > LIMITE_2_COLUNAS
     metade = (len(linhas) + 1) // 2 if duas else len(linhas)
     blocos = [linhas[:metade], linhas[metade:]] if duas else [linhas]
     blocos = [bloco for bloco in blocos if bloco]
-    tiras = [_desenhar_lista(dados, LARGURA_TABELA, fontes, bloco) for bloco in blocos]
-    canvas_w = MARGEM * 2 + LARGURA_TABELA * len(tiras) + (40 if len(tiras) > 1 else 0)
+    # `largura`: relatório com mais colunas pede a tira mais larga (16/12/2026, ficha do colaborador).
+    largura_tabela = max(600, int(dados.get("largura") or LARGURA_TABELA))
+    tiras = [_desenhar_lista(dados, largura_tabela, fontes, bloco) for bloco in blocos]
+    canvas_w = MARGEM * 2 + largura_tabela * len(tiras) + (40 if len(tiras) > 1 else 0)
 
     cabecalho_h = 118
     foto = dados.get("foto")
@@ -404,7 +422,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     x = MARGEM
     for tira in tiras:
         imagem.paste(tira, (x, lista_topo))
-        x += LARGURA_TABELA + 40
+        x += largura_tabela + 40
 
     y = lista_topo + max(tira.height for tira in tiras) + 22
     draw.line((MARGEM, y, canvas_w - MARGEM, y), fill=COR_LINHA, width=3)
@@ -428,6 +446,7 @@ __all__ = [
     "Embalagem",
     "Quantidade",
     "SEM_EMBALAGEM",
+    "altura_da_linha",
     "desenhar",
     "embalagem_do_codigo",
     "embalagem_do_item",
