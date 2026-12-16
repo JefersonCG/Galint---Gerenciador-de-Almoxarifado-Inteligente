@@ -7,7 +7,7 @@ import io
 from random import sample
 from typing import Any
 
-from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from ..services.analytics_service import analytics_service
@@ -16,6 +16,7 @@ from ..services.category_catalog import category_catalog_service
 from ..services.inventory import inventory_service
 from ..extensions import db
 from ..models import Entrada
+from ..utils.navegacao import abriu_no_navegador
 from ..utils.report_branding import get_company_header_lines
 from ..utils.time_service import TimeService
 from openpyxl import Workbook
@@ -256,6 +257,9 @@ def rede_galint(token: str):
 @login_required
 def saidas_feed():
     """Retorna as últimas saídas registradas para o feed de saídas."""
+    if abriu_no_navegador(request):
+        return redirect(url_for("dashboard.index"))
+
     if not bool(current_app.config.get("FEATURE_LIVE_FEED_ENABLED", False)):
         abort(404)
 
@@ -285,6 +289,12 @@ def saidas_feed():
 @login_required
 def custody_active():
     """Retorna apenas ferramentas temporárias ativas para o feed do dashboard."""
+    # 16/12/2026: quem abre este endereço numa aba caía numa tela de código com a lista inteira em JSON. Erro que
+    # originou: o usuário chegou a /api/custody/active pelo navegador e viu as 11 ferramentas em texto cru. Rota de
+    # dados é para o script da página; navegação de documento vai para a aba Custódia Diária, que mostra o mesmo.
+    if abriu_no_navegador(request):
+        return redirect(url_for("ferramentas.index", aba="custodia"))
+
     from ..services.tool_custody_service import tool_custody_service
     itens = tool_custody_service.get_daily_custody_feed_items()
     for item in itens:

@@ -32,6 +32,7 @@ from ..services import item_lookup_service
 from ..services.entrada_service import entrada_service
 from ..services.telegram_service import TelegramService
 from ..mako_renderer import render_mako_template
+from ..utils.navegacao import abriu_no_navegador
 from ..utils.time_service import TimeService
 
 blueprint = Blueprint("movements", __name__, url_prefix="/movimentos")
@@ -1545,6 +1546,8 @@ def painel_espelho_page():
 def painel_espelho_insights_api():
     """Retorna os destaques operacionais rotativos do painel espelho."""
     mode = _normalize_mirror_mode(request.args.get("mode"))
+    if abriu_no_navegador(request):
+        return redirect(url_for("movements.painel_espelho_page", mode=mode))
     _ensure_mirror_panel_json_access(mode)
     return jsonify(mirror_insights_service.build_payload(mode=mode))
 
@@ -1553,6 +1556,8 @@ def painel_espelho_insights_api():
 def painel_espelho_state_api():
     """Retorna o ultimo estado visual compartilhado com o painel espelho."""
     mode = _normalize_mirror_mode(request.args.get("mode"))
+    if abriu_no_navegador(request):
+        return redirect(url_for("movements.painel_espelho_page", mode=mode))
     _ensure_mirror_panel_json_access(mode)
     return jsonify(mirror_state_service.get_state(mode=mode))
 
@@ -1561,6 +1566,8 @@ def painel_espelho_state_api():
 def painel_espelho_custody_active_api():
     """Retorna a custodia diaria ativa para exibicao no painel espelho."""
     mode = _normalize_mirror_mode(request.args.get("mode"))
+    if abriu_no_navegador(request):
+        return redirect(url_for("movements.painel_espelho_page", mode=mode))
     _ensure_mirror_panel_json_access(mode)
 
     from ..services.tool_custody_service import tool_custody_service
