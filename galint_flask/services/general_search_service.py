@@ -470,6 +470,10 @@ class GeneralSearchService:
             "tools": tools,
             "timeline": timeline,
             "download_url": _safe_url_for("reports.by_item_download", search=employee.matricula, type="usuario", period=0),
+            # 16/12/2026: o mesmo relatório em imagem, para ler no celular.
+            "image_url": _safe_url_for(
+                "reports.by_item_download", search=employee.matricula, type="usuario", period=0, format="imagem"
+            ),
         }
 
     def build_item_payload(self, codigo_item: str, *, period_days: int = 0) -> dict[str, Any]:
@@ -604,6 +608,10 @@ class GeneralSearchService:
                 for row in fiscal_history
             ],
             "download_url": _safe_url_for("reports.by_item_download", search=item_code, type="item", period=normalized_period),
+            # 16/12/2026: o mesmo relatório em imagem, para ler no celular.
+            "image_url": _safe_url_for(
+                "reports.by_item_download", search=item_code, type="item", period=normalized_period, format="imagem"
+            ),
         }
 
     def build_item_consumption_payload(self, codigo_item: str, *, period: str = "7d") -> dict[str, Any]:

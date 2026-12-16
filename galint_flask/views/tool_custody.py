@@ -1436,6 +1436,7 @@ def download_employee_report(matricula: str):
 
         saidas_data.append({
             "data": saida.data_saida,
+            "id_saida": saida.id_saida,  # 16/12/2026: deixa o relatório ler a quantidade do razão (2 BALDES = 20 KG)
             "item_descricao": saida.item.descricao if saida.item else "Item removido",
             "codigo_item": saida.codigo_item,
             "quantidade": saida.quantidade,

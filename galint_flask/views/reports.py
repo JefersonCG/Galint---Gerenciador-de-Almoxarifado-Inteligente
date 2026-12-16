@@ -12,6 +12,7 @@ from sqlalchemy import or_
 
 from galint_flask.utils.time_service import TimeService
 
+from ..services import relatorio_retiradas
 from ..services.general_search_service import general_search_service
 from ..models import CondominiumBuilding, CondominiumOwner, CondominiumScheduleEvent, CondominiumUnit
 from ..services.condominium_schedule import event_to_view
@@ -278,6 +279,50 @@ def _parse_period_days_arg(raw_value: object, *, default: int = 0) -> int:
         return default
 
 
+def _periodo_label(period_days: int) -> str:
+    return "Todo historico" if period_days <= 0 else f"Ultimos {period_days} dias"
+
+
+def _quantidades_do_relatorio(saidas, *, codigo_padrao: object = None):
+    """Quantidade de cada linha nas duas colunas (embalagem e unidade do saldo) e a embalagem do item do relatorio.
+
+    16/12/2026: nunca derruba o relatorio. Sem o cadastro ou sem o razao, cada linha volta com o numero que o
+    relatorio ja mostrava e o PDF sai com a coluna unica de sempre.
+    """
+    try:
+        quantidades = relatorio_retiradas.preparar(saidas, codigo_padrao=codigo_padrao)
+        embalagem = relatorio_retiradas.embalagem_do_codigo(codigo_padrao)
+    except Exception:
+        quantidades = [
+            relatorio_retiradas.quantidade_da_linha(
+                relatorio_retiradas.SEM_EMBALAGEM,
+                quantidade=(row.get("quantidade") if isinstance(row, dict) else getattr(row, "quantidade", 0)),
+            )
+            for row in (saidas or [])
+        ]
+        embalagem = relatorio_retiradas.SEM_EMBALAGEM
+    return quantidades, embalagem
+
+
+def _colunas_de_quantidade(quantidade, bruta: object = None) -> tuple[str, str]:
+    """("2 BALDES", "20 KG") no item com embalagem; ("", "3 UN") no item sem embalagem."""
+    if quantidade is None:
+        return "", _safe_text(bruta or "")
+    if quantidade.grandeza is not None:
+        return quantidade.unidades_texto, quantidade.grandeza_texto
+    return "", quantidade.unidades_texto
+
+
+def _total_do_item(embalagem, total_unidades: float, total_base: float) -> str:
+    """"66,57 BALDES (665,67 KG)" — ou so o numero, quando o item nao vem em embalagem."""
+    if embalagem.tem_embalagem:
+        return (
+            f"{relatorio_retiradas.numero(total_unidades)} {embalagem.nome_embalagem} "
+            f"({relatorio_retiradas.numero(total_base)} {embalagem.nome_unidade})"
+        )
+    return relatorio_retiradas.numero(total_unidades)
+
+
 def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -> bytes:
     try:
         from reportlab.lib import colors
@@ -320,12 +365,13 @@ def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -
     story.append(Spacer(1, 0.2 * cm))
     story.append(Paragraph(f"Gerado em: {TimeService.now_local().strftime('%d/%m/%Y %H:%M')}", styles["Normal"]))
 
-    period_label = "Todo historico" if period_days <= 0 else f"Ultimos {period_days} dias"
+    period_label = _periodo_label(period_days)
     item_descricao = _get_item_value(item, "descricao")
     item_codigo = _get_item_value(item, "codigo") or _get_item_value(item, "codigo_item")
     item_categoria = _get_item_value(item, "categoria")
     item_marca = _get_item_value(item, "marca")
-    total_quantity = sum(float(getattr(row, "quantidade", 0) or 0) for row in saidas) if saidas else 0
+    quantidades, embalagem = _quantidades_do_relatorio(saidas, codigo_padrao=item_codigo)
+    total_unidades, total_base = relatorio_retiradas.somar(quantidades)
 
     story.append(Paragraph(f"Item: <b>{_safe_text(item_descricao)}</b>", styles["Normal"]))
     story.append(Paragraph(f"Codigo: {_format_codigo_barra(item_codigo)}", styles["Normal"]))
@@ -333,12 +379,19 @@ def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -
     story.append(Paragraph(f"Marca: {_safe_text(item_marca or 'N/D')}", styles["Normal"]))
     story.append(Paragraph(f"Periodo: {period_label}", styles["Normal"]))
     story.append(Paragraph(f"Total de movimentacoes: {len(saidas)}", styles["Normal"]))
-    story.append(Paragraph(f"Quantidade total movimentada: {total_quantity}", styles["Normal"]))
+    story.append(Paragraph(f"Quantidade total movimentada: {_total_do_item(embalagem, total_unidades, total_base)}", styles["Normal"]))
     story.append(Spacer(1, 0.4 * cm))
 
-    header = ["Data", "Hora", "Usuario", "Qtd.", "Periodo", "Local"]
+    # Duas colunas de quantidade para o material que vem em embalagem (16/12/2026, pedido do usuário): quantas
+    # embalagens e quanto isso dá na unidade do saldo. O título da coluna leva a unidade, a célula só o número.
+    if embalagem.tem_embalagem:
+        header = ["Data", "Hora", "Usuario", embalagem.nome_embalagem, embalagem.nome_unidade, "Periodo", "Local"]
+        larguras = [2.2 * cm, 1.6 * cm, 7.8 * cm, 2.0 * cm, 2.0 * cm, 2.6 * cm, 10.5 * cm]
+    else:
+        header = ["Data", "Hora", "Usuario", "Qtd.", "Periodo", "Local"]
+        larguras = [2.2 * cm, 1.6 * cm, 8.5 * cm, 1.5 * cm, 3.0 * cm, 11.9 * cm]
     data = [header]
-    for saida in saidas:
+    for saida, quantidade in zip(saidas, quantidades):
         local_info = getattr(saida, "local_servico", None) or "N/D"
         observacao = getattr(saida, "observacao", None)
         if observacao and str(observacao).strip():
@@ -347,12 +400,17 @@ def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -
         saida_matricula = getattr(saida, "saida_matricula", None)
         if not usuario_nome and saida_matricula:
             usuario_nome = f"Matricula {saida_matricula}"
+        colunas_quantidade = (
+            [relatorio_retiradas.numero(quantidade.unidades), relatorio_retiradas.numero(quantidade.grandeza)]
+            if embalagem.tem_embalagem
+            else [relatorio_retiradas.numero(quantidade.unidades)]
+        )
         data.append(
             [
                 time_service.format_local(saida.data_saida, "%d/%m/%Y"),
                 time_service.format_local(saida.data_saida, "%H:%M"),
                 Paragraph(_safe_text(usuario_nome or "N/D"), body_style),
-                _safe_text(getattr(saida, "quantidade", "")),
+                *colunas_quantidade,
                 _safe_text(time_service.get_business_day_tag(saida.data_saida) or "Expediente"),
                 Paragraph(_safe_text(local_info[:200]), body_style),
             ]
@@ -365,7 +423,7 @@ def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -
 
     table = Table(
         data,
-        colWidths=[2.2 * cm, 1.6 * cm, 8.5 * cm, 1.5 * cm, 3.0 * cm, 11.9 * cm],
+        colWidths=larguras,
         repeatRows=1,
     )
     table.setStyle(
@@ -389,6 +447,113 @@ def _generate_item_report_pdf(*, item, saidas, period_days: int, time_service) -
     story.append(table)
     doc.build(story)
     return buffer.getvalue()
+
+
+def _imagem_do_relatorio_de_item(*, item, saidas, period_days: int) -> bytes:
+    """Relatorio de retiradas por item em PNG, no mesmo desenho das imagens de retirada (16/12/2026).
+
+    Pedido do usuario: "que o sistema me gere a opcao de gerar uma imagem do relatorio, para uma melhor
+    visualizacao em celulares".
+    """
+    from ..extensions import db
+    from ..models import Item
+    from ..utils.report_branding import get_company_header_lines
+
+    codigo = _get_item_value(item, "codigo") or _get_item_value(item, "codigo_item")
+    quantidades, embalagem = _quantidades_do_relatorio(saidas, codigo_padrao=codigo)
+    total_unidades, total_base = relatorio_retiradas.somar(quantidades)
+    cadastro = db.session.get(Item, str(codigo)) if codigo else None
+
+    linhas = []
+    for saida, quantidade in zip(saidas, quantidades):
+        local_info = getattr(saida, "local_servico", None) or "N/D"
+        usuario_nome = getattr(saida, "usuario_nome", None) or getattr(saida, "saida_matricula", None) or "N/D"
+        em_embalagem, na_unidade = _colunas_de_quantidade(quantidade)
+        linhas.append([
+            TimeService.format_local(saida.data_saida, "%d/%m/%Y %H:%M"),
+            _safe_text(usuario_nome),
+            em_embalagem or na_unidade,
+            na_unidade if em_embalagem else "",
+            _safe_text(local_info),
+        ])
+
+    resumo = [("RETIRADAS", str(len(saidas)))]
+    if embalagem.tem_embalagem:
+        resumo.append((embalagem.nome_embalagem, relatorio_retiradas.numero(total_unidades)))
+        resumo.append((embalagem.nome_unidade, relatorio_retiradas.numero(total_base)))
+    else:
+        resumo.append(("TOTAL", relatorio_retiradas.numero(total_unidades)))
+
+    return relatorio_retiradas.desenhar({
+        "titulo": "RETIRADAS POR ITEM",
+        "empresa": get_company_header_lines()[:2],
+        "assunto": _get_item_value(item, "descricao") or "ITEM",
+        "foto": relatorio_retiradas.foto_do_item(cadastro),
+        "etiquetas": [
+            f"CODIGO {_format_codigo_barra(codigo)}",
+            _get_item_value(item, "categoria") or "SEM CATEGORIA",
+            _get_item_value(item, "marca") or "SEM MARCA",
+            _periodo_label(period_days),
+        ],
+        "resumo": resumo,
+        "colunas": [
+            {"titulo": "DATA", "peso": 24},
+            {"titulo": "COLABORADOR", "peso": 24, "destaque": True},
+            {"titulo": embalagem.nome_embalagem or "QTD.", "peso": 14, "destaque": True},
+            {"titulo": embalagem.nome_unidade or "", "peso": 11, "destaque": True},
+            {"titulo": "LOCAL", "peso": 27},
+        ],
+        "linhas": linhas,
+        "quando": TimeService.now_local().strftime("%d/%m/%Y as %H:%M"),
+        "registrado_por": getattr(current_user, "nome", None),
+    })
+
+
+def _imagem_do_relatorio_de_funcionario(*, usuario, saidas, period_days: int) -> bytes:
+    """Relatorio de retiradas do colaborador em PNG, para ler no celular (16/12/2026)."""
+    from ..utils.report_branding import get_company_header_lines
+
+    quantidades, _ = _quantidades_do_relatorio(saidas)
+    total = relatorio_retiradas.somar_na_unidade_do_saldo(quantidades)
+
+    linhas = []
+    for saida, quantidade in zip(saidas, quantidades):
+        data_saida = saida.get("data") if isinstance(saida, dict) else getattr(saida, "data_saida", None)
+        descricao = saida.get("item_descricao") if isinstance(saida, dict) else getattr(saida, "item_descricao", None)
+        local_servico = saida.get("local_servico") if isinstance(saida, dict) else getattr(saida, "local_servico", None)
+        tipo = saida.get("tipo") if isinstance(saida, dict) else "Retirada"
+        em_embalagem, na_unidade = _colunas_de_quantidade(quantidade)
+        linhas.append([
+            TimeService.format_local(data_saida, "%d/%m/%Y %H:%M"),
+            _safe_text(descricao or "Item removido"),
+            em_embalagem,
+            na_unidade,
+            _safe_text(tipo or "Retirada"),
+            _safe_text(local_servico or "N/D"),
+        ])
+
+    return relatorio_retiradas.desenhar({
+        "titulo": "RETIRADAS POR COLABORADOR",
+        "empresa": get_company_header_lines()[:2],
+        "assunto": _safe_text(usuario.get("nome") or "COLABORADOR"),
+        "etiquetas": [
+            f"MATRICULA {_safe_text(usuario.get('matricula'))}",
+            _safe_text(usuario.get("cargo") or "N/D"),
+            _periodo_label(period_days),
+        ],
+        "resumo": [("MOVIMENTACOES", str(len(saidas))), ("TOTAL", relatorio_retiradas.numero(total))],
+        "colunas": [
+            {"titulo": "DATA", "peso": 21},
+            {"titulo": "ITEM", "peso": 28, "destaque": True},
+            {"titulo": "EMBALAGEM", "peso": 13, "destaque": True},
+            {"titulo": "QUANTIDADE", "peso": 13, "destaque": True},
+            {"titulo": "TIPO", "peso": 9},
+            {"titulo": "LOCAL", "peso": 20},
+        ],
+        "linhas": linhas,
+        "quando": TimeService.now_local().strftime("%d/%m/%Y as %H:%M"),
+        "registrado_por": getattr(current_user, "nome", None),
+    })
 
 
 def _generate_usuario_report_pdf(*, usuario, saidas, period_days: int, time_service, signature_required: bool = False) -> bytes:
@@ -433,8 +598,9 @@ def _generate_usuario_report_pdf(*, usuario, saidas, period_days: int, time_serv
     story.append(Spacer(1, 0.2 * cm))
     story.append(Paragraph(f"Gerado em: {TimeService.now_local().strftime('%d/%m/%Y %H:%M')}", styles["Normal"]))
 
-    period_label = "Todo historico" if period_days <= 0 else f"Ultimos {period_days} dias"
-    total_quantity = sum((row.get("quantidade", 0) if isinstance(row, dict) else getattr(row, "quantidade", 0)) for row in saidas) if saidas else 0
+    period_label = _periodo_label(period_days)
+    quantidades, _ = _quantidades_do_relatorio(saidas)
+    total_quantity = relatorio_retiradas.numero(relatorio_retiradas.somar_na_unidade_do_saldo(quantidades))
     story.append(Paragraph(f"Funcionario: <b>{_safe_text(usuario['nome'])}</b>", styles["Normal"]))
     loss_damage_rows = [
         row for row in saidas
@@ -456,10 +622,12 @@ def _generate_usuario_report_pdf(*, usuario, saidas, period_days: int, time_serv
             styles["Normal"],
 
         ))
-    header = ["Data", "Hora", "Item", "Codigo", "Qtd.", "Tipo", "Periodo", "Local"]
+    # 16/12/2026: a linha do material que vem em embalagem mostra as duas contas — "2 BALDES" e "20 KG". O item sem
+    # embalagem deixa a primeira coluna em branco e fica só com a quantidade, como antes.
+    header = ["Data", "Hora", "Item", "Codigo", "Embalagem", "Quantidade", "Tipo", "Periodo", "Local"]
     data = [header]
     highlighted_row_indexes: list[int] = []
-    for saida in saidas:
+    for saida, quantidade_da_linha in zip(saidas, quantidades):
         data_saida = saida.get("data") if isinstance(saida, dict) else getattr(saida, "data_saida", None)
         item_descricao = saida.get("item_descricao") if isinstance(saida, dict) else getattr(saida, "item_descricao", None)
         codigo_item = saida.get("codigo_item") if isinstance(saida, dict) else getattr(saida, "codigo_item", None)
@@ -479,13 +647,15 @@ def _generate_usuario_report_pdf(*, usuario, saidas, period_days: int, time_serv
             tipo_movimentacao = f"FERRAMENTA {kind_label.upper()}"
             local_info = f"{local_info} | OCORRENCIA {kind_label.upper()}: {reason}"
 
+        em_embalagem, na_unidade = _colunas_de_quantidade(quantidade_da_linha, quantidade)
         data.append(
             [
                 time_service.format_local(data_saida, "%d/%m/%Y"),
                 time_service.format_local(data_saida, "%H:%M"),
                 Paragraph(_safe_text(item_descricao or "Item removido"), body_style),
                 _format_codigo_barra(codigo_item),
-                _safe_text(quantidade or ""),
+                em_embalagem,
+                na_unidade,
                 tipo_movimentacao,
                 _safe_text(periodo or "Expediente"),
                 Paragraph(_safe_text(local_info[:200]), body_style),
@@ -501,7 +671,7 @@ def _generate_usuario_report_pdf(*, usuario, saidas, period_days: int, time_serv
 
     table = Table(
         data,
-        colWidths=[2.1 * cm, 1.5 * cm, 9.0 * cm, 1.3 * cm, 1.3 * cm, 1.7 * cm, 2.5 * cm, 9.3 * cm],
+        colWidths=[2.0 * cm, 1.4 * cm, 7.6 * cm, 1.3 * cm, 2.0 * cm, 2.0 * cm, 1.7 * cm, 2.3 * cm, 8.4 * cm],
         repeatRows=1,
     )
     table.setStyle(
@@ -861,7 +1031,7 @@ def by_item_day():
 @bp.route("/by_item_download")
 @login_required
 def by_item_download():
-    """Download do relatorio por item ou funcionario em PDF."""
+    """Download do relatorio por item ou funcionario em PDF, ou em imagem (16/12/2026) para ler no celular."""
     from ..extensions import db
     from ..models import InventarioEvento, Item, Saida, Usuario
 
@@ -869,8 +1039,10 @@ def by_item_download():
     search_type = (request.args.get("type") or "item").strip().lower()
     requested_format = (request.args.get("format") or "pdf").strip().lower()
 
-    if requested_format != "pdf":
-        abort(400, "Formato invalido. Use pdf.")
+    if requested_format in {"imagem", "png"}:
+        requested_format = "imagem"
+    if requested_format not in {"pdf", "imagem"}:
+        abort(400, "Formato invalido. Use pdf ou imagem.")
     if not search_term:
         abort(400, "Termo de busca nao fornecido")
 
@@ -903,6 +1075,7 @@ def by_item_download():
 
         query = (
             db.session.query(
+                Saida.id_saida,
                 Saida.quantidade,
                 Saida.data_saida,
                 Saida.observacao,
@@ -922,6 +1095,7 @@ def by_item_download():
             movimentos.append(
                 {
                     "data": saida.data_saida,
+                    "id_saida": saida.id_saida,
                     "quantidade": saida.quantidade,
                     "observacao": saida.observacao or "",
                     "local_servico": saida.local_servico or "",
@@ -998,6 +1172,7 @@ def by_item_download():
 
         query = (
             db.session.query(
+                Saida.id_saida,
                 Saida.quantidade,
                 Saida.data_saida,
                 Saida.observacao,
@@ -1014,25 +1189,43 @@ def by_item_download():
         saidas = query.order_by(Saida.data_saida.desc()).all()
 
     timestamp = TimeService.now_local().strftime("%Y%m%d_%H%M%S")
+    por_usuario = search_type == "usuario"
+    safe_filename = "".join(
+        c for c in (usuario_info["matricula"] if por_usuario else item_info["codigo"]) if c.isalnum() or c in ("-", "_")
+    )
+    nome_base = f"relatorio_{'funcionario' if por_usuario else 'item'}_{safe_filename}_{timestamp}"
+
+    if requested_format == "imagem":
+        try:
+            if por_usuario:
+                imagem = _imagem_do_relatorio_de_funcionario(usuario=usuario_info, saidas=saidas, period_days=period_days)
+            else:
+                imagem = _imagem_do_relatorio_de_item(item=item_info, saidas=saidas, period_days=period_days)
+        except ValueError as exc:
+            abort(500, str(exc))
+        return send_file(
+            BytesIO(imagem),
+            mimetype="image/png",
+            as_attachment=True,
+            download_name=f"{nome_base}.png",
+            max_age=0,
+        )
+
     try:
-        if search_type == "usuario":
-            safe_filename = "".join(c for c in usuario_info["matricula"] if c.isalnum() or c in ("-", "_"))
+        if por_usuario:
             pdf_bytes = _generate_usuario_report_pdf(
                 usuario=usuario_info,
                 saidas=saidas,
                 period_days=period_days,
                 time_service=TimeService,
             )
-            pdf_filename = f"relatorio_funcionario_{safe_filename}_{timestamp}.pdf"
         else:
-            safe_filename = "".join(c for c in item_info["codigo"] if c.isalnum() or c in ("-", "_"))
             pdf_bytes = _generate_item_report_pdf(
                 item=item_info,
                 saidas=saidas,
                 period_days=period_days,
                 time_service=TimeService,
             )
-            pdf_filename = f"relatorio_item_{safe_filename}_{timestamp}.pdf"
     except ValueError as exc:
         abort(500, str(exc))
 
@@ -1040,5 +1233,5 @@ def by_item_download():
         BytesIO(pdf_bytes),
         mimetype="application/pdf",
         as_attachment=True,
-        download_name=pdf_filename,
+        download_name=f"{nome_base}.pdf",
     )

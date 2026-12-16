@@ -516,6 +516,7 @@
                 + '<div class="general-search-surface-title">'
                 + '<div><h4>Ação rápida</h4></div>'
                 + (payload.download_url ? '<a class="btn btn-outline-info general-search-download-link" href="' + escapeHtml(payload.download_url) + '" target="_blank" rel="noopener"><i class="bi bi-filetype-pdf"></i> Baixar PDF</a>' : '')
+                + (payload.image_url ? '<a class="btn btn-outline-info general-search-download-link" href="' + escapeHtml(payload.image_url) + '" target="_blank" rel="noopener"><i class="bi bi-image"></i> Gerar imagem</a>' : '')
                 + '</div>'
                 + '<div class="general-search-chip-row">'
                 + '<span class="general-search-chip"><i class="bi bi-box-seam"></i> Materiais: ' + escapeHtml(formatNumber(summary.materials_count, 0)) + '</span>'
@@ -594,6 +595,7 @@
                 + '<span class="general-search-chip"><i class="bi bi-box"></i> Saldo físico: ' + escapeHtml(formatNumber(item.saldo_atual, 3)) + '</span>'
                 + '</div>'
                 + (payload.download_url ? '<a class="btn btn-outline-info general-search-download-link mt-3" href="' + escapeHtml(payload.download_url) + '" target="_blank" rel="noopener"><i class="bi bi-filetype-pdf"></i> Baixar PDF do item</a>' : '')
+                + (payload.image_url ? '<a class="btn btn-outline-info general-search-download-link mt-3 ms-2" href="' + escapeHtml(payload.image_url) + '" target="_blank" rel="noopener"><i class="bi bi-image"></i> Gerar imagem</a>' : '')
                 + '</div>'
                 + (photoPanel ? '<aside class="general-search-surface general-search-photo-aside">' + photoPanel + '</aside>' : '')
                 + '</section>'
