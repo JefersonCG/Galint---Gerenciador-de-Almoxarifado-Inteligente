@@ -692,6 +692,113 @@
     #projection-operational-list .projection-manual-input { min-width: 0; width: 7.5rem; flex-wrap: nowrap; }
     #projection-operational-list .projection-manual-input input { min-width: 0; }
     @media (max-width: 900px) { .proj-stats .gf-stat { flex: 1 1 30%; } }
+
+    /* 16/12/2026, pedido do usuário: "reorganize esses cards e coloca a opção de se tornar uma lista com colunas,
+       para uma melhor visualização. coloca as fotos dos itens em miniaturas".
+       Erro que originou: a nota de fornecimento vinha antes das caixas e empurrava cada card uma altura diferente —
+       SALDO e CONSUMO ficavam em linhas diferentes de um card para o outro. Agora a nota é a última linha. */
+    /* Erro que originou (os dois prints): o conteúdo não cabia na coluna e vazava para fora do card — "CONSUMO
+       3,333 m/dia" e o chip de status apareciam cortados na borda. Item de grade não encolhe sozinho: precisa do
+       min-width: 0 em cada nível. */
+    .projection-item-card,
+    .projection-item-card > *,
+    .projection-item-card-head,
+    .projection-item-card-metric,
+    .projection-item-copy { min-width: 0; }
+    /* coluna: as caixas na mesma altura em todos os cards da linha e o botão sempre no rodapé */
+    .projection-item-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.8rem; }
+    .projection-item-card-actions { margin-top: auto; }
+    .projection-item-card-head { align-items: flex-start; }
+    .projection-item-card-head > .badge { flex: 0 0 auto; align-self: flex-start; }
+    .projection-item-card .projection-item-title {
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        font-size: 0.92rem; line-height: 1.2;
+    }
+    .projection-item-card .projection-item-card-meta {
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.76rem;
+    }
+    .projection-item-card .projection-item-identity { min-width: 0; gap: 0.55rem; }
+    .projection-item-card .projection-item-card-metric { padding: 0.5rem 0.55rem; }
+    .projection-item-card .projection-item-card-metric strong {
+        display: block; font-size: 0.95rem; line-height: 1.15; overflow-wrap: anywhere;
+    }
+    .projection-item-card-fornecimento { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+    .projection-item-card-fornecimento strong { font-size: 0.85rem; }
+    .projection-item-card-fornecimento small {
+        display: block; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .projection-item-card-rodape:empty { display: none; }
+    .projection-item-card-nota {
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        font-size: 0.76rem; cursor: help;
+    }
+    .projection-item-card-actions .btn { padding: 0.15rem 0.6rem; font-size: 0.8rem; }
+    /* miniatura: um pouco maior no card, menor na lista */
+    .projection-item-card .projection-item-photo { flex: 0 0 58px; width: 58px; height: 58px; }
+
+    .proj-lista-cabecalho { display: none; }
+    /* lista com colunas: o mesmo card, achatado numa faixa. display:contents sobe as caixas para a grade da linha. */
+    .proj-lista #projection-operational-list .proj-lista-cabecalho,
+    .proj-lista #projection-operational-list .projection-item-card {
+        display: grid;
+        grid-template-columns:
+            minmax(12rem, 2.4fr) 6.6rem 7.2rem 5.2rem 6.6rem minmax(8rem, 1.3fr) 6.8rem 5.6rem 6.2rem;
+        gap: 0.5rem;
+        align-items: center;
+    }
+    .proj-lista #projection-operational-list .proj-lista-cabecalho {
+        display: grid; padding: 0.35rem 0.7rem; margin-bottom: 0.3rem;
+        font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700;
+        color: var(--galint-neutro-500, #64748b);
+    }
+    .proj-lista #projection-operational-list .projection-card-grid { grid-template-columns: minmax(0, 1fr); gap: 0.3rem; }
+    .proj-lista #projection-operational-list .projection-item-card {
+        padding: 0.4rem 0.7rem 0.4rem 0.85rem; border-radius: 0.6rem; box-shadow: none;
+    }
+    .proj-lista #projection-operational-list .projection-item-card.is-critical { box-shadow: inset 4px 0 0 #ef4444; }
+    .proj-lista #projection-operational-list .projection-item-card.is-attention { box-shadow: inset 4px 0 0 #f59e0b; }
+    .proj-lista #projection-operational-list .projection-item-card-head,
+    .proj-lista #projection-operational-list .projection-item-card-metrics { display: contents; }
+    .proj-lista #projection-operational-list .projection-item-card-metric {
+        border: 0; background: none; padding: 0; min-width: 0;
+    }
+    .proj-lista #projection-operational-list .projection-item-card-metric span { display: none; }
+    .proj-lista #projection-operational-list .projection-item-card-metric strong { font-size: 0.84rem; }
+    .proj-lista #projection-operational-list .projection-item-card-fornecimento small { font-size: 0.7rem; }
+    .proj-lista #projection-operational-list .projection-item-photo { flex: 0 0 36px; width: 36px; height: 36px; border-radius: 0.4rem; }
+    .proj-lista #projection-operational-list .projection-item-card .projection-item-title { -webkit-line-clamp: 1; font-size: 0.85rem; }
+    .proj-lista #projection-operational-list .projection-item-card .projection-item-card-meta { font-size: 0.72rem; }
+    .proj-lista #projection-operational-list .proj-celula-status { justify-self: start; }
+    .proj-lista #projection-operational-list .projection-item-card-rodape { display: none; }
+    .proj-lista #projection-operational-list .projection-item-card-actions { justify-content: flex-end; }
+    /* a ordem das colunas: identidade, as quatro métricas, fornecimento, status e o botão */
+    .proj-lista #projection-operational-list .projection-item-identity { order: 1; }
+    .proj-lista #projection-operational-list .projection-item-card-metrics:not(.projection-item-card-fornecimento) .projection-item-card-metric:nth-child(1) { order: 2; }
+    .proj-lista #projection-operational-list .projection-item-card-metrics:not(.projection-item-card-fornecimento) .projection-item-card-metric:nth-child(2) { order: 3; }
+    .proj-lista #projection-operational-list .projection-item-card-metrics:not(.projection-item-card-fornecimento) .projection-item-card-metric:nth-child(3) { order: 4; }
+    .proj-lista #projection-operational-list .projection-item-card-metrics:not(.projection-item-card-fornecimento) .projection-item-card-metric:nth-child(4) { order: 5; }
+    .proj-lista #projection-operational-list .projection-item-card-fornecimento .projection-item-card-metric:nth-child(1) { order: 6; }
+    .proj-lista #projection-operational-list .projection-item-card-fornecimento .projection-item-card-metric:nth-child(2) { order: 7; }
+    .proj-lista #projection-operational-list .proj-celula-status { order: 8; }
+    .proj-lista #projection-operational-list .projection-item-card-actions { order: 9; }
+    @media (max-width: 1200px) {
+        .proj-lista #projection-operational-list .proj-lista-cabecalho,
+        .proj-lista #projection-operational-list .projection-item-card {
+            grid-template-columns: minmax(10rem, 2fr) 5.6rem 6rem 4.6rem 5.6rem minmax(7rem, 1fr) 6rem 5rem 5.4rem;
+        }
+    }
+    @media (max-width: 900px) {
+        /* sem espaço para nove colunas: volta aos cards */
+        .proj-vista { display: none; }
+        .proj-lista #projection-operational-list .proj-lista-cabecalho { display: none; }
+        .proj-lista #projection-operational-list .projection-card-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.9rem; }
+        .proj-lista #projection-operational-list .projection-item-card { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0.8rem; }
+        .proj-lista #projection-operational-list .projection-item-card-head { display: flex; }
+        .proj-lista #projection-operational-list .projection-item-card-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .proj-lista #projection-operational-list .projection-item-card-metric { border: 1px solid rgba(226, 232, 240, 0.9); background: rgba(248, 250, 252, 0.95); padding: 0.5rem 0.55rem; }
+        .proj-lista #projection-operational-list .projection-item-card-metric span { display: block; }
+        .proj-lista #projection-operational-list .projection-item-photo { flex: 0 0 58px; width: 58px; height: 58px; }
+    }
 </style>
 <div class="projection-shell gf">
     {# 03/12/2026, pedido do usuário: "o mesmo estilo na página de projeção. zere a verbosidade, formulários mais compactos,
@@ -704,6 +811,13 @@
         <a href="#carrinho" data-proj-aba="carrinho"><i class="bi bi-cart3 me-1"></i>Carrinho <span class="gf-chip" id="projection-cart-chip">{{ summary.selected_items }}</span></a>
         <a href="#resumos" data-proj-aba="resumos"><i class="bi bi-clock-history me-1"></i>Resumos salvos <span class="gf-chip">{{ summary_history|length }}</span></a>
         <div class="gf-tabs-end">
+            {% if catalog_mode %}
+            {# 16/12/2026: escolher entre cards e lista com colunas. A escolha fica guardada no navegador. #}
+            <div class="btn-group btn-group-sm proj-vista" role="group" aria-label="Modo de exibição">
+                <button class="btn btn-outline-secondary active" type="button" data-proj-vista="cartoes" aria-pressed="true" title="Cards"><i class="bi bi-grid-3x2-gap"></i></button>
+                <button class="btn btn-outline-secondary" type="button" data-proj-vista="lista" aria-pressed="false" title="Lista com colunas"><i class="bi bi-list-ul"></i></button>
+            </div>
+            {% endif %}
             {# 03/12/2026: "isso xls... onde está agora" — os XLS ficavam só na barra da tabela, que some no modo cards
                (sem filtro e com o carrinho vazio). Agora ficam aqui, à vista em todas as abas e nos dois modos. #}
             <form method="post" action="{{ url_for('inventory.purchase_projection_zero_stock_export_xlsx') }}" class="m-0">
@@ -885,23 +999,29 @@
 
     <section class="gf-panel proj-painel" id="projection-operational-list" data-proj-painel="itens">
         {% if catalog_mode %}
-        <div class="projection-card-grid">
+        {# 16/12/2026, pedido do usuário: "reorganize esses cards e coloca a opção de se tornar uma lista com colunas,
+           para uma melhor visualização. coloca as fotos dos itens em miniaturas". A lista é o mesmo HTML dos cards
+           com outro layout (nada é desenhado duas vezes: são 1104 itens). O botão fica na barra de abas. #}
+        <div class="proj-lista-cabecalho" aria-hidden="true">
+            <span>Item</span><span>Saldo</span><span>Consumo</span><span>Dias</span><span>Sugestão</span>
+            <span>Fornecedor</span><span>Preço</span><span>Status</span><span></span>
+        </div>
+        <div class="projection-card-grid" data-proj-cartoes>
             {% for row in rows %}
+            {% set potencial = (row.recommended_potential_quote.supplier.display_name if row.recommended_potential_quote and row.recommended_potential_quote.supplier else None) %}
+            {% set comparativo = (row.recommended_potential_quote.variation_display if row.recommended_potential_quote else None) %}
             <article class="projection-item-card {% if row.status == 'critical' %}is-critical{% elif row.status == 'attention' %}is-attention{% endif %}">
                 <div class="projection-item-card-head">
                     <div class="projection-item-identity">
                         {{ projection_item_photo(row) }}
                         <div class="projection-item-copy">
-                            <div class="projection-item-title">{{ row.descricao }}</div>
-                            <div class="projection-item-card-meta">{{ row.codigo_item }}{% if row.categoria %} • {{ row.categoria }}{% endif %}{% if row.marca %} • {{ row.marca }}{% endif %}</div>
+                            <div class="projection-item-title" title="{{ row.descricao }}">{{ row.descricao }}</div>
+                            {% set identificacao = row.codigo_item ~ (' • ' ~ row.categoria if row.categoria else '') ~ (' • ' ~ row.marca if row.marca else '') %}
+                            <div class="projection-item-card-meta" title="{{ identificacao }}">{{ identificacao }}</div>
                         </div>
                     </div>
-                    <span class="badge text-bg-{{ row.status_badge_class }}">{{ row.status_label }}</span>
+                    <span class="badge text-bg-{{ row.status_badge_class }} proj-celula-status">{{ row.status_label }}</span>
                 </div>
-
-                {% if row.procurement_note %}
-                <div class="projection-muted">{{ row.procurement_note }}</div>
-                {% endif %}
 
                 <div class="projection-item-card-metrics">
                     <div class="projection-item-card-metric">
@@ -922,37 +1042,32 @@
                     </div>
                 </div>
 
-                <div class="projection-item-card-metrics">
+                {# 16/12/2026: fornecedor e preço com o potencial embaixo, em vez de quatro caixas soltas. #}
+                <div class="projection-item-card-metrics projection-item-card-fornecimento">
                     <div class="projection-item-card-metric">
                         <span>Fornecedor</span>
                         <strong>{{ row.supplier.name or 'Sem fornecedor identificado' }}</strong>
+                        <small class="projection-muted">{{ potencial or 'Sem cotação' }}</small>
                     </div>
                     <div class="projection-item-card-metric">
                         <span>Preço</span>
                         <strong>{{ row.price_display or '-' }}</strong>
-                    </div>
-                    <div class="projection-item-card-metric">
-                        <span>Potencial Fornecedor</span>
-                        <strong>{{ (row.recommended_potential_quote.supplier.display_name if row.recommended_potential_quote and row.recommended_potential_quote.supplier else None) or 'Sem cotação' }}</strong>
-                    </div>
-                    <div class="projection-item-card-metric">
-                        <span>Comparativo</span>
-                        <strong>{{ (row.recommended_potential_quote.variation_display if row.recommended_potential_quote else None) or '-' }}</strong>
+                        <small class="projection-muted">{{ comparativo or '-' }}</small>
                     </div>
                 </div>
 
-                {% if row.validation_notes %}
-                <div>
-                    <div class="projection-badges mb-2">
+                {% if row.validation_notes or row.procurement_note %}
+                <div class="projection-item-card-rodape">
+                    {% if row.validation_notes %}
+                    <div class="projection-badges">
                         {% for note in row.validation_notes %}
-                        <span class="badge text-bg-{% if note.blocking %}danger{% else %}secondary{% endif %}">{{ note.code }}</span>
+                        <span class="badge text-bg-{% if note.blocking %}danger{% else %}secondary{% endif %}" title="{{ note.message }}">{{ note.code }}</span>
                         {% endfor %}
                     </div>
-                    <div class="projection-muted">
-                        {% for note in row.validation_notes %}
-                        <div>{{ note.message }}</div>
-                        {% endfor %}
-                    </div>
+                    {% endif %}
+                    {% if row.procurement_note %}
+                    <div class="projection-muted projection-item-card-nota" title="{{ row.procurement_note }}">{{ row.procurement_note }}</div>
+                    {% endif %}
                 </div>
                 {% endif %}
 
@@ -1318,6 +1433,31 @@
     const contador = document.getElementById('projection-selected-count');
     const chip = document.getElementById('projection-cart-chip');
     if (contador && chip) new MutationObserver(() => { chip.textContent = contador.textContent; }).observe(contador, { childList: true, characterData: true, subtree: true });
+})();
+</script>
+<script>
+// Cards ou lista com colunas (16/12/2026), pedido do usuário: "reorganize esses cards e coloca a opção de se tornar
+// uma lista com colunas, para uma melhor visualização". É o mesmo HTML nas duas: a classe na página troca o layout,
+// então nada é desenhado duas vezes (são 1104 itens). A escolha fica lembrada no navegador.
+(function () {
+    const botoes = Array.from(document.querySelectorAll('[data-proj-vista]'));
+    if (!botoes.length) return;
+    const CHAVE = 'galint-projecao-vista';
+    const pagina = document.querySelector('.projection-shell');
+    const usar = (modo) => {
+        if (modo !== 'lista') modo = 'cartoes';
+        if (pagina) pagina.classList.toggle('proj-lista', modo === 'lista');
+        botoes.forEach((b) => {
+            const ativo = b.dataset.projVista === modo;
+            b.classList.toggle('active', ativo);
+            b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+        });
+        try { localStorage.setItem(CHAVE, modo); } catch (erro) { /* sem armazenamento */ }
+    };
+    botoes.forEach((b) => b.addEventListener('click', () => usar(b.dataset.projVista)));
+    let inicial = 'cartoes';
+    try { inicial = localStorage.getItem(CHAVE) || 'cartoes'; } catch (erro) { inicial = 'cartoes'; }
+    usar(inicial);
 })();
 </script>
 <script>

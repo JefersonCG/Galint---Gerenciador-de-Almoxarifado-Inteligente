@@ -77,6 +77,60 @@ def test_projection_page_has_tabs_compact_filters_and_no_long_texts(catalogo):
             assert f'id="{ident}"' in html, ident
 
 
+def test_catalogo_oferece_cards_e_lista_com_colunas():
+    """16/12/2026: "reorganize esses cards e coloca a opção de se tornar uma lista com colunas"."""
+    app, chamados = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    with app.test_request_context("/itens/projecao-compras"):
+        html = app.jinja_env.get_template("inventory/purchase_projection.html").render(**_contexto(True))
+    assert chamados == [], sorted(set(chamados))
+    abas = html.split('class="gf-tabs-end"')[1].split("</nav>")[0]
+    assert 'data-proj-vista="cartoes"' in abas and 'data-proj-vista="lista"' in abas
+    # cabeçalho de colunas e as duas vistas no mesmo HTML (1104 itens não são desenhados duas vezes)
+    assert 'class="proj-lista-cabecalho"' in html
+    assert html.count('<article class="projection-item-card') == 1
+    for coluna in ("Saldo", "Consumo", "Dias", "Sugestão", "Fornecedor", "Preço", "Status"):
+        assert f"<span>{coluna}</span>" in html, coluna
+    # o seletor da lista precisa do id: a regra antiga é "#projection-operational-list .projection-card-grid" e, sem
+    # ele, a grade continuava com cinco colunas e os cards não viravam linhas (visto na amostra em tela)
+    assert ".proj-lista #projection-operational-list .projection-card-grid" in html
+    assert ".proj-lista #projection-operational-list .projection-item-card-head," in html
+
+
+def test_a_lista_nao_aparece_quando_a_tela_ja_e_tabela():
+    """Com filtro ou carrinho a página já é a tabela de seleção: o botão de vista só confundiria."""
+    app, _ = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    with app.test_request_context("/itens/projecao-compras"):
+        html = app.jinja_env.get_template("inventory/purchase_projection.html").render(**_contexto(False))
+    assert 'data-proj-vista="lista"' not in html
+
+
+def test_foto_do_item_vira_miniatura_nos_cards_e_na_lista():
+    app, _ = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    contexto = _contexto(True)
+    contexto["rows"][0].foto_path = "fotos/papel.jpg"
+    with app.test_request_context("/itens/projecao-compras"):
+        html = app.jinja_env.get_template("inventory/purchase_projection.html").render(**contexto)
+    assert 'alt="Foto de PAPEL TOALHA"' in html and 'loading="lazy"' in html
+    assert ".proj-lista #projection-operational-list .projection-item-photo { flex: 0 0 36px;" in html
+    assert ".projection-item-card .projection-item-photo { flex: 0 0 58px;" in html
+
+
+def test_a_nota_de_fornecimento_vem_depois_das_caixas_para_os_cards_alinharem():
+    """Erro que originou (print do usuário): a nota vinha antes e empurrava SALDO e CONSUMO para alturas diferentes
+    de um card para o outro."""
+    app, _ = _ambiente()
+    app.jinja_env.globals["endpoint_exists"] = lambda *a, **k: True
+    contexto = _contexto(True)
+    contexto["rows"][0].procurement_note = "Fornecedor preferencial confirmado por documento fiscal."
+    with app.test_request_context("/itens/projecao-compras"):
+        html = app.jinja_env.get_template("inventory/purchase_projection.html").render(**contexto)
+    cartao = html.split('<article class="projection-item-card')[1].split("</article>")[0]
+    assert cartao.index("<span>Saldo</span>") < cartao.index("Fornecedor preferencial confirmado")
+
+
 def test_projection_table_fits_the_screen_and_shows_the_date_in_brazilian_format():
     """03/12/2026 (print do usuário: os XLS, o fim dos filtros e o último indicador fora da tela): a grade da página
     crescia com a tabela larga; a última saída vinha crua (2026-11-30T16:59:24.359641) e alargava a coluna."""
