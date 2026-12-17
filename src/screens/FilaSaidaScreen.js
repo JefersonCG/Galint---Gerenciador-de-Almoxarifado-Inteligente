@@ -43,7 +43,7 @@ import { resolvePhotoUri } from '../components/StockCountPanel';
 import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { unitLabel } from '../utils/provaReal';
-import { baseQty, baseQtyAccepted, fmt, isTool, onlyWholePackages, qtyText, quantidadeDaFala, snapshot, stockWarning } from '../utils/filaSaidaConta';
+import { baseQty, baseQtyAccepted, fmt, isTool, pesoOuVolume, precisaFracionado, qtyText, quantidadeDaFala, snapshot, stockWarning, unidadeFracionada } from '../utils/filaSaidaConta';
 import { saidaMessage } from '../utils/shareWhatsApp';
 import { apagarFila, gravarFila, lerFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
@@ -197,7 +197,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
         }
         setItemAtual(item);
         setQuantidade('1');
-        setModo(onlyWholePackages(snapshot(item)) ? 'embalagem' : 'base');
+        // Peso/volume com embalagem abre na embalagem (o comum é levar o balde inteiro); o chip da unidade fica ao
+        // lado para quem vai tirar um pedaço (2.11.3).
+        const linha = snapshot(item);
+        setModo(pesoOuVolume(linha) && linha.fator > 0 ? 'embalagem' : 'base');
         setCustodia('temporaria');
     }, []);
 
@@ -207,7 +210,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
         const linha = snapshot(item);
         const certa = quantidadeDaFala(linha, falada, modoDito);
         if (certa?.fracionada) {
-            Alert.alert('Quantidade fracionada', `${fmt(falada)}: dê esta saída no site.`);
+            Alert.alert('Quantidade', `${linha.descricao} sai em ${unitLabel(linha.unidade, 2).toLowerCase()} inteiros: ${fmt(falada)} não dá.`);
         } else if (!certa) {
             Alert.alert('Quantidade', `${linha.descricao} sai em ${String(linha.embalagem || 'embalagem').toLowerCase()} inteira.`);
         } else {
@@ -372,7 +375,11 @@ export default function FilaSaidaScreen({ navigation, route }) {
     );
 
     const atual = itemAtual ? snapshot(itemAtual) : null;
-    const qtdNum = parseInt(quantidade, 10) || 0;
+    // 2.11.3: item em quilo ou litro aceita pedaço no avulso (5 de um balde de 10 kg); o resto segue inteiro.
+    const fracionavel = atual ? pesoOuVolume(atual) : false;
+    const qtdNum = (fracionavel && modo !== 'embalagem'
+        ? parseFloat(String(quantidade).replace(',', '.'))
+        : parseInt(quantidade, 10)) || 0;
     const ferramentaAtual = atual ? isTool(atual.categoria) : false;
     const previa = atual ? { ...atual, modo: atual.fator > 0 ? modo : 'base', quantidade: qtdNum } : null;
     const faltaAtual = !retirante ? 'Falta quem retira' : !localNorm ? 'Falta o local' : !(qtdNum > 0) ? 'Falta a quantidade' : '';
@@ -389,7 +396,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
             tipo_custodia: ferramentaAtual ? custodia : undefined,
         };
         if (!baseQtyAccepted(linha)) {
-            Alert.alert('Quantidade fracionada', `${qtyText(linha)}: dê esta saída no site.`);
+            Alert.alert('Quantidade', `${linha.descricao} sai em ${unitLabel(linha.unidade, 2).toLowerCase()} inteiros: ${qtyText(linha)} não dá.`);
             return null;
         }
         return linha;
@@ -455,6 +462,9 @@ export default function FilaSaidaScreen({ navigation, route }) {
                 itens: grupo.itens.map((l) => ({
                     codigo: l.codigo,
                     quantidade: baseQty(l),
+                    // 2.11.3: pedaço de item em quilo/litro (5 kg do balde de 10 kg) vai marcado como fracionado;
+                    // sem essa marca o servidor recusa com "só podem sair por embalagem completa".
+                    unidade_fracionada: precisaFracionado(l) ? unidadeFracionada(l) : undefined,
                     tipo_custodia: l.tipo_custodia,
                     tipo_ferramenta: l.tipo_custodia ? (l.tipo_custodia === 'permanente' ? 'permanente' : 'diaria') : undefined,
                 })),
@@ -688,7 +698,6 @@ export default function FilaSaidaScreen({ navigation, route }) {
                         {atual.fator > 0 ? (
                             <View style={[styles.chips, { marginTop: 12 }]}>
                                 {[['embalagem', cap(atual.embalagem)], ['base', cap(atual.unidade)]]
-                                    .filter(([valor]) => valor === 'embalagem' || !onlyWholePackages(atual))
                                     .map(([valor, rotulo]) => (
                                     <TouchableOpacity key={valor} style={[styles.chip, modo === valor && styles.chipOn]} onPress={() => setModo(valor)} activeOpacity={0.85}>
                                         <Text style={[styles.chipText, modo === valor && styles.chipTextOn]}>{rotulo}</Text>
@@ -704,8 +713,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             <TextInput
                                 style={[styles.input, styles.stepInput]}
                                 value={quantidade}
-                                onChangeText={(text) => setQuantidade(text.replace(/[^0-9]/g, ''))}
-                                keyboardType="number-pad"
+                                onChangeText={(text) => setQuantidade(fracionavel && modo !== 'embalagem'
+                                    ? text.replace(/[^0-9.,]/g, '').replace(/[.,](?=.*[.,])/g, '')
+                                    : text.replace(/[^0-9]/g, ''))}
+                                keyboardType={fracionavel && modo !== 'embalagem' ? 'decimal-pad' : 'number-pad'}
                             />
                             <TouchableOpacity style={styles.stepBtn} onPress={() => setQuantidade(String(qtdNum + 1))} activeOpacity={0.8}>
                                 <Text style={styles.stepTexto}>+</Text>
