@@ -104,6 +104,140 @@
     cursor: wait;
 }
 
+/* ---------- tempo da Zona Oeste, entre o relógio e o calendário (17/12/2026) ---------- */
+.gd-clima {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    position: relative;
+    flex: 1 1 340px;
+    max-width: 640px;
+    padding: 0.7rem 1rem 0.9rem;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.42);
+    border: 1px solid color-mix(in srgb, var(--gd-ink) 10%, transparent);
+}
+
+.gd-clima[hidden] {
+    display: none;
+}
+
+.gd-clima-agora {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.gd-clima-icone {
+    font-size: 2.3rem;
+    line-height: 1;
+}
+
+.gd-clima-leitura {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.gd-clima-temp {
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--gd-ink);
+}
+
+.gd-clima-local {
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: color-mix(in srgb, var(--gd-ink) 70%, transparent);
+}
+
+.gd-clima-condicao {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--gd-ink) 55%, transparent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.gd-clima-detalhes {
+    display: flex;
+    gap: 0.9rem;
+    margin-left: auto;
+    text-align: center;
+}
+
+.gd-clima-detalhes span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.gd-clima-detalhes b {
+    font-size: 0.95rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--gd-ink);
+}
+
+.gd-clima-detalhes i {
+    font-style: normal;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: color-mix(in srgb, var(--gd-ink) 55%, transparent);
+}
+
+.gd-clima-locais {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.gd-clima-bairro {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--gd-ink) 14%, transparent);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.55);
+    color: color-mix(in srgb, var(--gd-ink) 75%, transparent);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.gd-clima-bairro:hover {
+    border-color: var(--gd-accent);
+}
+
+.gd-clima-bairro[aria-selected="true"] {
+    background: var(--gd-accent);
+    border-color: var(--gd-accent);
+    color: var(--gd-on-accent);
+}
+
+.gd-clima-credito {
+    position: absolute;
+    right: 0.6rem;
+    top: 0.45rem;
+    font-size: 0.55rem;
+    letter-spacing: 0.04em;
+    text-decoration: none;
+    color: color-mix(in srgb, var(--gd-ink) 38%, transparent);
+}
+
+.gd-clima-credito:hover {
+    color: var(--gd-accent);
+}
+
 /* calendário do mês: faixa na cor do mês, dia grande e o ícone */
 .gd-month-side {
     --gd-month-color: var(--gd-accent);

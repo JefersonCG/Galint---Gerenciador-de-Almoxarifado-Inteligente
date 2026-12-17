@@ -410,6 +410,27 @@
             </button>
         </div>
     </div>
+    {# 17/12/2026, pedido do usuário com o print do cartão: o espaço entre o relógio e o calendário estava vazio.
+       Entra o tempo da Zona Oeste (Recreio, Barra, Campo Grande e Vargens), que é onde o almoxarifado trabalha.
+       Nasce escondido: quem desenha é o script, com o que vier de /clima — sem internet, o cartão fica como era. #}
+    <div class="gd-clima" id="dashboard-clima" data-endereco="{{ url_for('dashboard.clima') }}" hidden>
+        <div class="gd-clima-agora">
+            <span class="gd-clima-icone" id="clima-icone" aria-hidden="true"></span>
+            <div class="gd-clima-leitura">
+                <strong class="gd-clima-temp" id="clima-temp"></strong>
+                <span class="gd-clima-local" id="clima-local"></span>
+                <span class="gd-clima-condicao" id="clima-condicao"></span>
+            </div>
+            <div class="gd-clima-detalhes">
+                <span><b id="clima-maxima"></b><i>MÁX</i></span>
+                <span><b id="clima-minima"></b><i>MÍN</i></span>
+                <span><b id="clima-chuva"></b><i>CHUVA</i></span>
+                <span><b id="clima-vento"></b><i>VENTO</i></span>
+            </div>
+        </div>
+        <div class="gd-clima-locais" id="clima-locais" role="tablist" aria-label="Bairros"></div>
+        <a class="gd-clima-credito" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
+    </div>
     <div class="gd-month-side" id="dashboard-month-box" style="--gd-month-color: {{ tema_mes.color }};">
         <div class="gd-month-tile" aria-hidden="true">
             <span class="gd-month-tile-top" id="dashboard-month-abbr">{{ tema_mes.abbr }}</span>
@@ -2733,6 +2754,7 @@
 <script>window.GalintNfUpload && window.GalintNfUpload.boasVindas();</script>
 {% endif %}
 <script src="https://cdn.jsdelivr.net/npm/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
+<script src="{{ url_for('static', filename='js/dashboard-clima.js', v='20261217') }}" defer></script>
 
 <script>
     (function () {

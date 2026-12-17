@@ -307,6 +307,22 @@ def custody_active():
     return jsonify({"items": itens, "total": len(itens)})
 
 
+@blueprint.get("/clima")
+@login_required
+def clima():
+    """O tempo da Zona Oeste para o cartão do relógio (17/12/2026, pedido do usuário).
+
+    A página pergunta por aqui em vez de o servidor consultar na hora de desenhar o painel: o painel não pode
+    ficar esperando a internet para abrir. Sem resposta do serviço, volta vazio e o cartão não mostra nada.
+    """
+    if abriu_no_navegador(request):
+        return redirect(url_for("dashboard.index"))
+
+    from ..services import previsao_tempo
+
+    return jsonify(previsao_tempo.previsao() or {"locais": []})
+
+
 def _build_report(tipo: str) -> tuple[str, list[str], list[list[Any]]]:
     # Esta função será movida para o service
     pass
