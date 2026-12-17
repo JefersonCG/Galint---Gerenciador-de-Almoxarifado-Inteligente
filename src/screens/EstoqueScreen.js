@@ -165,6 +165,8 @@ export default function EstoqueScreen({ navigation, route }) {
     const lastSeen = useRef({ code: '', at: 0 });
     const armedUntil = useRef(0);
     const lookupId = useRef(0);
+    const cameraRef = useRef(null); // 2.11.2: a foto do círculo vai para o servidor ler os números
+    const lendoNumeros = useRef(false);
 
     const role = useMemo(() => getUserRole(user), [user]);
     const soRetirada = user?.app_so_retirada === true || user?.app_so_retirada === 1;
@@ -375,6 +377,44 @@ export default function EstoqueScreen({ navigation, route }) {
         }
     }, [lookup]);
 
+    // 2.11.2 (17/12/2026): o código de barras não apareceu (cortado, amassado, com brilho). Em vez de só avisar
+    // "nenhum código lido", a foto do círculo vai para o servidor, que lê os NÚMEROS impressos e devolve a chave da
+    // NF ou o código do item — era o que faltava para a NF da foto do usuário, com o código de barras cortado.
+    const lerPelosNumeros = useCallback(async () => {
+        if (lendoNumeros.current) return;
+        if (!cameraRef.current?.takePictureAsync) {
+            setNotice({ tone: 'error', text: 'NENHUM CÓDIGO LIDO. APROXIME O CÓDIGO DO CÍRCULO E TOQUE DE NOVO.' });
+            return;
+        }
+        lendoNumeros.current = true;
+        const requestId = lookupId.current; // se a pessoa ler outra coisa enquanto isso, esta leitura é abandonada
+        setNotice({ tone: 'info', text: 'LENDO OS NÚMEROS...' });
+        try {
+            const foto = await cameraRef.current.takePictureAsync({ quality: 0.8, skipProcessing: true });
+            if (!foto?.uri) throw new Error('sem foto');
+            const resposta = await ApiService.lerNumerosDaFoto(foto.uri, 'tudo');
+            if (requestId !== lookupId.current) return;
+            const dados = resposta?.data || {};
+            if (resposta?.success && dados.chave) {
+                setNotice(null);
+                if (podeNF) navigation.navigate('LerNF', { user, chave: dados.chave });
+                else setNotice({ tone: 'error', text: 'CHAVE DE NF: SÓ ADMINISTRADOR OU QUEM PODE ALTERAR O ESTOQUE.' });
+                return;
+            }
+            if (resposta?.success && dados.codigo) {
+                lookup(dados.codigo);
+                return;
+            }
+            setNotice({ tone: 'error', text: resposta?.message || 'NENHUM CÓDIGO LIDO. APROXIME E TOQUE DE NOVO.' });
+        } catch (erro) {
+            if (requestId === lookupId.current) {
+                setNotice({ tone: 'error', text: 'NENHUM CÓDIGO LIDO. APROXIME O CÓDIGO DO CÍRCULO E TOQUE DE NOVO.' });
+            }
+        } finally {
+            lendoNumeros.current = false;
+        }
+    }, [lookup, navigation, podeNF, user]);
+
     // Só lê quando a pessoa toca no círculo.
     const capture = useCallback(() => {
         InactivityService.recordActivity();
@@ -395,10 +435,10 @@ export default function EstoqueScreen({ navigation, route }) {
             if (armedUntil.current && armedUntil.current <= Date.now()) {
                 armedUntil.current = 0;
                 setArmed(false);
-                setNotice({ tone: 'error', text: 'Nenhum código lido. Aproxime o código do círculo e toque de novo.' });
+                lerPelosNumeros();
             }
         }, ARMED_MS + 100);
-    }, [lookup, permission?.granted, requestPermission]);
+    }, [lerPelosNumeros, lookup, permission?.granted, requestPermission]);
 
     const closePanel = useCallback(() => {
         Keyboard.dismiss();
@@ -741,6 +781,7 @@ export default function EstoqueScreen({ navigation, route }) {
             <View style={styles.circle}>
                 {cameraActive ? (
                     <CameraView
+                        ref={cameraRef}
                         style={StyleSheet.absoluteFill}
                         facing="back"
                         enableTorch={torch}

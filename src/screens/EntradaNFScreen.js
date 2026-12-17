@@ -134,6 +134,7 @@ export default function EntradaNFScreen({ navigation, route }) {
     const [recebimento, setRecebimento] = useState(isoDate(new Date()));
     const [nota, setNota] = useState(null); // { chave, numero, serie, modelo, cnpj, fornecedor, fornecedorId }
     const [lendo, setLendo] = useState(false);
+    const [lendoNumeros, setLendoNumeros] = useState(false); // 2.11.2: foto no servidor lendo os números da nota
     const [consultando, setConsultando] = useState(false);
     const [erro, setErro] = useState('');
     const [salvando, setSalvando] = useState(false);
@@ -142,6 +143,7 @@ export default function EntradaNFScreen({ navigation, route }) {
     // Última NF do item (2.2.9): número e data no cartão; "já lançado nesta NF" quando é a mesma da tela.
     const [ultimaEntrada, setUltimaEntrada] = useState(null);
     const lido = useRef(false);
+    const cameraRef = useRef(null); // 2.11.2: a foto da nota vai para o servidor ler os números
 
     useLayoutEffect(() => {
         navigation.setOptions({ title: novo ? 'Cadastrar item' : 'Lançar entrada' });
@@ -210,15 +212,10 @@ export default function EntradaNFScreen({ navigation, route }) {
         setLendo(true);
     }, [permission?.granted, requestPermission]);
 
-    // Código de barras do DANFE (Code128, 44 dígitos) ou QR da NFC-e (a chave vem dentro do endereço).
-    const aoLer = useCallback(async ({ data }) => {
-        const match = String(data || '').replace(/\s+/g, '').match(/\d{44}/);
-        if (!match || lido.current) return;
-        lido.current = true;
-        Vibration.vibrate(60);
-        setLendo(false);
+    // Chave de 44 dígitos (do código de barras, do QR ou dos números lidos na foto) → número, série, CNPJ e fornecedor.
+    const usarChave = useCallback(async (chaveLida) => {
         setConsultando(true);
-        const result = await ApiService.lerChaveAcesso(match[0]);
+        const result = await ApiService.lerChaveAcesso(chaveLida);
         setConsultando(false);
         if (!result.success) {
             setNota(null);
@@ -239,6 +236,49 @@ export default function EntradaNFScreen({ navigation, route }) {
         if (result.documento?.data_emissao) setEmissao(String(result.documento.data_emissao).slice(0, 10));
         if (result.documento?.data_recebimento) setRecebimento(String(result.documento.data_recebimento).slice(0, 10));
     }, []);
+
+    // Código de barras do DANFE (Code128, 44 dígitos) ou QR da NFC-e (a chave vem dentro do endereço).
+    const aoLer = useCallback(({ data }) => {
+        const match = String(data || '').replace(/\s+/g, '').match(/\d{44}/);
+        if (!match || lido.current) return;
+        lido.current = true;
+        Vibration.vibrate(60);
+        setLendo(false);
+        usarChave(match[0]);
+    }, [usarChave]);
+
+    // 2.11.2 (17/12/2026): o código de barras da nota veio cortado, amassado ou com brilho e a câmera não lê. A foto
+    // vai para o servidor, que lê os 44 NÚMEROS impressos embaixo do código. Era o caso da foto que o usuário mandou.
+    const lerNumerosDaNota = useCallback(async () => {
+        if (lendoNumeros || lido.current) return;
+        if (!cameraRef.current?.takePictureAsync) {
+            setErro('NÃO DEU PARA TIRAR A FOTO. TENTE DE NOVO.');
+            return;
+        }
+        setLendoNumeros(true);
+        try {
+            const foto = await cameraRef.current.takePictureAsync({ quality: 0.8, skipProcessing: true });
+            if (!foto?.uri) throw new Error('sem foto');
+            const resposta = await ApiService.lerNumerosDaFoto(foto.uri, 'chave');
+            const chaveLida = resposta?.data?.chave;
+            if (resposta?.success && chaveLida) {
+                lido.current = true;
+                Vibration.vibrate(60);
+                setLendoNumeros(false);
+                setLendo(false);
+                setErro('');
+                usarChave(chaveLida);
+                return;
+            }
+            setLendoNumeros(false);
+            setLendo(false);
+            setErro(resposta?.message || 'NÃO DEU PARA LER OS NÚMEROS DA NOTA.');
+        } catch (falha) {
+            setLendoNumeros(false);
+            setLendo(false);
+            setErro('NÃO DEU PARA LER OS NÚMEROS DA NOTA.');
+        }
+    }, [lendoNumeros, usarChave]);
 
     const escolherData = useCallback((atual, definir) => {
         InactivityService.recordActivity();
@@ -571,14 +611,18 @@ export default function EntradaNFScreen({ navigation, route }) {
             <Modal visible={lendo} animationType="fade" onRequestClose={() => setLendo(false)}>
                 <View style={styles.scanner}>
                     <CameraView
+                        ref={cameraRef}
                         style={StyleSheet.absoluteFill}
                         facing="back"
                         autoFocus="on"
                         barcodeScannerSettings={{ barcodeTypes: ['code128', 'qr'] }}
-                        onBarcodeScanned={lendo ? aoLer : undefined}
+                        onBarcodeScanned={lendo && !lendoNumeros ? aoLer : undefined}
                     />
                     <View style={styles.scanFrame} pointerEvents="none" />
-                    <Text style={styles.scanHint}>Aponte para o código de barras da nota</Text>
+                    <Text style={styles.scanHint}>{lendoNumeros ? 'LENDO OS NÚMEROS...' : 'Aponte para o código de barras da nota'}</Text>
+                    <TouchableOpacity style={styles.scanNumeros} onPress={lerNumerosDaNota} disabled={lendoNumeros} activeOpacity={0.85}>
+                        {lendoNumeros ? <ActivityIndicator color={heroPalette.bg} /> : <Text style={styles.scanNumerosText}>LER OS NÚMEROS</Text>}
+                    </TouchableOpacity>
                     <TouchableOpacity style={styles.scanClose} onPress={() => setLendo(false)} activeOpacity={0.85}>
                         <Text style={styles.scanCloseText}>Fechar</Text>
                     </TouchableOpacity>
@@ -681,4 +725,7 @@ const styles = StyleSheet.create({
     scanHint: { position: 'absolute', top: 70, color: '#fff', fontSize: 16, fontWeight: '800', textAlign: 'center', paddingHorizontal: 24 },
     scanClose: { position: 'absolute', bottom: 60, paddingHorizontal: 28, paddingVertical: 14, borderRadius: 14, backgroundColor: 'rgba(6,16,27,0.8)' },
     scanCloseText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+    // 2.11.2: ler os números impressos quando o código de barras não sai.
+    scanNumeros: { position: 'absolute', bottom: 126, minWidth: 220, alignItems: 'center', paddingHorizontal: 28, paddingVertical: 14, borderRadius: 14, backgroundColor: heroPalette.primaryStrong },
+    scanNumerosText: { color: heroPalette.bg, fontSize: 16, fontWeight: '800' },
 });

@@ -1222,6 +1222,23 @@ class ApiService {
         return this.nfPedido('post', `/api/mobile/itens/${encodeURIComponent(codigo)}/foto`, form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 90000 });
     }
 
+    // 2.11.2 (17/12/2026): quando a câmera não acha o código de barras (cortado, amassado, com brilho), a foto vai
+    // para o servidor, que lê os NÚMEROS impressos e devolve a chave da NF ou o código do item.
+    // alvo: 'chave' (Entrada de NF), 'codigo' (estoque) ou 'tudo'.
+    async lerNumerosDaFoto(fotoUri, alvo = 'tudo') {
+        const form = new FormData();
+        form.append('foto', { uri: fotoUri, name: 'foto.jpg', type: 'image/jpeg' });
+        form.append('alvo', alvo);
+        const resposta = await this.nfPedido('post', '/api/mobile/codigo/foto', form, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 120000,
+        });
+        if (resposta?.status === 404 && /religue o galint/i.test(String(resposta.message || ''))) {
+            return { success: false, status: 404, message: 'RELIGUE O GALINT PARA LER OS NÚMEROS PELA FOTO.' };
+        }
+        return resposta;
+    }
+
     // "Será que temos!?" (2.5.0): foto → itens parecidos do estoque. Enquanto o serviço de visão liga no
     // servidor, a resposta vem com pronto: false e a tela pergunta de novo pela consulta.
     async seraQueTemos(fotoUri) {

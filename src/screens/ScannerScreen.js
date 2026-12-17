@@ -42,6 +42,8 @@ export default function ScannerScreen({ navigation, route }) {
     const [manualCode, setManualCode] = useState('');
     const [showManualInput, setShowManualInput] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
+    const [lendoNumeros, setLendoNumeros] = useState(false); // 2.11.2: foto no servidor lendo os números do código
+    const cameraRef = React.useRef(null);
 
     const existingItems = route?.params?.items || [];
     const isFocused = useIsFocused();
@@ -256,6 +258,33 @@ export default function ScannerScreen({ navigation, route }) {
         processCode(data);
     };
 
+    // 2.11.2 (17/12/2026): código apagado, amassado ou cortado — a câmera não lê. O botão 🔢 manda a foto para o
+    // servidor, que lê os NÚMEROS impressos e devolve o código do item; daí segue o mesmo caminho da leitura normal.
+    const lerNumeros = async () => {
+        if (lendoNumeros || isProcessing) return;
+        if (!cameraRef.current?.takePictureAsync) {
+            Alert.alert('Ler os números', 'NÃO DEU PARA TIRAR A FOTO. TENTE DE NOVO.');
+            return;
+        }
+        setLendoNumeros(true);
+        try {
+            const foto = await cameraRef.current.takePictureAsync({ quality: 0.8, skipProcessing: true });
+            if (!foto?.uri) throw new Error('sem foto');
+            const resposta = await ApiService.lerNumerosDaFoto(foto.uri, 'codigo');
+            setLendoNumeros(false);
+            const codigo = resposta?.data?.codigo;
+            if (resposta?.success && codigo) {
+                Vibration.vibrate(60);
+                processCode(codigo);
+                return;
+            }
+            Alert.alert('Ler os números', resposta?.message || 'NÃO DEU PARA LER OS NÚMEROS. APROXIME E TENTE DE NOVO.');
+        } catch (falha) {
+            setLendoNumeros(false);
+            Alert.alert('Ler os números', 'NÃO DEU PARA LER OS NÚMEROS. APROXIME E TENTE DE NOVO.');
+        }
+    };
+
     if (!permission) {
         return <View style={styles.container} />;
     }
@@ -281,9 +310,10 @@ export default function ScannerScreen({ navigation, route }) {
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
             <CameraView
+                ref={cameraRef}
                 style={styles.camera}
                 facing="back"
-                onBarcodeScanned={(scanned || isProcessing || !isFocused) ? undefined : handleBarCodeScanned}
+                onBarcodeScanned={(scanned || isProcessing || lendoNumeros || !isFocused) ? undefined : handleBarCodeScanned}
                 autoFocus="on"
                 enableTorch={flashEnabled}
             >
@@ -308,7 +338,7 @@ export default function ScannerScreen({ navigation, route }) {
 
                     <View style={styles.bottomOverlay}>
                         <Text style={styles.instructionText}>
-                            {scanned ? 'Processando...' : 'Aponte para o código de barras'}
+                            {lendoNumeros ? 'LENDO OS NÚMEROS...' : (scanned ? 'Processando...' : 'Aponte para o código de barras')}
                         </Text>
                         {showManualInput && (
                             <View style={styles.manualInputBox}>
@@ -358,6 +388,16 @@ export default function ScannerScreen({ navigation, route }) {
                     >
                         <Text style={styles.controlIcon}>⌨️</Text>
                         <Text style={styles.controlText}>Digitar</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        style={[styles.controlButton, lendoNumeros && styles.controlLendo]}
+                        onPress={lerNumeros}
+                        disabled={lendoNumeros}
+                        accessibilityLabel="Ler os números do código"
+                    >
+                        <Text style={styles.controlIcon}>🔢</Text>
+                        <Text style={styles.controlText}>{lendoNumeros ? 'Lendo...' : 'Números'}</Text>
                     </TouchableOpacity>
 
                     {destinoDaFala ? (
@@ -560,6 +600,9 @@ const styles = StyleSheet.create({
         minWidth: 80,
     },
     controlVoz: {
+        backgroundColor: 'rgba(34, 211, 238, 0.85)',
+    },
+    controlLendo: {
         backgroundColor: 'rgba(34, 211, 238, 0.85)',
     },
     controlIcon: {
