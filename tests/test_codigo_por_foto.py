@@ -135,6 +135,123 @@ def test_a_chave_sai_da_foto_mesmo_torta(torto):
     assert lido["chave"] == CHAVE, f"leu {lido['chave']!r} de uma foto a {torto} graus"
 
 
+# ------------------------------------------- achar a linha da chave sem ler a nota toda (17/12/2026)
+#
+# Pedido do usuário, com o print da Conferência e um retângulo vermelho em volta da linha da chave: "tem que
+# ler exatamente a sequência de números que está dentro do retângulo vermelho... deve estar lendo todos os
+# números ao redor". A foto do celular traz a nota inteira; lendo tudo, a leitura passava de 100 s e às vezes
+# saía vazia. A chave fica colada no código de barras, e é lá que se procura.
+
+
+def _foto_de_nota_inteira():
+    """Uma página com cabeçalho, código de barras, a chave embaixo dele e muito número em volta."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    largura, altura = 1500, 2100
+    imagem = Image.new("RGB", (largura, altura), (243, 241, 236))
+    desenho = ImageDraw.Draw(imagem)
+    try:
+        fonte = ImageFont.truetype("arialbd.ttf", 22)
+        miuda = ImageFont.truetype("arial.ttf", 19)
+    except Exception:  # pragma: no cover
+        fonte = miuda = ImageFont.load_default()
+    # Logo preta do emitente: bloco escuro alto, que não pode ser confundido com código de barras.
+    desenho.rectangle([60, 60, 150, 190], fill=(12, 12, 12))
+    desenho.text((180, 80), "ITE INDUSTRIA THERMO ELETRICA LTDA  CNPJ 12.345.678/0001-90", font=miuda, fill=(25, 25, 25))
+    desenho.text((180, 120), "RUA DAS ACACIAS 1409  CEP 22790-000  TEL 2199887766", font=miuda, fill=(25, 25, 25))
+    for x in range(800, largura - 90, 7):  # código de barras no canto direito, como no DANFE
+        desenho.rectangle([x, 300, x + (3 if x % 3 else 2), 395], fill=(10, 10, 10))
+    desenho.text((790, 410), "CHAVE DE ACESSO", font=miuda, fill=(20, 20, 20))
+    desenho.text((790, 445), " ".join(CHAVE[i:i + 4] for i in range(0, 44, 4)), font=fonte, fill=(10, 10, 10))
+    desenho.text((790, 495), "Consulta de autenticidade no portal nacional da NF-e", font=miuda, fill=(40, 40, 40))
+    for linha, y in enumerate(range(600, 1900, 46)):  # itens da nota: números por toda parte
+        desenho.text((70, y), f"{linha + 1:03d}  7898{linha:09d}  1.250,00  17,00  4,05  5405  013/0001-80",
+                     font=miuda, fill=(30, 30, 30))
+    buffer = BytesIO()
+    imagem.save(buffer, format="JPEG", quality=74)
+    return buffer.getvalue()
+
+
+def test_a_tira_sai_colada_no_codigo_de_barras():
+    from PIL import Image
+
+    imagem = codigo_por_foto._preparar(Image.open(BytesIO(_foto_de_nota_inteira())))
+    bandas = codigo_por_foto._bandas_de_barras(imagem)
+
+    assert bandas, "o código de barras não foi achado na nota"
+    y0, y1, x0, x1 = bandas[0]
+    assert 0.12 < y0 < 0.20 and x0 > 0.5, f"banda fora do lugar: {bandas[0]}"
+    assert codigo_por_foto._tiras_da_chave(imagem), "nenhuma tira para ler"
+
+
+def test_logo_preta_e_texto_nao_viram_codigo_de_barras():
+    """Contraprova: a primeira versão contava transições por linha e trazia o cabeçalho como se fosse barras."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    imagem = Image.new("RGB", (1200, 900), (245, 243, 238))
+    desenho = ImageDraw.Draw(imagem)
+    desenho.rectangle([50, 50, 140, 180], fill=(12, 12, 12))  # logo
+    try:
+        miuda = ImageFont.truetype("arial.ttf", 20)
+    except Exception:  # pragma: no cover
+        miuda = ImageFont.load_default()
+    for y in range(240, 860, 40):
+        desenho.text((60, y), "DESTINATARIO CONDOMINIO RESIDENCIAL  123456789  014/0001-80", font=miuda, fill=(25, 25, 25))
+
+    assert codigo_por_foto._bandas_de_barras(imagem.convert("L")) == []
+
+
+def test_a_chave_sai_da_foto_da_nota_inteira():
+    if nf_ocr.find_tesseract() is None:
+        pytest.skip("Tesseract não instalado")
+
+    lido = codigo_por_foto.ler_codigos(_foto_de_nota_inteira(), alvo="chave")
+
+    assert lido["chave"] == CHAVE, f"leu {lido['chave']!r} com a nota inteira na foto"
+
+
+# ---------------------------------------------- juntar leituras que erram dígitos diferentes
+
+
+def test_duas_leituras_com_erros_diferentes_recuperam_a_chave():
+    """Fonte pesada: uma versão lê 8 onde era 5, outra lê 7 onde era 2. Só uma combinação passa no DV."""
+    uma = CHAVE[:7] + ("8" if CHAVE[7] != "8" else "5") + CHAVE[8:]
+    outra = CHAVE[:20] + ("7" if CHAVE[20] != "7" else "2") + CHAVE[21:]
+
+    assert codigo_por_foto._chave_por_consenso([uma, outra]) == CHAVE
+
+
+def test_uma_leitura_sozinha_nao_vira_chave():
+    errada = CHAVE[:7] + ("8" if CHAVE[7] != "8" else "5") + CHAVE[8:]
+
+    assert codigo_por_foto._chave_por_consenso([errada]) is None
+    assert codigo_por_foto._chave_por_consenso([errada, errada]) is None
+
+
+def test_leituras_muito_diferentes_nao_viram_chave():
+    uma = CHAVE
+    outra = "1" * 44
+
+    assert codigo_por_foto._chave_por_consenso([uma, outra]) is None
+
+
+def test_duas_combinacoes_validas_viram_duvida_e_nada_e_entregue():
+    """Quando mais de uma candidata passa no dígito verificador, a leitura não é entregue: chave errada seria
+    pior do que não ler."""
+    from itertools import product
+
+    # Procura uma posição onde exista um segundo dígito que também feche o DV: aí há duas candidatas válidas.
+    for posicao in range(43):
+        for digito in "0123456789":
+            if digito == CHAVE[posicao]:
+                continue
+            gemea = CHAVE[:posicao] + digito + CHAVE[posicao + 1:]
+            if nf_ocr.is_valid_access_key(gemea):
+                assert codigo_por_foto._chave_por_consenso([CHAVE, gemea]) is None
+                return
+    pytest.skip("esta chave não tem gêmea de um dígito")
+
+
 # ---------------------------------------------------------------- a rota do app
 
 

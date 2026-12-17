@@ -170,6 +170,197 @@ def _reler_a_linha_mais_numerica(imagem, linhas):
     return recorte
 
 
+def _bandas_de_barras(cinza, largura_analise: int = 1000):
+    """Onde estão os códigos de barras na foto, pelas COLUNAS pretas altas e contínuas.
+
+    O que distingue o código de barras do texto e das linhas da tabela: dezenas de colunas pretas inteiras,
+    altas e terminando todas na mesma altura. Letra tem traço curto e irregular; borda de tabela é uma coluna
+    só. (A primeira versão contava transições claro/escuro por linha e trazia o cabeçalho da nota como se
+    fosse código de barras — a tira saía no lugar errado e nada era lido.)
+
+    A conta é feita numa cópia pequena (1.000 px) e devolvida em proporção (0 a 1) da imagem, para servir em
+    qualquer tamanho. Devolve [(y0, y1, x0, x1), ...], de cima para baixo.
+    """
+    try:
+        import numpy as np
+    except Exception:  # pragma: no cover - sem numpy a leitura segue pelo caminho antigo
+        return []
+
+    pequena = cinza
+    if pequena.width > largura_analise:
+        pequena = pequena.resize((largura_analise, max(1, int(pequena.height * largura_analise / pequena.width))))
+    matriz = np.asarray(pequena, dtype=np.int16)
+    if matriz.ndim != 2 or matriz.shape[0] < 10 or matriz.shape[1] < 40:
+        return []
+
+    altura, largura = matriz.shape
+    escuro = matriz < max(60, int(np.median(matriz) * 0.72))
+
+    # Maior trecho preto contínuo de cada coluna, e em que altura ele termina.
+    corrida = np.zeros(largura, dtype=np.int32)
+    maior = np.zeros(largura, dtype=np.int32)
+    fim = np.zeros(largura, dtype=np.int32)
+    for y in range(altura):
+        corrida = (corrida + 1) * escuro[y]
+        troca = corrida > maior
+        maior = np.where(troca, corrida, maior)
+        fim = np.where(troca, y, fim)
+
+    minima = max(8, int(altura * 0.010))
+    colunas = np.nonzero(maior >= minima)[0]
+    if colunas.size < 30:
+        return []
+
+    # Agrupa as colunas pela altura em que a barra termina: as do mesmo código de barras terminam juntas.
+    ordem = np.argsort(fim[colunas], kind="stable")
+    colunas = colunas[ordem]
+    fins = fim[colunas]
+    tolerancia = max(3, minima // 2)
+    resultado = []
+    inicio_grupo = 0
+    for i in range(1, colunas.size + 1):
+        if i < colunas.size and int(fins[i]) - int(fins[i - 1]) <= tolerancia:
+            continue
+        grupo = np.sort(colunas[inicio_grupo:i])
+        inicio_grupo = i
+        if grupo.size < 30:
+            continue
+        # Dentro da mesma altura ainda pode haver coisas separadas (a logo preta da nota termina junto com as
+        # barras): cada bloco de colunas vizinhas é um candidato à parte, senão a tira sairia do tamanho da
+        # página inteira e o Tesseract leria o endereço do emitente em vez da chave.
+        vao = max(6, int(largura * 0.02))
+        cortes = np.nonzero(np.diff(grupo) > vao)[0]
+        for bloco in np.split(grupo, cortes + 1):
+            if bloco.size < 30:
+                continue
+            x0, x1 = int(bloco.min()), int(bloco.max() + 1)
+            if x1 - x0 < largura * 0.15 or bloco.size < (x1 - x0) * 0.25:
+                continue
+            y1 = int(np.median(fim[bloco]))
+            y0 = max(0, y1 - int(np.median(maior[bloco])))
+            resultado.append((y0 / altura, y1 / altura, x0 / largura, x1 / largura))
+    return sorted(resultado, key=lambda banda: banda[0])
+
+
+def _limiar_otsu(imagem) -> int:
+    """Limiar que melhor separa tinta de papel (Otsu). Sem numpy, devolve o meio da escala."""
+    try:
+        import numpy as np
+    except Exception:  # pragma: no cover
+        return 128
+    matriz = np.asarray(imagem.convert("L"), dtype=np.uint8)
+    hist = np.bincount(matriz.ravel(), minlength=256).astype(float)
+    acumulado = np.cumsum(hist)[:-1]
+    soma = np.cumsum(hist * np.arange(256))
+    atras = acumulado
+    frente = matriz.size - acumulado
+    with np.errstate(invalid="ignore", divide="ignore"):
+        media_atras = np.where(atras > 0, soma[:-1] / np.maximum(atras, 1), 0.0)
+        media_frente = np.where(frente > 0, (soma[-1] - soma[:-1]) / np.maximum(frente, 1), 0.0)
+    entre = atras * frente * (media_atras - media_frente) ** 2
+    entre = np.where((atras > 0) & (frente > 0), entre, -1.0)
+    return int(np.argmax(entre))
+
+
+def _versoes_para_ler(tira):
+    """A mesma tira em algumas versões, da que mais acerta para a que menos acerta.
+
+    Na tira da chave, o Tesseract lido "como está" trocava um 0 por 9 e o dígito verificador — com razão —
+    recusava a chave inteira. Tirar o ruído do papel (mediana) e deixar só preto e branco (Otsu) resolveu:
+    nesta ordem, a primeira versão já costuma sair com os 44 dígitos certos.
+    """
+    from PIL import ImageFilter, ImageOps
+
+    limiar = _limiar_otsu(tira)
+    binaria = lambda img: img.point(lambda v: 0 if v < limiar else 255)  # noqa: E731
+    versoes = []
+    try:
+        versoes.append(binaria(tira.filter(ImageFilter.MedianFilter(3))))
+        versoes.append(binaria(tira))
+        # Papel ruim engorda a tinta e o 5 vira 8. Afinar (MaxFilter) e realçar a borda (UnsharpMask) erram em
+        # posições diferentes, e é dessa diferença que _chave_por_consenso tira a leitura certa.
+        versoes.append(binaria(tira.filter(ImageFilter.UnsharpMask(radius=4, percent=200))))
+        menor = tira.resize((max(1, tira.width // 2), max(1, tira.height // 2)))
+        versoes.append(binaria(menor.filter(ImageFilter.MaxFilter(3))))
+        versoes.append(binaria(tira.filter(ImageFilter.MaxFilter(5))))
+    except Exception:  # pragma: no cover - filtro exige tamanho mínimo
+        pass
+    versoes.append(ImageOps.autocontrast(tira, cutoff=3))
+    versoes.append(tira)
+    return versoes
+
+
+def _chave_por_consenso(leituras: list[str]) -> str | None:
+    """Última tentativa: juntar leituras de 44 dígitos que não passaram no dígito verificador.
+
+    Numa fonte pesada o Tesseract troca um dígito só — e cada versão da imagem troca um dígito DIFERENTE (uma
+    lê 3873 onde era 3573, outra lê 1769 onde era 1269). Onde as leituras divergem, monta-se a combinação das
+    possibilidades e só se aceita quando UMA delas passa no dígito verificador: duas candidatas válidas
+    significam dúvida, e aí nada é entregue — chave errada seria pior do que não ler.
+    """
+    from itertools import product
+
+    candidatas = []
+    for leitura in leituras:
+        if len(leitura) == 44 and leitura not in candidatas:
+            candidatas.append(leitura)
+    if len(candidatas) < 2:
+        return None
+
+    opcoes = []
+    for posicao in range(44):
+        valores = sorted({candidata[posicao] for candidata in candidatas})
+        if len(valores) > 2:  # três leituras diferentes no mesmo dígito: leitura ruim demais
+            return None
+        opcoes.append(valores)
+    divergentes = sum(1 for valores in opcoes if len(valores) > 1)
+    if not 1 <= divergentes <= 3:
+        return None
+
+    validas = [
+        "".join(combinacao)
+        for combinacao in product(*opcoes)
+        if nf_ocr.is_valid_access_key("".join(combinacao))
+    ]
+    return validas[0] if len(validas) == 1 else None
+
+
+def _tiras_da_chave(imagem):
+    """As tiras logo abaixo e logo acima de cada código de barras, ampliadas para o Tesseract.
+
+    Pedido do usuário em 17/12/2026, com o print da Conferência e um retângulo vermelho em volta da linha da
+    chave: "tem que ler exatamente a sequência de números que está dentro do retângulo vermelho... deve estar
+    lendo todos os números ao redor". A foto do celular pega a nota inteira, e lendo tudo a leitura passava de
+    100 s e às vezes nem saía. A chave fica colada no código de barras, então é só ali que se procura.
+    """
+    tiras = []
+    for y0r, y1r, x0r, x1r in _bandas_de_barras(imagem)[:3]:
+        altura_banda = (y1r - y0r) * imagem.height
+        y0 = int(y0r * imagem.height)
+        y1 = int(y1r * imagem.height)
+        # A chave impressa costuma ser MAIS LARGA que as barras: com folga curta o último grupo ficava de fora
+        # e a leitura vinha com 33 dígitos — chave nenhuma. Os números das colunas vizinhas que entram junto
+        # são descartados depois, pela soma exata de 44 dígitos.
+        folga_x = max(10.0, (x1r - x0r) * imagem.width * 0.15)
+        x0 = max(0, int(x0r * imagem.width - folga_x))
+        x1 = min(imagem.width, int(x1r * imagem.width + folga_x))
+        # Abaixo das barras ainda vem o rótulo "CHAVE DE ACESSO" e só depois os 44 dígitos: a tira precisa de
+        # folga para os dois. Acima fica o caso das notas que imprimem a chave em cima do código.
+        alcance = max(30.0, altura_banda * 2.2)
+        for topo, base in (
+            (y1 + 1, y1 + alcance),              # o comum: chave impressa embaixo das barras
+            (y0 - alcance, max(0, y0 - 1)),      # algumas notas trazem a chave em cima
+        ):
+            tira = imagem.crop((x0, max(0, int(topo)), x1, min(imagem.height, int(base))))
+            if tira.width < 60 or tira.height < 10:
+                continue
+            escala = min(4.0, 4200 / float(tira.width))
+            if escala > 1.05:
+                tira = tira.resize((int(tira.width * escala), int(tira.height * escala)))
+            tiras.append(tira)
+    return tiras
+
+
 def ler_codigos(dados: bytes, alvo: str = "tudo") -> dict[str, Any]:
     """Devolve {'chave': <44 dígitos ou None>, 'codigos': [EAN...], 'texto': <o que foi lido>}.
 
@@ -195,12 +386,32 @@ def ler_codigos(dados: bytes, alvo: str = "tudo") -> dict[str, Any]:
         raise ValueError("ESSE ARQUIVO NÃO É UMA FOTO.") from erro
 
     preparada = _preparar(imagem)
+    melhor: dict[str, Any] = {"chave": None, "codigos": [], "texto": ""}
+
+    # Primeiro a tira colada no código de barras: é onde a chave está impressa. Resolve em poucos segundos e
+    # não vê o resto da nota — foi o que o usuário pediu ao marcar a linha da chave de vermelho no print.
+    if alvo in ("chave", "tudo"):
+        reta = _endireitar(preparada)
+        for tira in _tiras_da_chave(reta):
+            leituras = []
+            for versao in _versoes_para_ler(tira):
+                linhas = _passada(versao, 6)
+                perto = _do_que_foi_lido(linhas)
+                if perto["chave"]:
+                    return perto
+                leituras.extend(
+                    "".join(grupos) for grupos in _digitos_por_linha(linhas) if len("".join(grupos)) == 44
+                )
+                if not melhor["texto"] and perto["texto"]:
+                    melhor = perto
+            consenso = _chave_por_consenso(leituras)
+            if consenso:
+                return {"chave": consenso, "codigos": [], "texto": " ".join(leituras)}
+
     # As barras do próprio código de barras são traços escuros e viram lixo no OCR (e estragam a conta do
     # ângulo). remove_table_lines, que no Ler NF apaga as bordas da tabela do DANFE, apaga as barras também.
     sem_barras = _endireitar(nf_ocr.remove_table_lines(preparada))
     variantes = [sem_barras, _endireitar(preparada)]
-
-    melhor: dict[str, Any] = {"chave": None, "codigos": [], "texto": ""}
     for variante in variantes:
         for psm in TENTATIVAS:
             linhas = _passada(variante, psm)
