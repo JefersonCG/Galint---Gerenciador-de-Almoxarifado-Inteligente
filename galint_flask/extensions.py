@@ -34,7 +34,16 @@ def register_extensions(app) -> None:
         accept = request.headers.get("Accept", "")
         if "application/json" in accept:
             return jsonify({"success": False, "message": "Nao autenticado"}), 401
-        return redirect(url_for(login_manager.login_view, next=request.url))
+
+        # 17/12/2026: o endereço de um fetch não é página. Quando o keepalive da sessão caía aqui, ele virava o
+        # `next` da entrada e, depois de entrar, o navegador abria /auth/session-activity por GET: HTTP 405 na
+        # tela. Quem estava numa página volta para ELA; sem página de origem, vai para o painel.
+        from .utils.navegacao import pagina_de_origem
+
+        destino = pagina_de_origem(request)
+        if destino:
+            return redirect(url_for(login_manager.login_view, next=destino))
+        return redirect(url_for(login_manager.login_view))
     # Habilitar CORS para permitir requisições do app mobile
     cors.init_app(app, resources={
         r"/api/mobile/*": {

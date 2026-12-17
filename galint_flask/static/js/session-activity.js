@@ -32,6 +32,9 @@
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: {
+                    // 'Accept' explícito (17/12/2026): sem ele o GALINT respondia com a TELA DE ENTRADA a este
+                    // POST e o endereço do keepalive virava o `next`, caindo em HTTP 405 depois de entrar.
+                    'Accept': 'application/json',
                     'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                 },

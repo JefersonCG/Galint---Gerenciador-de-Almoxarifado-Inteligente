@@ -214,8 +214,12 @@ def _app_da_entrada():
     app.config.update(SECRET_KEY="entrada", TESTING=True)
     app.register_blueprint(auth_views.blueprint)
 
-    painel = Blueprint("dashboard", __name__)  # só para o endereço padrão existir, sem subir o GALINT inteiro
+    painel = Blueprint("dashboard", __name__)  # só para os endereços existirem, sem subir o GALINT inteiro
     painel.add_url_rule("/painel", "index", lambda: "painel")
+    # 17/12/2026: o destino precisa ser uma página que ABRE por GET (auth._abre_por_get), senão a entrada manda
+    # para o painel. Erro que originou: o endereço do keepalive da sessão virava destino e dava HTTP 405.
+    painel.add_url_rule("/movimentos/registro-de-saidas", "saidas", lambda: "saidas")
+    painel.add_url_rule("/itens", "itens", lambda: "itens")
     app.register_blueprint(painel)
     return app, auth_views
 

@@ -29,6 +29,29 @@ def _normalize_login_module(raw_module: str | None) -> str:
     return "almoxarifado" if em_espera(modulo) else modulo
 
 
+def _abre_por_get(caminho: str) -> bool:
+    """O destino é uma página que o navegador consegue abrir?
+
+    17/12/2026, print do usuário (HTTP 405 "MethodNotAllowed", GET /auth/session-activity): o keepalive da sessão
+    é um POST que só o script da página faz. Quando ele batia sem sessão valendo, virava o `next` da entrada e,
+    ao entrar, o GALINT mandava o navegador ABRIR aquele endereço por GET — tela de erro no lugar do trabalho.
+    Endereço que não atende GET, e endereço que não existe mais, não é destino de ninguém.
+    """
+    from werkzeug.exceptions import MethodNotAllowed, NotFound
+    from werkzeug.routing import RequestRedirect
+
+    try:
+        rotas = current_app.url_map.bind(request.host, script_name=request.script_root or "/")
+        rotas.match(caminho.split("?", 1)[0], method="GET")
+    except RequestRedirect:
+        return True  # a página existe; o Flask só quer a barra no fim
+    except (MethodNotAllowed, NotFound):
+        return False
+    except Exception:
+        return False
+    return True
+
+
 def _destino_depois_da_entrada(padrao: str) -> str:
     """Volta para a página de onde a pessoa veio.
 
@@ -51,6 +74,8 @@ def _destino_depois_da_entrada(padrao: str) -> str:
         return padrao
     if caminho.split("?", 1)[0] == url_for("auth.login_form"):
         return padrao  # a própria entrada não é destino
+    if not _abre_por_get(caminho):
+        return padrao
     return caminho
 
 

@@ -446,7 +446,13 @@ def _register_inactivity_middleware(app: Flask) -> None:
             logout_user()
             session.clear()
 
-            login_url = url_for('auth.login_form', next=request.url)
+            # 17/12/2026: o endereço de um fetch não é página — o keepalive da sessão é um POST. Mandá-lo no
+            # `next` fazia o navegador abri-lo por GET depois de entrar, e dava HTTP 405 na cara da pessoa.
+            # Quem estava numa página volta para ELA; sem página de origem, vai para o painel.
+            from .utils.navegacao import pagina_de_origem
+
+            origem = pagina_de_origem(request)
+            login_url = url_for('auth.login_form', next=origem) if origem else url_for('auth.login_form')
             if _request_expects_json():
                 return jsonify({
                     "success": False,
