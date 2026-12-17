@@ -90,8 +90,8 @@
                 </select>
             </form>
             {% endif %}
-            {% if valor_estoque_pdf_url %}<a class="btn btn-outline-secondary btn-sm" href="{{ valor_estoque_pdf_url }}"><i class="bi bi-file-earmark-pdf me-1"></i>Prestação de contas</a>{% endif %}
-            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label) }}"><i class="bi bi-file-earmark-pdf me-1"></i>Consumo PDF</a>
+            {% if valor_estoque_pdf_url %}<a class="btn btn-outline-secondary btn-sm" href="{{ valor_estoque_pdf_url }}"><i class="bi bi-file-earmark-pdf me-1"></i>Prestação de contas</a><a class="btn btn-outline-secondary btn-sm" href="{{ valor_estoque_pdf_url }}{{ '&' if '?' in valor_estoque_pdf_url else '?' }}como=imagem" title="Prestação de contas em imagem"><i class="bi bi-image"></i></a>{% endif %}
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label) }}"><i class="bi bi-file-earmark-pdf me-1"></i>Consumo PDF</a><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_pdf', exercicio=exercise.label, como='imagem') }}" title="Consumo em imagem"><i class="bi bi-image"></i></a>
             {% if endpoint_exists('inventory.consumption_report_xlsx') %}
             <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('inventory.consumption_report_xlsx', exercicio=exercise.label) }}"><i class="bi bi-file-earmark-excel me-1"></i>Consumo Excel</a>
             {% endif %}
@@ -197,7 +197,7 @@
                 <div class="gf-stat"><span>Quilos</span><strong>{{ (ft.quilos or 0)|number_br(2, True) }}</strong></div>
                 <div class="gf-stat"><span>Colaboradores · saídas</span><strong>{{ ft.colaboradores or 0 }} · {{ ft.saidas or 0 }}</strong></div>
                 {% if endpoint_exists('inventory.valor_estoque_fracionado_pdf') %}
-                <a class="gf-stat" href="{{ url_for('inventory.valor_estoque_fracionado_pdf', exercicio=exercise.label) }}"><span>Documento</span><strong><i class="bi bi-file-earmark-pdf me-1"></i>PDF</strong></a>
+                <a class="gf-stat" href="{{ url_for('inventory.valor_estoque_fracionado_pdf', exercicio=exercise.label) }}"><span>Documento</span><strong><i class="bi bi-file-earmark-pdf me-1"></i>PDF</strong></a><a class="gf-stat" href="{{ url_for('inventory.valor_estoque_fracionado_pdf', exercicio=exercise.label, como='imagem') }}" title="Fracionado em imagem"><span>Documento</span><strong><i class="bi bi-image"></i> Imagem</strong></a>
                 {% endif %}
             </div>
             <div class="gf-panel p-0">
@@ -341,7 +341,7 @@
         <div class="modal-content gf">
             <div class="modal-header gap-2">
                 <div class="gf-title mb-0" id="fin-consumo-title" data-fin-cm-title>Consumo</div>
-                <a class="btn btn-sm btn-outline-secondary ms-auto" href="#" data-fin-cm-pdf><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+                <a class="btn btn-sm btn-outline-secondary ms-auto" href="#" data-fin-cm-pdf><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a><a class="btn btn-sm btn-outline-secondary" href="#" data-fin-cm-img title="O mesmo em imagem"><i class="bi bi-image"></i></a>
                 <a class="btn btn-sm btn-outline-secondary" href="#" data-fin-cm-xlsx><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
                 <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Fechar"></button>
             </div>
@@ -698,6 +698,9 @@
             if (!response.ok || !data?.success) throw new Error(data?.message || 'Falha ao carregar.');
             titleEl.textContent = data.titulo || label || value;
             consumoModalEl.querySelector('[data-fin-cm-pdf]').href = data.pdf_url;
+            // 17/12/2026: o mesmo relatório em imagem, para mandar no WhatsApp.
+            const alvoImagem = consumoModalEl.querySelector('[data-fin-cm-img]');
+            if (alvoImagem) { alvoImagem.href = `${data.pdf_url}${String(data.pdf_url || '').includes('?') ? '&' : '?'}como=imagem`; }
             consumoModalEl.querySelector('[data-fin-cm-xlsx]').href = data.xlsx_url;
             kpisEl.innerHTML = (data.resumo || [])
                 .map((kpi) => `<div><span>${escapeHtml(kpi.rotulo)}</span><strong>${escapeHtml(kpi.valor)}</strong></div>`)

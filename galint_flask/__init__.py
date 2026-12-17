@@ -121,6 +121,7 @@ def create_app(config_name: str | None = None) -> Flask:
     register_blueprints(app)
     register_cli(app)
     _register_error_handlers(app)
+    _register_relatorio_em_imagem(app)
 
     # Nome do sistema (usado em título/branding). Pode ser sobrescrito via env.
     app.config.setdefault(
@@ -324,6 +325,38 @@ def create_app(config_name: str | None = None) -> Flask:
         app.logger.exception("Falha ao disparar thread de saudação de startup")
 
     return app
+
+
+def _register_relatorio_em_imagem(app: Flask) -> None:
+    """Todo relatório em PDF do site também sai em imagem, bastando `?como=imagem` no endereço.
+
+    Pedido do usuário em 17/12/2026: "quero que todos gerem relatórios em imagem tb...". Em vez de mexer numa
+    a uma nas dezenas de telas que geram PDF (categoria, custódia, ferramentas, valor do estoque, consumo,
+    histórico do colaborador, fornecedor...), a troca acontece na saída: a página monta o PDF como sempre e,
+    se pediram imagem, ele vira PNG aqui. Relatório novo já nasce com imagem, sem ninguém lembrar disso.
+    """
+    from .services import relatorio_imagem
+
+    @app.after_request
+    def _converter_relatorio_em_imagem(response):
+        try:
+            if not relatorio_imagem.pediram_imagem(request.args):
+                return response
+            if (response.mimetype or "") != "application/pdf" or response.status_code != 200:
+                return response
+            response.direct_passthrough = False
+            nome = relatorio_imagem.nome_da_imagem(
+                (response.headers.get("Content-Disposition") or "").split("filename=")[-1].strip('";')
+            )
+            response.set_data(relatorio_imagem.pdf_para_png(response.get_data()))
+            response.mimetype = "image/png"
+            response.headers["Content-Type"] = "image/png"
+            response.headers["Content-Disposition"] = f'inline; filename="{nome}"'
+            response.headers["Content-Length"] = str(len(response.get_data()))
+        except Exception:
+            # Imagem é um atalho: se falhar, o PDF de sempre continua indo, em vez de a tela dar erro.
+            app.logger.exception("falha ao converter o relatório em imagem")
+        return response
 
 
 def _register_system_maintenance_guard(app: Flask) -> None:

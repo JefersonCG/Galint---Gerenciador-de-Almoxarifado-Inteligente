@@ -74,6 +74,7 @@
             <a href="{{ export_xlsx_url }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
             <a href="{{ export_csv_url }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-csv me-1"></i>CSV</a>
             <a href="{{ export_pdf_url }}" class="btn btn-outline-secondary btn-sm" title="{{ 'Exercício, local, categoria e funcionário' if pdf_is_limited else '' }}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+            <a href="{{ export_pdf_url }}{{ '&' if '?' in export_pdf_url else '?' }}como=imagem" class="btn btn-outline-secondary btn-sm" title="O mesmo em imagem"><i class="bi bi-image"></i></a>
         </div>
     </nav>
 

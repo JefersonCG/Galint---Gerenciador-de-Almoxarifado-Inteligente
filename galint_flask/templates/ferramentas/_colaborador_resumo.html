@@ -45,7 +45,7 @@
             <div class="gf-muted">{{ pessoa.matricula }}{% if pessoa.cargo and pessoa.cargo != 'N/D' %} · {{ pessoa.cargo }}{% endif %}{% if pessoa.setor and pessoa.setor != 'N/D' %} · {{ pessoa.setor }}{% endif %} · {{ painel.inicio.strftime('%d/%m/%Y') }} a {{ painel.fim.strftime('%d/%m/%Y') }}</div>
         </div>
         {% if pode_gerir %}
-        <a class="btn btn-outline-primary btn-sm" href="{{ url_for('ferramentas.custodia_pdf', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat()) }}" title="Relatório com fotos e gráficos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+        <a class="btn btn-outline-primary btn-sm" href="{{ url_for('ferramentas.custodia_pdf', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat()) }}" title="Relatório com fotos e gráficos"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a><a class="btn btn-outline-primary btn-sm" href="{{ url_for('ferramentas.custodia_pdf', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat(), como='imagem') }}" title="O mesmo em imagem"><i class="bi bi-image"></i></a>
         <a class="btn btn-outline-success btn-sm" href="{{ url_for('ferramentas.custodia_xlsx', matricula=pessoa.matricula, de=painel.inicio.isoformat(), ate=painel.fim.isoformat()) }}" title="Excel com fotos, % de uso e estimativas"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
         {% endif %}
         <a class="btn btn-primary btn-sm" href="{{ url_for('tool_custody.employee_detail', matricula=pessoa.matricula) }}" data-workspace-skip="1"><i class="bi bi-person-lines-fill me-1"></i>Abrir ficha</a>

@@ -11,7 +11,7 @@
         <a href="{{ url_for('users.list_users') }}"><i class="bi bi-people me-1"></i>Usuários</a>
         <a class="active" href="#"><i class="bi bi-clock-history me-1"></i>{{ usuario.nome }} <span class="gf-chip">{{ saidas|length }}</span></a>
         <div class="gf-tabs-end">
-            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('users.user_history_pdf', matricula=usuario.matricula) }}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a>
+            <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('users.user_history_pdf', matricula=usuario.matricula) }}"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</a><a class="btn btn-outline-secondary btn-sm" href="{{ url_for('users.user_history_pdf', matricula=usuario.matricula, como='imagem') }}" title="O mesmo em imagem"><i class="bi bi-image"></i></a>
         </div>
     </nav>
     <div class="gf-panel p-0">

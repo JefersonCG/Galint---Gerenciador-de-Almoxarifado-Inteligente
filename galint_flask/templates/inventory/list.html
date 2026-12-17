@@ -1375,6 +1375,7 @@
                 <div class="d-flex flex-wrap gap-2">
                     {% if can_manage %}
                     <button class="btn btn-outline-primary" type="button" id="category-report-pdf-btn" data-category="">Relatório PDF</button>
+                    <button class="btn btn-outline-primary" type="button" id="category-report-img-btn" data-category="">Imagem</button>
                     {% endif %}
                     {% if can_manage %}
                     <button class="btn btn-outline-info" type="button" id="category-price-batch-btn" data-category="">
@@ -8545,6 +8546,9 @@
     const modalBody = modalElement.querySelector('.modal-body');
     const modalInstance = new bootstrap.Modal(modalElement);
     const reportPdfBtn = document.getElementById('category-report-pdf-btn');
+    // 17/12/2026: o mesmo relatório em imagem ("quero que todos gerem relatórios em imagem tb"), para ir
+    // direto na conversa do WhatsApp em vez de abrir um PDF no celular.
+    const reportImgBtn = document.getElementById('category-report-img-btn');
     const categoryPriceBatchBtn = document.getElementById('category-price-batch-btn');
     const deleteCategoryBtn = document.getElementById('delete-category-btn');
     let currentCategory = null;
@@ -8720,7 +8724,7 @@
     const fichaNumero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 3 });
     const moedaFicha = (valor) => (valor === null || valor === undefined || valor === '') ? '—' : fichaMoeda.format(Number(valor) || 0);
     const qtdFicha = (valor, unidade) => fichaNumero.format(Number(valor) || 0) + (unidade ? ' ' + unidade : '');
-    const botoesDaCategoria = [reportPdfBtn, categoryPriceBatchBtn, deleteCategoryBtn].filter(Boolean);
+    const botoesDaCategoria = [reportPdfBtn, reportImgBtn, categoryPriceBatchBtn, deleteCategoryBtn].filter(Boolean);
     const FICHA_MAX_MOVIMENTOS = 300;
     let posicaoDaLista = 0;
 
@@ -8909,6 +8913,10 @@
             reportPdfBtn.setAttribute('data-category', category);
             reportPdfBtn.style.display = 'inline-block';
         }
+        if (reportImgBtn) {
+            reportImgBtn.setAttribute('data-category', category);
+            reportImgBtn.style.display = 'inline-block';
+        }
         if (categoryPriceBatchBtn) {
             categoryPriceBatchBtn.setAttribute('data-category', category);
             categoryPriceBatchBtn.style.display = canManage ? 'inline-block' : 'none';
@@ -8930,6 +8938,16 @@
                 return;
             }
             window.location.href = `/itens/categoria/${encodeURIComponent(category)}/relatorio?format=pdf`;
+        });
+    }
+
+    if (reportImgBtn) {
+        reportImgBtn.addEventListener('click', () => {
+            const category = reportImgBtn.getAttribute('data-category');
+            if (!category) {
+                return;
+            }
+            window.location.href = `/itens/categoria/${encodeURIComponent(category)}/relatorio?format=pdf&como=imagem`;
         });
     }
 
