@@ -430,7 +430,30 @@ def _normalize_saida_unit_request(value: str | None) -> str:
         return "cm"
     if re.search(r"\b(m|mt|mts|metro|metros)\b", normalized):
         return "m"
+    # 17/12/2026 (app 2.11.3): kg e litro digitados direto, como a Saída Fracionada do site — "meio balde de
+    # cloro" é 5 num balde de 10 kg. Antes só cm/m valiam e o app mandava a pessoa para o computador.
+    if re.search(r"\b(kg|kgs|quilo|quilos|quilograma|quilogramas)\b", normalized):
+        return "kg"
+    if re.search(r"\b(l|lt|lts|litro|litros)\b", normalized):
+        return "litro"
     return ""
+
+
+# Saída fracionada em kg/L pelo app: o mesmo que views/movements.py:_prepare_saida_quantity faz no site —
+# a quantidade JÁ vem na unidade base (5 kg), sem embalagem, e o movimento nasce no canal fracionado.
+def _fracao_direta_payload(unidade: str, quantidade: float) -> dict[str, Any]:
+    if unidade not in {"kg", "litro"}:
+        return {}
+    return {
+        "usou_fracao": True,
+        "quantidade_retirada_em_quilos": round(float(quantidade), 6) if unidade == "kg" else None,
+        "quantidade_retirada_em_litros": round(float(quantidade), 6) if unidade == "litro" else None,
+    }
+
+
+def _nota_fracao_direta(observacao: str | None, *, quantidade: float, unidade: str) -> str:
+    nota = f"RETIRADA FRACIONADA: {float(quantidade):g} {'KG' if unidade == 'kg' else 'L'}"
+    return f"{observacao} | {nota}" if observacao else nota
 
 
 def _parse_saida_quantity_value(
@@ -454,6 +477,16 @@ def _parse_saida_quantity_value(
         except UnitConversionError as exc:
             raise ValueError(str(exc)) from exc
         return quantity_base, requested_unit_code
+
+    # kg e litro já chegam na unidade base do saldo (5 kg de um balde de 10 kg): aceita decimal, sem converter.
+    if requested_unit_code in {"kg", "litro"}:
+        try:
+            quantity_value = float(quantity_raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Quantidade inválida") from exc
+        if quantity_value <= 0:
+            raise ValueError("Quantidade inválida")
+        return round(quantity_value, 6), requested_unit_code
 
     if canonical_unit == "m":
         try:
@@ -1486,6 +1519,10 @@ def retirar_multipla_mobile(current_user: Usuario):
                     requested_unit=requested_unit,
                     original_quantity=float(quantidade),
                 )
+            # 17/12/2026 (app 2.11.3): kg/L digitado direto na fila do app vira saída fracionada, como no site.
+            fracao_item = _fracao_direta_payload(requested_unit, quantidade_operacao)
+            if fracao_item:
+                obs_final = _nota_fracao_direta(obs_final, quantidade=quantidade_operacao, unidade=requested_unit)
 
             is_tool_item = inventory_service._is_tool_item(item)
             payload_saida = MovimentoPayload(
@@ -1497,9 +1534,12 @@ def retirar_multipla_mobile(current_user: Usuario):
                 atividade_operacional=operational_context.get("atividade_operacional"),
                 ordem_servico=operational_context.get("ordem_servico"),
                 centro_custo=operational_context.get("centro_custo"),
-                em_embalagens=False if requested_unit in {"cm", "m"} else None,
+                quantidade_retirada_em_litros=fracao_item.get("quantidade_retirada_em_litros"),
+                quantidade_retirada_em_quilos=fracao_item.get("quantidade_retirada_em_quilos"),
+                em_embalagens=False if requested_unit in {"cm", "m"} or fracao_item else None,
+                modo_fracionado=bool(fracao_item),
                 tipo_custodia=tipo_custodia_item,
-                canal_saida="ferramentas" if is_tool_item else "materiais",
+                canal_saida=("ferramentas" if is_tool_item else ("fracionado" if fracao_item else "materiais")),
             )
             inventory_service.validate_exit_payload_policy(item, payload_saida)
             if is_tool_item and tipo_custodia_item != "permanente":
@@ -1556,6 +1596,9 @@ def retirar_multipla_mobile(current_user: Usuario):
             )
             if hasattr(saida, "tipo_custodia"):
                 saida.tipo_custodia = tipo_custodia_item
+            for attr_name, value in fracao_item.items():
+                if value is not None and hasattr(saida, attr_name):
+                    setattr(saida, attr_name, value)
 
             ledger_result = inventory_service.mirror_legacy_movement(
                 product_id=item.codigo_item,
@@ -2019,6 +2062,12 @@ def retirar_mobile(current_user: Usuario):
         
         quantidade_operacao = float(quantidade_resolvida or 0)
         fracao_payload: dict[str, Any] = {}
+        # 17/12/2026 (app 2.11.3): kg/L digitado direto. Vira saída fracionada aqui mesmo, sem fração nem tipo de
+        # produto, do mesmo jeito que a Saída Fracionada do site registra "5 kg" de um balde de 10 kg.
+        fracao_direta = (not usa_fracao) and requested_unit in {"kg", "litro"}
+        if fracao_direta:
+            fracao_payload = _fracao_direta_payload(requested_unit, quantidade_operacao)
+            observacao = _nota_fracao_direta(observacao, quantidade=quantidade_operacao, unidade=requested_unit)
         if usa_fracao:
             tipo_id = data.get("liquido_tipo_produto") or data.get("tipo_produto_id")
             fracao_numerador = data.get("liquido_fracao_numerador") or data.get("fracao_numerador")
@@ -2122,7 +2171,7 @@ def retirar_mobile(current_user: Usuario):
             em_embalagens = False
             quantidade_operacao = float(retirada_unidades_soltas_raw)
         
-        usa_embalagens = EmbalagemService.tem_embalagem(item) and not usa_fracao
+        usa_embalagens = EmbalagemService.tem_embalagem(item) and not usa_fracao and not fracao_direta
         saldo_atual = 0.0
         if not usa_embalagens:
             # Sistema tradicional ou fração
