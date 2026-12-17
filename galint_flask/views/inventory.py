@@ -2094,14 +2094,14 @@ def list_items():
                 "itens_sem_preco_reposicao": value_summary["missing_reposicao"],
             }
         )
-    pre_registered_counts = _build_pre_registered_counters() if can_create else {"documents": 0, "items": 0}
+    # 17/12/2026: a contagem dos pré-cadastrados saiu daqui com o botão (virou aba dos Documentos Fiscais);
+    # era uma consulta a mais em toda abertura dos Itens cadastrados, e ninguém mais lia o número nesta página.
     return render_template(
         "inventory/list.html",
         itens=itens,
         can_manage=can_manage,
         can_edit_items=can_edit_items,
         can_create=can_create,
-        pre_registered_counts=pre_registered_counts,
         category_cards=category_cards,
         selected_category=request.args.get("categoria", "").strip(),
         users_list=users_list,
@@ -4334,10 +4334,12 @@ def update_item(codigo: str):
         return redirect(url_for("inventory.edit_item_form", **redirect_kwargs))
 
     if return_to == "pre_registered":
-        redirect_kwargs = {"open_pre_registered": "1"}
+        # 17/12/2026: os pré-cadastrados saíram do modal de Itens cadastrados e viraram aba dos Documentos
+        # Fiscais; quem termina a edição volta para a aba, no mesmo documento em que estava.
+        redirect_kwargs = {}
         if pre_registered_document_number:
-            redirect_kwargs["pre_registered_document_number"] = pre_registered_document_number
-        return redirect(url_for("inventory.list_items", **redirect_kwargs))
+            redirect_kwargs["numero"] = pre_registered_document_number
+        return redirect(url_for("nf.pre_cadastrados", **redirect_kwargs))
     return redirect(url_for("inventory.list_items"))
 
 

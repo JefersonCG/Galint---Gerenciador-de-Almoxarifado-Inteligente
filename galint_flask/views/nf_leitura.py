@@ -366,7 +366,9 @@ def lancar(reading_id: int):
     for warning in launched["avisos"]:
         flash(warning, "warning")
     if novos:
-        return redirect(url_for("inventory.list_items", open_pre_registered=1, pre_registered_document_number=launched["numero"]))
+        # 17/12/2026: os pré-cadastrados viraram aba dos Documentos Fiscais (antes era um modal que esta rota
+        # mandava abrir na página de Itens cadastrados).
+        return redirect(url_for("nf.pre_cadastrados", numero=launched["numero"]))
     return redirect(url_for("nf_leitura.uploads"))  # a próxima NF a conferir
 
 

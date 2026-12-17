@@ -23,10 +23,11 @@ def test_itens_cadastrados_tabela_de_categorias():
         {"categoria": "Equipamento", "total": 7, "balance_summary_preview": [], "balance_summary_hidden": 0,
          "valor_estoque_compra_total": None, "valor_estoque_reposicao_total": None, "itens_sem_preco_compra": None},
     ]
-    html = _render("inventory/list.html", category_cards=cats, can_create=True, can_manage=True,
-                   pre_registered_counts={"documents": 2, "items": 5})
+    html = _render("inventory/list.html", category_cards=cats, can_create=True, can_manage=True)
     assert 'data-categoria-linha data-category="Ferramentas"' in html
-    assert 'id="inventory-search"' in html and 'id="zeroItemsBadge"' in html and 'id="preRegisteredButtonBadge"' in html
+    # 17/12/2026: os botões Zerados e Pré-cadastrados saíram daqui e viraram abas dos Documentos Fiscais.
+    assert 'id="inventory-search"' in html
+    assert 'id="zeroItemsBadge"' not in html and 'id="preRegisteredButtonBadge"' not in html
     assert "Clique para abrir a lista de itens e editar." not in html and "Estoque por categoria" not in html
 
 

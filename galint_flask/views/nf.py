@@ -2294,6 +2294,31 @@ def sugestoes_preco_reposicao_manual():
     return jsonify(data)
 
 
+@blueprint.get("/zerados")
+@login_required
+def zerados():
+    """Aba "Zerados" (17/12/2026, pedido do usuário: saiu de Itens cadastrados e virou aba daqui).
+
+    A página só desenha o quadro; a lista vem de /itens/api/zerados, que é quem confere a permissão de corrigir.
+    O `?busca=` vem do atalho "N ZERADOS" da busca de itens, que antes abria o modal já filtrado.
+    """
+    return render_template("nf/zerados.html")
+
+
+@blueprint.get("/pre-cadastrados")
+@login_required
+def pre_cadastrados():
+    """Aba "Pré-cadastrados" (17/12/2026): itens que entraram por um documento e ainda não têm cadastro completo.
+
+    Mesma permissão da API que alimenta a página (administrador ou supervisor): quem não pode ver não entra.
+    `?numero=` vem de quem volta da edição do item ou do lançamento de uma NF, para já abrir naquele documento.
+    """
+    from .inventory import _require_admin_or_supervisor
+
+    _require_admin_or_supervisor()
+    return render_template("nf/pre_cadastrados.html", numero=(request.args.get("numero") or "").strip())
+
+
 @blueprint.get("/")
 @login_required
 def nf_index():

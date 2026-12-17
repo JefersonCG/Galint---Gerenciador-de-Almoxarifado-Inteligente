@@ -1,0 +1,126 @@
+/* Abas Zerados e Pré-cadastrados dos Documentos Fiscais (17/12/2026, pedido do usuário: os botões Projeção,
+   Zerados e Pré-cadastrados saíram dos Itens cadastrados e viraram abas aqui).
+
+   Os dois eram modais escuros dentro da página de Itens (templates/inventory/list.html). Como agora são página,
+   o estilo foi refeito nas cores do site (--gf-*): o CSS antigo pintava texto claro sobre fundo escuro e, solto
+   na página, ficaria ilegível. O que era do modal em si (fundo, cabeçalho, rodapé, botão fechar) não veio. */
+
+/* ---------- Zerados ---------- */
+#zeroItemsPage .zero-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--gf-panel-line); }
+#zeroItemsPage .zero-thumb { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #fff; }
+#zeroItemsPage .zero-thumb--empty { display: flex; align-items: center; justify-content: center; background: var(--gf-soft); }
+#zeroItemsPage .zero-name { font-weight: 700; text-align: left; background: none; border: 0; padding: 0; color: inherit; }
+#zeroItemsPage .zero-meta { font-size: 0.78rem; color: var(--gf-muted); }
+#zeroItemsPage .zero-chip { display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--gf-soft); margin: 2px 4px 0 0; white-space: nowrap; }
+#zeroItemsPage .zero-chip--dobro { background: rgba(220, 38, 38, 0.14); color: #dc2626; }
+#zeroItemsPage .zero-chip--feito { background: rgba(22, 163, 74, 0.16); color: #15803d; }
+#zeroItemsPage .zero-row--feito { opacity: 0.7; }
+#zeroItemsPage .zero-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+#zeroItemsPage .zero-saldo { font-weight: 800; min-width: 64px; text-align: right; }
+#zeroItemsPage .zero-saldo--neg { color: #dc2626; }
+#zeroItemsPage .zero-count { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; padding: 2px 0; }
+#zeroItemsPage .zero-count input { width: 92px; }
+#zeroItemsPage .zero-count-label { font-size: 0.8rem; font-weight: 700; }
+#zeroItemsPage .zero-count-erro { width: 100%; text-align: right; color: #dc2626; font-size: 0.78rem; font-weight: 700; }
+@media (max-width: 576px) {
+    #zeroItemsPage .zero-row { grid-template-columns: 44px minmax(0, 1fr); }
+    #zeroItemsPage .zero-actions { grid-column: 1 / -1; justify-content: flex-start; }
+    #zeroItemsPage .zero-count { justify-content: flex-start; }
+    #zeroItemsPage .zero-count-erro { text-align: left; }
+}
+
+/* ---------- Pré-cadastrados ---------- */
+.pre-registered-results { display: grid; gap: 10px; margin-top: 10px; }
+
+.pre-registered-document {
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 6px;
+    background: var(--gf-panel);
+    overflow: hidden;
+}
+
+.pre-registered-document.is-expanded { border-color: var(--gf-accent); }
+
+.pre-registered-document-toggle {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    padding: 10px 14px;
+}
+
+.pre-registered-document-toggle:hover { background: var(--gf-soft); }
+.pre-registered-document-toggle:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: -2px; }
+
+.pre-registered-document-head { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.pre-registered-document-head-main { min-width: 0; }
+.pre-registered-document-head-side { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+.pre-registered-document-chevron { color: var(--gf-muted); font-size: 1rem; transition: transform 0.2s ease; }
+.pre-registered-document.is-expanded .pre-registered-document-chevron { transform: rotate(180deg); }
+
+.pre-registered-document-body { padding: 0 14px 12px; border-top: 1px solid var(--gf-panel-line); }
+.pre-registered-document-items { display: grid; gap: 10px; }
+
+.pre-registered-document-count {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--gf-soft);
+    border: 1px solid var(--gf-panel-line);
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.pre-registered-card {
+    width: 100%;
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 6px;
+    background: var(--gf-soft);
+    color: inherit;
+    padding: 10px 12px;
+    text-align: left;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pre-registered-card:hover { border-color: var(--gf-accent); }
+.pre-registered-card:focus-visible { outline: 2px solid var(--gf-accent); outline-offset: -2px; }
+
+.pre-registered-card.is-selected {
+    border-color: var(--gf-accent);
+    background: var(--gf-panel);
+    box-shadow: inset 0 0 0 1px var(--gf-accent);
+}
+
+.pre-registered-card-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.pre-registered-card-title { font-weight: 700; }
+
+.pre-registered-card-meta {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.pre-registered-meta-box {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 8px;
+    border: 1px solid var(--gf-panel-line);
+    border-radius: 4px;
+    background: var(--gf-panel);
+}
+
+.pre-registered-meta-label { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; color: var(--gf-muted); }
+.pre-registered-meta-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pre-registered-meta-value--stock { color: var(--gf-muted); }
+.pre-registered-meta-value--incoming { color: #15803d; }
+
+@media (max-width: 991.98px) {
+    .pre-registered-document-head { flex-direction: column; align-items: stretch; }
+    .pre-registered-document-head-side { justify-content: space-between; }
+    .pre-registered-card-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

@@ -801,6 +801,10 @@
     }
 </style>
 <div class="projection-shell gf">
+    {# 17/12/2026, pedido do usuário: a Projeção saiu do alto de "Itens cadastrados" e virou aba dos Documentos
+       Fiscais. A barra de cima é a navegação entre as abas; a de baixo são as seções desta página. #}
+    {% from 'nf/_abas.html' import nf_abas with context %}
+    {{ nf_abas('projecao') }}
     {# 03/12/2026, pedido do usuário: "o mesmo estilo na página de projeção. zere a verbosidade, formulários mais compactos,
        divisões de cards mais organizadas e homogêneas, otimizando os espaços, e acabando com o excesso de rolagem da
        página". Três abas (Projeção, Carrinho, Resumos salvos) no lugar das seções empilhadas; filtros numa linha;

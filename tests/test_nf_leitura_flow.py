@@ -17,7 +17,7 @@ from sqlalchemy.ext.compiler import compiles
 
 from galint_flask.extensions import db
 from galint_flask.models import DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem, Item, NFItemVinculo, NFLeitura, Usuario
-from galint_flask.views import inventory, nf_leitura
+from galint_flask.views import inventory, nf, nf_leitura
 from tests.danfe_sample import ACCESS_KEY, SUPPLIER_CNPJ, build_danfe_pdf
 
 
@@ -62,6 +62,9 @@ def client(tmp_path, monkeypatch):
         manager.request_loader(lambda request: db.session.get(Usuario, "9001"))
         app.register_blueprint(inventory.blueprint)
         app.register_blueprint(nf_leitura.blueprint)
+        # 17/12/2026: lançar uma NF com itens novos leva para a aba Pré-cadastrados dos Documentos Fiscais
+        # (antes era um modal na página de Itens), então o blueprint das notas precisa existir aqui.
+        app.register_blueprint(nf.blueprint)
         client = app.test_client()
         yield client
         db.session.remove()
@@ -143,7 +146,8 @@ def test_launch_sends_new_items_to_pre_registration(client):
     response = client.post(f"/nf/leitura/{reading.id}/lancar", data=_launch_form(reading, {"acao_4": "outro", "outro_4": "FITA001", "incluir_6": ""}))
 
     assert response.status_code == 302
-    assert "open_pre_registered=1" in response.headers["Location"] and "pre_registered_document_number=12345" in response.headers["Location"]
+    # 17/12/2026: os pré-cadastrados viraram aba dos Documentos Fiscais (antes, modal na página de Itens).
+    assert response.headers["Location"].endswith("/nf/pre-cadastrados?numero=12345")
     with client.session_transaction() as session:
         messages = [message for _, message in session.get("_flashes", [])]
     assert "NF 12345 lançada: 3 item(ns) novo(s) no pré-cadastro e 2 com entrada no estoque." in messages, messages

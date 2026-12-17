@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{# Aba "Pré-cadastrados" (17/12/2026, pedido do usuário: "remova dos itens cadastrados os botões Projeção,
+   Zerados e Pré-cadastrados e os coloque em Documentos Fiscais; se tornaram abas").
+
+   Era o modal "Pré-cadastrados por NF" dentro de Itens cadastrados. Os itens que entraram por um documento e
+   ainda não têm cadastro completo: FINALIZAR abre a edição do item; SALVAR DIRETO grava sem sair daqui. #}
+{% block title %}Pré-cadastrados{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/galint-form.css', v='20261125') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/nf-itens.css', v='20261217') }}">
+{% endblock %}
+{% block page_header %}{% endblock %}
+{% block content %}
+{% from 'nf/_abas.html' import nf_abas with context %}
+<div class="gf-page gf">
+    {{ nf_abas('pre-cadastrados') }}
+
+    <div class="gf-panel" id="pre-cadastrados" data-api="{{ url_for('inventory.pre_registered_items_api') }}">
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <input class="form-control form-control-sm flex-grow-1" id="pre-registered-nf-number"
+                   value="{{ numero or '' }}" placeholder="NÚMERO DO DOCUMENTO" autocomplete="off" style="max-width: 360px;">
+            <button class="btn btn-outline-secondary btn-sm" type="button" id="pre-registered-search-btn" title="Atualizar">
+                <i class="bi bi-arrow-clockwise"></i>
+            </button>
+            <span class="badge rounded-pill text-bg-warning d-none" id="pre-registered-count"></span>
+            <div class="ms-auto d-flex gap-2">
+                <button class="btn btn-outline-success btn-sm" type="button" id="pre-registered-save-direct-btn" disabled>SALVAR DIRETO</button>
+                <button class="btn btn-success btn-sm" type="button" id="pre-registered-finish-btn" disabled>FINALIZAR CADASTRO</button>
+            </div>
+        </div>
+        <div class="pre-registered-doc-summary d-none mt-2" id="pre-registered-doc-summary"></div>
+        <div class="form-text mt-3" id="pre-registered-status"></div>
+        <div class="pre-registered-results" id="pre-registered-results"></div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script src="{{ url_for('static', filename='js/pre-cadastrados.js', v='20261217') }}" defer></script>
+{% endblock %}

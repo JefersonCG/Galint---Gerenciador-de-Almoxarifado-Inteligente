@@ -10,7 +10,7 @@ from flask import Flask
 from flask_login import LoginManager
 
 from galint_flask.services.inventory import inventory_service
-from galint_flask.views import inventory
+from galint_flask.views import inventory, nf
 
 ANTIGO = "7891040104086"
 NOVO = "2000000000015"
@@ -39,6 +39,8 @@ def _make_client(monkeypatch, *, admin=True, change_error=None, update_ok=False,
     user = _User(admin=admin)
     manager.request_loader(lambda request: user)
     app.register_blueprint(inventory.blueprint)
+    # 17/12/2026: terminar a edição de um pré-cadastrado volta para a aba dos Documentos Fiscais.
+    app.register_blueprint(nf.blueprint)
     monkeypatch.setattr(inventory, "_require_admin_or_supervisor", lambda: None)
 
     calls = {"change": [], "update": [], "finalize": []}
@@ -154,7 +156,8 @@ def test_salvar_de_pre_cadastro_finaliza_e_volta_para_a_lista(monkeypatch):
 
     assert client.calls["finalize"] == [ANTIGO]  # finalizou o pré-cadastro
     assert response.status_code == 302
-    assert "open_pre_registered" in response.headers["Location"]
+    # 17/12/2026: volta para a aba Pré-cadastrados dos Documentos Fiscais, no mesmo documento.
+    assert response.headers["Location"].endswith("/nf/pre-cadastrados?numero=187932")
 
 
 def test_only_admin_changes_the_code(monkeypatch):

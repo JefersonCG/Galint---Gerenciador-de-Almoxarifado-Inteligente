@@ -6,6 +6,8 @@
 {% macro nf_abas(ativa, acoes='') -%}
 {%- set admin = current_user is defined and current_user.is_authenticated and current_user.is_admin -%}
 {%- set visita = visita_de_cortesia|default(false) -%}
+{%- set admin_ou_supervisor = admin or (current_user is defined and current_user.is_authenticated and
+    ('supervisor' in (current_user.setor or '')|lower or 'supervisor' in (current_user.cargo or '')|lower)) -%}
 <nav class="gf-tabs" aria-label="Notas fiscais">
     {% if endpoint_exists('nf_leitura.index') and (ativa == 'leitura' or admin) %}
     <a class="{{ 'active' if ativa == 'leitura' else '' }}" href="{{ url_for('nf_leitura.index') }}"><i class="bi bi-upc-scan me-1"></i>Ler NF</a>
@@ -16,6 +18,20 @@
     {% if endpoint_exists('nf_leitura.uploads') and (ativa == 'uploads' or admin or visita) %}
     {% set pendentes = nf_uploads_pendentes() if nf_uploads_pendentes is defined else 0 %}
     <a class="{{ 'active' if ativa == 'uploads' else '' }}" href="{{ url_for('nf_leitura.uploads') }}"><i class="bi bi-cloud-arrow-up me-1"></i>Uploads NFs{% if pendentes %} <span class="badge rounded-pill text-bg-warning">{{ pendentes }}</span>{% endif %}</a>
+    {% endif %}
+    {# 17/12/2026, pedido do usuário: os botões Projeção, Zerados e Pré-cadastrados saíram do alto de "Itens
+       cadastrados" e viraram abas aqui. Pré-cadastrados é por documento, e as outras duas dizem o que comprar:
+       o lugar delas é junto das notas. A visita do Upload NF não vê nenhuma das três. #}
+    {% if not visita %}
+    {% if endpoint_exists('nf.zerados') %}
+    <a class="{{ 'active' if ativa == 'zerados' else '' }}" href="{{ url_for('nf.zerados') }}"><i class="bi bi-exclamation-octagon me-1"></i>Zerados</a>
+    {% endif %}
+    {% if endpoint_exists('nf.pre_cadastrados') and admin_ou_supervisor %}
+    <a class="{{ 'active' if ativa == 'pre-cadastrados' else '' }}" href="{{ url_for('nf.pre_cadastrados') }}"><i class="bi bi-pencil-square me-1"></i>Pré-cadastrados</a>
+    {% endif %}
+    {% if endpoint_exists('inventory.purchase_projection_page') %}
+    <a class="{{ 'active' if ativa == 'projecao' else '' }}" href="{{ url_for('inventory.purchase_projection_page') }}"><i class="bi bi-graph-up-arrow me-1"></i>Projeção</a>
+    {% endif %}
     {% endif %}
     {% if acoes %}<div class="gf-tabs-end">{{ acoes }}</div>{% endif %}
 </nav>
