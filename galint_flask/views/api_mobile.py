@@ -5071,6 +5071,57 @@ def mobile_item_foto(current_user: Usuario, codigo: str):
     }), 200
 
 
+# ---------- Os números da foto quando o código de barras não sai (17/12/2026) ----------
+# Pedido do usuário, com o print do app: "Nenhum código lido" numa NF com o código de barras cortado e a chave
+# de acesso legível logo abaixo — "se estivesse ligado e reconhecido os números e feito a pesquisa para
+# identificar por OCR não teríamos tantos problemas". O Tesseract já está no servidor (Ler NF); o app manda a
+# foto e recebe a chave da NF e/ou o código do item.
+@blueprint.post("/codigo/foto")
+@token_required
+def mobile_codigo_por_foto(current_user: Usuario):
+    from ..services import codigo_por_foto, nf_ocr
+
+    foto = request.files.get("foto")
+    dados = foto.read() if foto is not None else b""
+    if not dados:
+        return jsonify({"success": False, "message": "FALTA A FOTO."}), 400
+    # "chave" na tela de Entrada de NF, "codigo" na tela de estoque: assim a leitura para no que interessa e a
+    # resposta não demora à toa no celular.
+    alvo = (request.form.get("alvo") or "tudo").strip().lower()
+    if alvo not in {"chave", "codigo", "tudo"}:
+        alvo = "tudo"
+    try:
+        lido = codigo_por_foto.ler_codigos(dados, alvo=alvo)
+    except nf_ocr.OcrUnavailableError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 503
+    except ValueError as erro:
+        return jsonify({"success": False, "message": str(erro)}), 400
+    except Exception:
+        current_app.logger.exception("falha ao ler os números da foto")
+        return jsonify({"success": False, "message": "NÃO FOI POSSÍVEL LER A FOTO."}), 500
+
+    chave = lido.get("chave")
+    codigos = lido.get("codigos") or []
+    # O código do item só serve se existir no estoque: a foto de uma NF tem vários números com cara de EAN.
+    encontrado = None
+    for codigo in codigos:
+        item = _find_item_by_barcode(codigo)
+        if item is not None:
+            encontrado = {"codigo": item.codigo_item, "descricao": item.descricao}
+            break
+    if not chave and encontrado is None:
+        return jsonify({
+            "success": False,
+            "message": "NÃO DEU PARA LER OS NÚMEROS. APROXIME E SEGURE FIRME." if not codigos
+            else "OS NÚMEROS LIDOS NÃO SÃO DE NENHUM ITEM NEM DE NF.",
+        }), 404
+    return jsonify({
+        "success": True,
+        "data": {"chave": chave, "codigo": (encontrado or {}).get("codigo"),
+                 "descricao": (encontrado or {}).get("descricao"), "candidatos": codigos[:5]},
+    }), 200
+
+
 # ---------- Cartão em imagem para o WhatsApp (app 2.9.1, 02/12/2026) ----------
 # Pedido do usuário: "gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp ... e não texto"; até 4
 # itens com foto, acima disso só a lista. O desenho é services/cartao_movimento.py (o mesmo do site e dos Avisos).
