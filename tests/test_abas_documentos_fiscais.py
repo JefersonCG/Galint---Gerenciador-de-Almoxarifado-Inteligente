@@ -268,7 +268,9 @@ function elemento(nome, atributos) {
     querySelector() { return elemento('div', {}); },
     querySelectorAll(sel) { return (sel && sel.indexOf('[data-zero-opcao]') >= 0) ? opcoes : []; },
     closest() { return null; },
-    focus() {}
+    focus() {},
+    clicar() { (this.ouvintes.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, target: this })); },
+    digitar(texto) { this.value = texto; (this.ouvintes.input || []).forEach((fn) => fn({ target: this })); }
   };
   return el;
 }
@@ -298,18 +300,22 @@ globalThis.fetch = function (endereco) {
 __SCRIPT__
 // ----- fim -----
 
+let extra = null;
 setTimeout(() => setTimeout(() => {
+  __ACOES__
   console.log(JSON.stringify({
     lista: porId['__LISTA__'].innerHTML,
     filhos: porId['__LISTA__'].filhos.length,
-    fetch: registro.fetch
+    fetch: registro.fetch,
+    extra: extra
   }));
   process.exit(0);
 }, 0), 0);
 """
 
 
-def _rodar_script(tmp_path: Path, script: str, ids: list[str], lista: str, respostas: dict, dataset: str = "") -> dict:
+def _rodar_script(tmp_path: Path, script: str, ids: list[str], lista: str, respostas: dict, dataset: str = "",
+                  acoes: str = "") -> dict:
     import json
     import subprocess
 
@@ -320,6 +326,7 @@ def _rodar_script(tmp_path: Path, script: str, ids: list[str], lista: str, respo
         _HARNESS.replace("__RESPOSTAS__", json.dumps(respostas, ensure_ascii=False))
         .replace("__IDS__", json.dumps(ids))
         .replace("__DATASET__", dataset)
+        .replace("__ACOES__", acoes)
         .replace("__LISTA__", lista)
         .replace("__SCRIPT__", (RAIZ / "galint_flask" / "static" / "js" / script).read_text(encoding="utf-8"))
     )
@@ -366,3 +373,69 @@ def test_o_estilo_do_modal_escuro_nao_vazou_para_os_modais_do_site():
     assert seletores, "o arquivo de estilo está vazio"
     for seletor in seletores:
         assert "pre-registered" in seletor or "zeroItemsPage" in seletor, f"seletor solto: {seletor.strip()}"
+
+
+# ---------------------------------------------------------------- o clique nas opções precisa responder
+
+# 17/12/2026, print do usuário com setas para os quatro botões do topo: "ao clicar nada ocorrer!". A busca
+# estava com "ÔNIBUS" — palavra que não é item nenhum do sistema (conferido no banco: zero itens). A lista
+# ficava vazia com um "NENHUM ITEM." mudo, e os cliques nas opções não mudavam nada visível.
+
+_IDS_ZERADOS = ["zeroItemsPage", "zeroItemsList", "zeroItemsStatus", "zeroItemsSearch", "zeroEmbFixAll", "zeroItemsBadge"]
+_DATASET_ZERADOS = "porId['zeroItemsPage'].dataset.editar = '/itens/__CODIGO__/editar';"
+
+
+def test_busca_sem_resultado_diz_o_motivo_e_oferece_limpar(tmp_path):
+    resultado = _rodar_script(
+        tmp_path, "itens-zerados.js", _IDS_ZERADOS, "zeroItemsList",
+        {"/itens/api/zerados": ZERADOS}, dataset=_DATASET_ZERADOS,
+        acoes="""
+        porId['zeroItemsSearch'].digitar('ÔNIBUS');
+        extra = { vazio: porId['zeroItemsList'].innerHTML, status: porId['zeroItemsStatus'].textContent };
+        """,
+    )
+
+    assert "ÔNIBUS" in resultado["extra"]["vazio"], "o aviso não diz o que foi procurado"
+    assert "LIMPAR BUSCA" in resultado["extra"]["vazio"]
+    assert resultado["extra"]["status"] == "0 DE 2", "a linha de cima precisa dizer quantos itens estão na tela"
+
+
+def test_limpar_busca_traz_a_lista_de_volta(tmp_path):
+    resultado = _rodar_script(
+        tmp_path, "itens-zerados.js", _IDS_ZERADOS, "zeroItemsList",
+        {"/itens/api/zerados": ZERADOS}, dataset=_DATASET_ZERADOS,
+        acoes="""
+        porId['zeroItemsSearch'].digitar('ÔNIBUS');
+        const alvo = { dataset: { zeroLimpar: '' }, closest(sel) { return sel === '[data-zero-limpar]' ? alvo : null; } };
+        (porId['zeroItemsList'].ouvintes.click || []).forEach((fn) => fn({ target: alvo }));
+        extra = { valor: porId['zeroItemsSearch'].value, lista: porId['zeroItemsList'].innerHTML };
+        """,
+    )
+
+    assert resultado["extra"]["valor"] == ""
+    assert "FITA ISOLANTE 19MM 20M" in resultado["extra"]["lista"]
+
+
+def test_cada_clique_nas_opcoes_muda_a_lista(tmp_path):
+    resultado = _rodar_script(
+        tmp_path, "itens-zerados.js", _IDS_ZERADOS, "zeroItemsList",
+        {"/itens/api/zerados": ZERADOS}, dataset=_DATASET_ZERADOS,
+        acoes="""
+        const nomes = () => (porId['zeroItemsList'].innerHTML.match(/data-zero-open="([^"]+)"/g) || []).join(',');
+        const tudo = nomes();
+        opcoes[3].clicar();            // desliga ZERADOS
+        const semZerados = nomes();
+        opcoes[0].clicar();            // desliga CORRIGIR: sobra nada
+        const semNada = porId['zeroItemsList'].innerHTML;
+        opcoes[3].clicar();            // liga ZERADOS de novo
+        extra = { tudo, semZerados, semNada, voltou: nomes(), status: porId['zeroItemsStatus'].textContent };
+        """,
+    )
+
+    extra = resultado["extra"]
+    assert "FITA001" in extra["tudo"] and "LAMP220" in extra["tudo"]
+    assert "FITA001" not in extra["semZerados"], "desligar ZERADOS não tirou o item zerado"
+    assert "LAMP220" in extra["semZerados"]
+    assert "NENHUM DOS 2 ITENS ESTÁ NAS OPÇÕES LIGADAS" in extra["semNada"], "lista vazia por filtro, sem dizer"
+    assert "FITA001" in extra["voltou"], "religar a opção não trouxe o item de volta"
+    assert extra["status"] == "1 DE 2"

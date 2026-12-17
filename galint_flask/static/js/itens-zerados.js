@@ -343,6 +343,20 @@
             </div>`;
     };
 
+    // Por que a lista está vazia: a busca não achou nada, as opções do topo estão desligadas, ou não há mais
+    // nada a resolver. Sem isso, clicar nas opções com a busca sem resultado parecia não fazer nada.
+    const vazioHtml = (total, termo) => {
+        if (termo) {
+            return `<div class="text-muted small py-3">NENHUM ITEM COM "${escapeHtml(String(searchEl?.value || '').trim().toUpperCase())}"`
+                + `${total ? ` ENTRE OS ${total} DESTA LISTA` : ''}. `
+                + '<button type="button" class="btn btn-sm btn-link p-0 align-baseline" data-zero-limpar>LIMPAR BUSCA</button></div>';
+        }
+        if (total && state.ligadas.size < opcoes.length) {
+            return `<div class="text-muted small py-3">NENHUM DOS ${total} ITENS ESTÁ NAS OPÇÕES LIGADAS.</div>`;
+        }
+        return '<div class="text-muted small py-3">NENHUM ITEM.</div>';
+    };
+
     const render = () => {
         const data = state.data || {};
         const todos = juntar();
@@ -367,7 +381,13 @@
             if (!acoes.size) return state.feitos.has(m.codigo);
             return Array.from(acoes).some((a) => state.ligadas.has(a));
         });
-        listEl.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<div class="text-muted small py-3">NENHUM ITEM.</div>';
+        // 17/12/2026, print do usuário (busca "ÔNIBUS", que não é item nenhum do sistema): a lista ficava vazia
+        // e clicar nas opções do topo "não fazia nada" — o aviso era um "NENHUM ITEM." mudo. Agora ele diz o
+        // motivo e a linha de cima mostra quantos itens estão na tela, então todo clique tem resposta.
+        listEl.innerHTML = rows.length ? rows.map(rowHtml).join('') : vazioHtml(todos.length, term);
+        if (!data.conferir_calculando) {
+            statusEl.textContent = todos.length ? `${rows.length} DE ${todos.length}` : '';
+        }
         listEl.querySelectorAll('img.zero-thumb').forEach((img) => img.addEventListener('error', () => {
             img.replaceWith(Object.assign(document.createElement('div'), { className: 'zero-thumb zero-thumb--empty', innerHTML: '<i class="bi bi-box"></i>' }));
         }));
@@ -408,6 +428,13 @@
     });
 
     listEl.addEventListener('click', async (event) => {
+        const limpar = event.target.closest('[data-zero-limpar]');
+        if (limpar) {
+            if (searchEl) searchEl.value = '';
+            render();
+            searchEl?.focus();
+            return;
+        }
         const open = event.target.closest('[data-zero-open]');
         if (open) {
             window.location.href = EDITAR.replace('__CODIGO__', encodeURIComponent(String(open.dataset.zeroOpen)));
