@@ -5972,7 +5972,7 @@ Conversão: 1 saco = 20 quilos</div>
     const fotoAssistentePreviewBox = document.getElementById('foto-assistente-preview-box');
     const fotoAssistentePreview = document.getElementById('foto-assistente-preview');
     const isExistingItem = {{ 'true' if item else 'false' }};
-    const currentItemPhotoPath = {{ (form_item.foto_path if form_item and form_item.foto_path else '')|tojson }};
+    let currentItemPhotoPath = {{ (form_item.foto_path if form_item and form_item.foto_path else '')|tojson }};
     let fotoClipboardMonitorId = null;
     let lastAutoFilledFotoUrl = '';
 
@@ -6028,6 +6028,30 @@ Conversão: 1 saco = 20 quilos</div>
         return `${window.location.origin}${getScriptRoot()}/static/${normalized}?v=${Date.now()}`;
     };
 
+    // 17/12/2026, CAPA DE CHUVA AMARELA GG: a foto por link era gravada, mas o editor só a mostrava depois de
+    // um window.location.reload() de 800 ms — quem fechava o modal, salvava o cadastro ou estava com o servidor
+    // lento continuava vendo "Sem foto" e achava que o link tinha se perdido. Agora a foto entra na tela na hora,
+    // sem recarregar e sem descartar o que já foi digitado.
+    const pintarFotoNoEditor = (fotoPath) => {
+        const src = buildStaticItemPhotoUrl(fotoPath);
+        if (!src) {
+            return false;
+        }
+        const stage = document.querySelector('.identification-media-stage');
+        if (stage) {
+            let img = stage.querySelector('img');
+            if (!img) {
+                stage.innerHTML = '';
+                img = document.createElement('img');
+                img.alt = 'Foto atual';
+                stage.appendChild(img);
+            }
+            img.src = src;
+        }
+        currentItemPhotoPath = fotoPath;
+        return true;
+    };
+
     const setFotoAssistentePreview = (fotoPath) => {
         if (!fotoAssistentePreview || !fotoAssistentePreviewBox) {
             return;
@@ -6071,7 +6095,9 @@ Conversão: 1 saco = 20 quilos</div>
         if (!confirmFotoUrl) {
             return;
         }
-        const hasUrl = isLikelyImageUrl(String(inputFotoUrl?.value || '').trim());
+        // O botão só trava sem link e sem código. Antes ele também travava quando o endereço "não parecia"
+        // imagem, e o clique não fazia nada nem dizia por quê; agora quem recusa é o servidor, com o motivo.
+        const hasUrl = Boolean(String(inputFotoUrl?.value || '').trim());
         const hasCodigo = Boolean(String(codigoInput?.value || '').trim());
         confirmFotoUrl.disabled = !(hasUrl && hasCodigo);
     };
@@ -6088,7 +6114,7 @@ Conversão: 1 saco = 20 quilos</div>
         showFotoRemotePreview(normalized);
         syncFotoApplyButton();
         if (announce && changed) {
-            setFotoUrlFeedback('Link copiado detectado e inserido automaticamente.', 'success');
+            setFotoUrlFeedback('LINK COLADO.', 'success');
         }
         return changed;
     };
@@ -6134,7 +6160,7 @@ Conversão: 1 saco = 20 quilos</div>
     const openExternalImageSearch = (provider) => {
         const query = String(fotoSearchQueryInput?.value || '').trim();
         if (!query) {
-            setFotoUrlFeedback('Informe um termo de busca antes de abrir o buscador.', 'warning');
+            setFotoUrlFeedback('INFORME O TERMO DE BUSCA.', 'warning');
             return;
         }
         const url = provider === 'bing'
@@ -6204,14 +6230,14 @@ Conversão: 1 saco = 20 quilos</div>
         fotoCopyQueryBtn.addEventListener('click', async () => {
             const query = String(fotoSearchQueryInput?.value || '').trim();
             if (!query) {
-                setFotoUrlFeedback('Nao ha termo de busca para copiar.', 'warning');
+                setFotoUrlFeedback('NÃO HÁ TERMO PARA COPIAR.', 'warning');
                 return;
             }
             try {
                 await navigator.clipboard.writeText(query);
-                setFotoUrlFeedback('Termo copiado para a area de transferencia.', 'success');
+                setFotoUrlFeedback('TERMO COPIADO.', 'success');
             } catch (_) {
-                setFotoUrlFeedback('Nao foi possivel copiar automaticamente. Copie manualmente o termo exibido.', 'warning');
+                setFotoUrlFeedback('COPIE O TERMO À MÃO.', 'warning');
             }
         });
     }
@@ -6248,18 +6274,18 @@ Conversão: 1 saco = 20 quilos</div>
         confirmFotoUrl.addEventListener('click', async () => {
             const imageUrl = String(inputFotoUrl?.value || '').trim();
             if (!imageUrl) {
-                setFotoUrlFeedback('Informe a URL da imagem.', 'warning');
+                setFotoUrlFeedback('COLE O LINK DA IMAGEM.', 'warning');
                 return;
             }
             const codigo = String(codigoInput?.value || '').trim();
             if (!codigo) {
-                setFotoUrlFeedback('Informe o codigo do item antes de aplicar a foto por link.', 'danger');
+                setFotoUrlFeedback('INFORME O CÓDIGO DO ITEM.', 'danger');
                 return;
             }
             if (!isExistingItem) {
                 setFotoUrlPendingState(imageUrl);
                 showFotoRemotePreview(imageUrl);
-                setFotoUrlFeedback('Foto por link vinculada ao cadastro. Ela sera baixada quando voce salvar o novo item.', 'success');
+                setFotoUrlFeedback('FOTO GUARDADA. ELA ENTRA QUANDO VOCÊ SALVAR O ITEM.', 'success');
                 setTimeout(() => modalFotoUrl?.hide(), 700);
                 return;
             }
@@ -6281,13 +6307,27 @@ Conversão: 1 saco = 20 quilos</div>
                     credentials: 'same-origin'
                 });
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok || data.success === false) {
-                    throw new Error(data.message || `Erro ${response.status}`);
+                // Sessão caída devolve a tela de entrada (HTML) com HTTP 200: sem esta conferência o sistema
+                // dizia "foto aplicada" e recarregava a página sem foto nenhuma.
+                if (!response.ok || data.success !== true) {
+                    throw new Error(
+                        data.message
+                        || (response.redirected ? 'A SESSÃO CAIU. ENTRE DE NOVO.' : `ERRO ${response.status}.`)
+                    );
                 }
-                setFotoUrlFeedback('Foto aplicada com sucesso. Atualizando...', 'success');
-                setTimeout(() => window.location.reload(), 800);
+                const fotoPath = String(data.foto_path || '').trim();
+                if (pintarFotoNoEditor(fotoPath)) {
+                    setFotoAssistentePreview(fotoPath);
+                    resetFotoRemotePreview();
+                    setFotoUrlPendingState('');
+                    setFotoUrlFeedback('FOTO APLICADA.', 'success');
+                    setTimeout(() => modalFotoUrl?.hide(), 600);
+                } else {
+                    setFotoUrlFeedback('FOTO APLICADA. ATUALIZANDO...', 'success');
+                    setTimeout(() => window.location.reload(), 800);
+                }
             } catch (err) {
-                setFotoUrlFeedback(err?.message || 'Falha ao aplicar a foto.', 'danger');
+                setFotoUrlFeedback(err?.message || 'NÃO FOI POSSÍVEL APLICAR A FOTO.', 'danger');
             } finally {
                 confirmFotoUrl.textContent = 'Aplicar imagem';
                 syncFotoApplyButton();

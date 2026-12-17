@@ -50,19 +50,19 @@ class ItemFotoService:
     def _ensure_url_safe(image_url: str) -> None:
         parsed = urlparse(image_url)
         if parsed.scheme not in {"http", "https"}:
-            raise ValueError("URL inválida. Use http ou https.")
+            raise ValueError("O LINK PRECISA COMEÇAR COM HTTP OU HTTPS.")
         if not parsed.netloc or ItemFotoService._is_private_host(parsed.hostname or ""):
-            raise ValueError("URL bloqueada por segurança. Use um host público.")
+            raise ValueError("ESSE LINK NÃO É DE UM SITE PÚBLICO.")
 
     @staticmethod
     def _process_image_bytes(raw_bytes: bytes, codigo_item: str) -> str:
         if not raw_bytes:
-            raise ValueError("Imagem vazia ou inválida")
+            raise ValueError("O LINK NÃO TROUXE NENHUMA IMAGEM.")
 
         try:
             image = Image.open(BytesIO(raw_bytes))
         except Exception as exc:
-            raise ValueError("Arquivo não reconhecido como imagem") from exc
+            raise ValueError("O ARQUIVO DESSE LINK NÃO É UMA IMAGEM.") from exc
 
         image = ImageOps.exif_transpose(image)
 
@@ -124,11 +124,20 @@ class ItemFotoService:
     def download_foto_from_url(image_url: str, codigo_item: str) -> str:
         """Baixa imagem de uma URL, comprime e salva no padrão do sistema."""
         if not image_url:
-            raise ValueError("URL da imagem não informada")
+            raise ValueError("NENHUM LINK DE IMAGEM FOI INFORMADO.")
 
         ItemFotoService._ensure_url_safe(image_url)
 
-        headers = {"User-Agent": "GALINT/1.0 (+https://galint.local)"}
+        # 17/12/2026: com o User-Agent antigo ("GALINT/1.0") boa parte das lojas devolvia HTTP 403 e a foto
+        # não vinha. O navegador do usuário baixa a mesma imagem pública sem problema; o servidor se apresenta
+        # do mesmo jeito.
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        }
         try:
             response = requests.get(
                 image_url,
@@ -137,14 +146,14 @@ class ItemFotoService:
                 headers=headers,
             )
         except Exception as exc:
-            raise ValueError("Não foi possível baixar a imagem") from exc
+            raise ValueError("O SITE DA IMAGEM NÃO RESPONDEU.") from exc
 
         if response.status_code >= 400:
-            raise ValueError(f"Falha ao baixar imagem (HTTP {response.status_code})")
+            raise ValueError(f"O SITE NÃO ENTREGOU A IMAGEM (HTTP {response.status_code}).")
 
         content_type = (response.headers.get("Content-Type") or "").lower()
         if content_type and not content_type.startswith("image/"):
-            raise ValueError("URL não aponta para uma imagem válida")
+            raise ValueError("ESSE LINK ABRE UMA PÁGINA, NÃO UMA IMAGEM. COPIE O ENDEREÇO DA IMAGEM.")
 
         max_bytes = int(ItemFotoService.DOWNLOAD_MAX_MB * 1024 * 1024)
         data = BytesIO()
@@ -154,7 +163,7 @@ class ItemFotoService:
                 continue
             downloaded += len(chunk)
             if downloaded > max_bytes:
-                raise ValueError("Imagem muito grande para processamento")
+                raise ValueError(f"IMAGEM MAIOR QUE {ItemFotoService.DOWNLOAD_MAX_MB} MB.")
             data.write(chunk)
 
         return ItemFotoService._process_image_bytes(data.getvalue(), codigo_item)
