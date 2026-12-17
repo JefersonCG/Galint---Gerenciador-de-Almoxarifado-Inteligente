@@ -5,7 +5,7 @@
 // O Android sempre pede a confirmação da pessoa para instalar; na primeira vez, pede também a
 // permissão "instalar apps desconhecidos" para o GALINT.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Modal, NativeEventEmitter, NativeModules, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Modal, NativeEventEmitter, NativeModules, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 
@@ -96,7 +96,14 @@ export default function AppUpdatePrompt() {
                 <View style={styles.card}>
                     <Text style={styles.eyebrow}>ATUALIZAÇÃO</Text>
                     <Text style={styles.title}>GALINT {release.version_name}</Text>
-                    {release.notas ? <Text style={styles.notes}>{release.notas}</Text> : null}
+                    {/* 17/12/2026: a nota da 2.11.3 saiu com 20 linhas e empurrou o botão "Atualizar agora" para
+                        fora da tela — sem rolagem, o celular não tinha como atualizar. Agora a nota rola dentro de
+                        uma faixa e os botões ficam sempre à vista. */}
+                    {release.notas ? (
+                        <ScrollView style={styles.notesBox} contentContainerStyle={styles.notesInner} nestedScrollEnabled>
+                            <Text style={styles.notes}>{release.notas}</Text>
+                        </ScrollView>
+                    ) : null}
 
                     {phase === 'downloading' ? (
                         <View style={styles.progressBox}>
@@ -135,7 +142,9 @@ const styles = StyleSheet.create({
     card: { backgroundColor: heroPalette.panel, borderRadius: 24, padding: 22, borderWidth: 1, borderColor: heroPalette.borderStrong, ...heroShadow },
     eyebrow: { color: heroPalette.primary, fontSize: 12, fontWeight: '900', letterSpacing: 1.4 },
     title: { color: heroPalette.text, fontSize: 24, fontWeight: '900', marginTop: 4 },
-    notes: { color: heroPalette.textSoft, fontSize: 14, lineHeight: 20, marginTop: 10 },
+    notesBox: { maxHeight: 150, marginTop: 10 },
+    notesInner: { paddingRight: 4 },
+    notes: { color: heroPalette.textSoft, fontSize: 14, lineHeight: 20 },
     progressBox: { marginTop: 18 },
     track: { height: 10, borderRadius: 5, backgroundColor: heroPalette.panelAlt, overflow: 'hidden' },
     fill: { height: 10, borderRadius: 5, backgroundColor: heroPalette.primaryStrong },
