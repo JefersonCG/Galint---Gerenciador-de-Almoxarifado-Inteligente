@@ -4518,6 +4518,10 @@ class InventoryService:
         )
         db.session.add(evento)
         db.session.flush()
+        # 18/12/2026 (FIO FLEXSÍVEL 2.5MM BRANCO): num item com embalagem, o saldo do app sai dos rolos e soltos do
+        # cadastro. A saída os refaz pelo razão (finalize_ledger_mirror); a devolução não refazia, e o app seguiu com
+        # 100 m (1 rolo) com 160 m no razão até a próxima saída. Na mesma transação, com ou sem commit aqui.
+        self._sync_packaging_read_model_for_item(item, commit=False)
 
         try:
             saldo_atualizado = float(item.get_saldo_atual() or 0.0)
