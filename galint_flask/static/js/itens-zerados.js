@@ -45,7 +45,7 @@
     // conferir sumiu": a opção se chamava CONTAR; voltou o nome conhecido). O que foi feito fica
     // na linha com "✓" (antes o CORRIGIR da embalagem recarregava a lista e o item sumia sem dizer o que houve).
     const opcoes = Array.from(pagina.querySelectorAll('[data-zero-opcao]'));
-    const state = { data: null, loading: null, contagem: null, sujo: false, ligadas: new Set(opcoes.map((b) => b.dataset.zeroOpcao)), feitos: new Map(), ordem: new Map() };
+    const state = { data: null, loading: null, contagem: null, caixa: null, sujo: false, ligadas: new Set(opcoes.map((b) => b.dataset.zeroOpcao)), feitos: new Map(), ordem: new Map() };
     const updateBadge = (total) => {
         if (!badgeEl) return;
         badgeEl.textContent = total > 999 ? '999+' : String(total);
@@ -79,6 +79,15 @@
                 state.data.pode_corrigir_unidade = Boolean(payload?.pode_corrigir);
             } catch (error) {
                 state.data.embalagens = [];
+            }
+            // Entrada em caixa (18/12/2026): nota que veio em caixa e entrou como unidade. Sem a rota, fica de fora.
+            try {
+                const response = await fetch('/itens/api/entrada-em-caixa', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+                const payload = await readJsonResponse(response);
+                state.data.caixas = response.ok && payload?.success ? (payload.itens || []) : [];
+                state.data.pode_corrigir_caixa = Boolean(payload?.pode_corrigir);
+            } catch (error) {
+                state.data.caixas = [];
             }
             await loadConferir(state.data);
             statusEl.textContent = '';
@@ -118,7 +127,7 @@
         const pegar = (e) => {
             const codigo = String(e.codigo);
             if (!mapa.has(codigo)) {
-                mapa.set(codigo, { codigo, descricao: e.descricao, categoria: e.categoria, marca: e.marca, foto_path: e.foto_path, ultima_edicao_em: e.ultima_edicao_em, zerado: null, dobro: null, embalagem: null, conferir: null });
+                mapa.set(codigo, { codigo, descricao: e.descricao, categoria: e.categoria, marca: e.marca, foto_path: e.foto_path, ultima_edicao_em: e.ultima_edicao_em, zerado: null, dobro: null, embalagem: null, conferir: null, caixas: [] });
             }
             const m = mapa.get(codigo);
             m.foto_path = m.foto_path || e.foto_path;
@@ -129,6 +138,7 @@
         (data.zerados || []).forEach((e) => { const m = pegar(e); m.zerado = e; if (e.dobro) m.dobro = e; });
         (data.dobradas || []).forEach((e) => { const m = pegar(e); if (!m.dobro) m.dobro = e; });
         (data.embalagens || []).forEach((e) => { pegar(e).embalagem = e; });
+        (data.caixas || []).forEach((e) => { pegar(e).caixas.push(e); });
         (data.conferir || []).forEach((e, i) => { const m = pegar(e); m.conferir = e; m.ordemConferir = i; });
         mapa.forEach((m) => {
             if (!state.ordem.has(m.codigo)) {
@@ -143,7 +153,7 @@
 
     const acoesDo = (m) => {
         const acoes = new Set();
-        if (m.dobro || m.embalagem?.acao === 'corrigir') acoes.add('corrigir');
+        if (m.dobro || m.embalagem?.acao === 'corrigir' || m.caixas?.length) acoes.add('corrigir');
         if (m.embalagem?.acao === 'editar') acoes.add('editar');
         if (m.conferir || m.embalagem?.acao === 'contar') acoes.add('contar');
         if (m.zerado) acoes.add('zerados');
@@ -207,6 +217,7 @@
         }
         const contagem = { codigo: String(codigo), carregando: true };
         state.contagem = contagem;
+        state.caixa = null;
         render();
         try {
             const url = new URL(contagemLookupUrl, window.location.origin);
@@ -274,6 +285,62 @@
         }
     };
 
+    // CORRIGIR ENTRADA na própria linha (18/12/2026): diz quantas unidades vêm na caixa e aplica ali, do mesmo
+    // jeito que o CONTAR. O número já vem preenchido com o que a conta do preço indicou, e dá para trocar.
+    const caixaAberta = (c) => Boolean(state.caixa) && String(state.caixa.linha_id) === String(c.linha_id);
+
+    const caixaHtml = (m) => {
+        const achado = (m.caixas || []).find((c) => caixaAberta(c));
+        if (!achado) return '';
+        const estado = state.caixa;
+        const total = (Number(String(estado.por_caixa ?? '').replace(',', '.')) || 0) * Number(achado.quantidade_lancada || 0);
+        const erro = estado.erro ? `<div class="zero-count-erro">${escapeHtml(String(estado.erro).toUpperCase())}</div>` : '';
+        return `
+            <div class="zero-count">
+                <input class="form-control form-control-sm" type="number" min="2" step="1" inputmode="numeric" data-caixa-field value="${escapeHtml(estado.por_caixa ?? '')}">
+                <span class="zero-count-label" data-caixa-total>POR CAIXA = ${escapeHtml(fmtNum(total))}</span>
+                <button type="button" class="btn btn-sm btn-primary" data-caixa-apply${estado.salvando ? ' disabled' : ''}>${estado.salvando ? 'SALVANDO...' : 'APLICAR'}</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-caixa-cancel>CANCELAR</button>
+                ${erro}
+            </div>`;
+    };
+
+    const aplicarCaixa = async () => {
+        const estado = state.caixa;
+        if (!estado || estado.salvando) return;
+        const achado = (state.data?.caixas || []).find((c) => String(c.linha_id) === String(estado.linha_id));
+        const porCaixa = Number(String(estado.por_caixa ?? '').replace(',', '.'));
+        if (!achado || !Number.isFinite(porCaixa) || porCaixa < 2) {
+            estado.erro = 'Diga quantas unidades vêm na caixa (2 ou mais).';
+            render();
+            return;
+        }
+        const total = porCaixa * Number(achado.quantidade_lancada || 0);
+        const nome = String(achado.descricao || achado.codigo).toUpperCase();
+        if (!confirm(`${nome}\n\nNF ${achado.documento}: ${fmtNum(achado.quantidade_lancada)} × ${porCaixa} = ${fmtNum(total)}. APLICAR?`)) return;
+        estado.salvando = true;
+        estado.erro = '';
+        render();
+        try {
+            const response = await fetch(`/itens/api/entrada-em-caixa/${encodeURIComponent(estado.linha_id)}/corrigir`, {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify({ por_caixa: porCaixa }),
+            });
+            const payload = await readJsonResponse(response);
+            if (!response.ok || !payload?.success) throw new Error(payload?.message || 'Não foi possível corrigir a entrada.');
+            const m = acharItem(achado.codigo);
+            if (m) feito(m, `ENTRADA CORRIGIDA: SALDO ${fmtNum(payload.saldo_antes)} → ${fmtNum(payload.saldo_depois)}`);
+            if (state.data?.caixas) state.data.caixas = state.data.caixas.filter((c) => String(c.linha_id) !== String(estado.linha_id));
+            state.caixa = null;
+            render();
+        } catch (error) {
+            estado.salvando = false;
+            estado.erro = error?.message || String(error);
+            render();
+        }
+    };
+
     const rowHtml = (m) => {
         const photo = fotoDoItem(m.foto_path, m.ultima_edicao_em || '');
         const chips = [];
@@ -302,6 +369,18 @@
                 botoes.push(`<a class="btn btn-sm btn-outline-primary" href="/itens/${encodeURIComponent(m.codigo)}/editar">EDITAR</a>`);
             }
         }
+        // 18/12/2026: nota que veio em caixa e entrou como unidade (o BOCAL mostrava 2 com 32 na prateleira).
+        // O chip traz a prova — o preço por unidade daquela nota contra o das outras — para conferir com a NF.
+        (m.caixas || []).forEach((c) => {
+            const tipo = String(c.tipo_documento || 'nf').toLowerCase() === 'nf' ? 'NF' : String(c.tipo_documento || '').toUpperCase();
+            chips.push(`<span class="zero-chip zero-chip--dobro">ENTRADA EM CAIXA · ${escapeHtml(tipo)} ${escapeHtml(String(c.documento || ''))} · `
+                + `${escapeHtml(fmtNum(c.quantidade_lancada))} × ${escapeHtml(String(c.por_caixa))} = ${escapeHtml(fmtNum(c.quantidade_corrigida))}</span>`);
+            chips.push(`<span class="zero-chip">R$ ${escapeHtml(fmtNum(c.preco_por_unidade))} POR UNIDADE · `
+                + `${escapeHtml(String(c.referencia_veio_de || '').toUpperCase())} R$ ${escapeHtml(fmtNum(c.preco_de_referencia))}</span>`);
+            if (dados.pode_corrigir_caixa) {
+                botoes.push(`<button type="button" class="btn btn-sm btn-danger${caixaAberta(c) ? ' active' : ''}" data-caixa-fix="${escapeHtml(String(c.linha_id))}">CORRIGIR ENTRADA</button>`);
+            }
+        });
         if (m.conferir) {
             const c = m.conferir;
             chips.push(`<span class="zero-chip zero-chip--dobro">${escapeHtml(c.motivo_texto || '')}</span>`);
@@ -349,6 +428,7 @@
                     ${botoes.join('')}
                 </div>
                 ${contagemHtml(m)}
+                ${caixaHtml(m)}
             </div>`;
     };
 
@@ -406,6 +486,14 @@
             if (primeiro) {
                 state.contagem.focar = false;
                 primeiro.focus();
+            }
+        }
+        if (state.caixa?.focar) {
+            const campo = listEl.querySelector('[data-caixa-field]');
+            if (campo) {
+                state.caixa.focar = false;
+                campo.focus();
+                campo.select();
             }
         }
     };
@@ -482,6 +570,28 @@
             render();
             return;
         }
+        const caixaFix = event.target.closest('[data-caixa-fix]');
+        if (caixaFix) {
+            const linhaId = caixaFix.dataset.caixaFix;
+            if (state.caixa && String(state.caixa.linha_id) === String(linhaId)) {
+                state.caixa = null;
+            } else {
+                const achado = (state.data?.caixas || []).find((c) => String(c.linha_id) === String(linhaId));
+                state.caixa = { linha_id: linhaId, por_caixa: achado?.por_caixa ?? '', focar: true };
+                state.contagem = null;
+            }
+            render();
+            return;
+        }
+        if (event.target.closest('[data-caixa-cancel]')) {
+            state.caixa = null;
+            render();
+            return;
+        }
+        if (event.target.closest('[data-caixa-apply]')) {
+            aplicarCaixa();
+            return;
+        }
         const embFix = event.target.closest('[data-emb-fix]');
         if (embFix) {
             const entry = (state.data?.embalagens || []).find((e) => String(e.codigo) === String(embFix.dataset.embFix));
@@ -538,8 +648,31 @@
     listEl.addEventListener('input', (event) => {
         const campo = event.target.closest('[data-count-field]');
         if (campo && state.contagem) state.contagem[campo.dataset.countField] = campo.value;
+        const campoCaixa = event.target.closest('[data-caixa-field]');
+        if (campoCaixa && state.caixa) {
+            // o total ao lado muda enquanto se digita; desenhar a lista de novo tiraria o foco do campo
+            state.caixa.por_caixa = campoCaixa.value;
+            const achado = (state.data?.caixas || []).find((c) => String(c.linha_id) === String(state.caixa.linha_id));
+            const rotulo = campoCaixa.parentElement?.querySelector('[data-caixa-total]');
+            if (rotulo && achado) {
+                const total = (Number(String(campoCaixa.value).replace(',', '.')) || 0) * Number(achado.quantidade_lancada || 0);
+                rotulo.textContent = `POR CAIXA = ${fmtNum(total)}`;
+            }
+        }
     });
     listEl.addEventListener('keydown', (event) => {
+        if (event.target.closest('[data-caixa-field]')) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                aplicarCaixa();
+            } else if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                state.caixa = null;
+                render();
+            }
+            return;
+        }
         if (!event.target.closest('[data-count-field]')) return;
         if (event.key === 'Enter') {
             event.preventDefault();
@@ -559,6 +692,7 @@
         if (state.ligadas.has(chave)) state.ligadas.delete(chave); else state.ligadas.add(chave);
         if (!state.ligadas.size) opcoes.forEach((b) => state.ligadas.add(b.dataset.zeroOpcao));
         state.contagem = null;
+        state.caixa = null;
         render();
     }));
     searchEl?.addEventListener('input', render);

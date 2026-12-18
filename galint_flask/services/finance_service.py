@@ -2817,6 +2817,9 @@ class FinanceService:
                 )
                 if result.get("processed"):
                     processed += 1
+                    aviso = FinanceService._aviso_de_entrada_em_caixa(row.id_documento_item)
+                    if aviso:
+                        messages.append(aviso)
                 else:
                     skipped += 1
             except Exception as exc:
@@ -2830,6 +2833,17 @@ class FinanceService:
             "messages": messages,
             "document_numbers": document_numbers,
         }
+
+    @staticmethod
+    def _aviso_de_entrada_em_caixa(documento_item_id: int) -> str | None:
+        """Nota que entrou com preço de caixa avisa na hora (18/12/2026, o caso do BOCAL DE PORCELANA)."""
+        try:
+            from .entrada_em_caixa import aviso_da_linha
+
+            return aviso_da_linha(documento_item_id)
+        except Exception:
+            current_app.logger.exception("Falha ao conferir o preço por unidade da linha %s", documento_item_id)
+            return None
 
     @staticmethod
     def process_stock_document_entries(
@@ -2877,6 +2891,9 @@ class FinanceService:
                 )
                 if result.get("processed"):
                     processed += 1
+                    aviso = FinanceService._aviso_de_entrada_em_caixa(row.id_documento_item)
+                    if aviso:
+                        messages.append(aviso)
                 else:
                     skipped += 1
             except Exception as exc:
