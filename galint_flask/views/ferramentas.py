@@ -286,6 +286,27 @@ def custodia_imagem():
     return send_file(BytesIO(imagem), mimetype="image/png", as_attachment=True, download_name=nome + ".png", max_age=0)
 
 
+@blueprint.get("/custodia-diaria.imagem")
+@login_required
+def custodia_diaria_imagem():
+    """Custódia diária em imagem para o WhatsApp, do botão do painel "Ferramentas em Custódia" do Dashboard (18/12/2026,
+    pedido do usuário: "um botão de compartilhamento das ferramentas em custódia diária. tantos a devolvidas como as não
+    devolvidas (em atraso) em uma imagem igual aos de retiradas"). NÃO DEVOLVIDAS e DEVOLVIDAS HOJE no desenho das
+    retiradas. Vai como imagem (não download): a página guarda o arquivo e o entrega ao compartilhar. Sem valores, então
+    não é só de admin."""
+    from ..services import cartao_movimento, custodia_ferramentas
+
+    agora = TimeService.now_db()
+    dados = custodia_ferramentas.dados_imagem_diaria(
+        custodia_ferramentas.carregar(agora), agora=agora, registrado_por=getattr(current_user, "nome", None),
+    )
+    if not dados["secoes"]:
+        return jsonify({"success": False, "message": "NENHUMA FERRAMENTA EM CUSTÓDIA DIÁRIA HOJE."}), 404
+    imagem = cartao_movimento.desenhar(dados)
+    nome = f"CUSTODIA-DIARIA-{agora:%Y%m%d-%H%M}.png"
+    return send_file(BytesIO(imagem), mimetype="image/png", as_attachment=False, download_name=nome, max_age=0)
+
+
 @blueprint.get("/retirar")
 @login_required
 def retirar_page():

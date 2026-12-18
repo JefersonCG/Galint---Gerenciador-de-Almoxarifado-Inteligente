@@ -750,6 +750,109 @@ def dados_imagem_posse(
     return {"tipo": "lista", "titulo": titulo, "grupos": grupos, "registrado_por": registrado_por or ""}
 
 
+def _dias_texto(c: Custodia, hoje: date) -> str:
+    """Há quanto tempo a diária está com a pessoa, como o painel conta (dias inteiros desde a retirada)."""
+    if c.retirada_em and c.retirada_em.date() == hoje:
+        return "HOJE"
+    if c.dias <= 0:
+        return "DESDE ONTEM"
+    return f"{c.dias} DIA{'S' if c.dias != 1 else ''}"
+
+
+def _local_texto(c: Custodia) -> str:
+    local = str(c.local or "").strip()
+    return "" if _norm(local) in ("", "nao informado") else local
+
+
+def dados_imagem_diaria(
+    custodias: list[Custodia], *, agora: datetime | None = None, registrado_por: str | None = None,
+) -> dict[str, Any]:
+    """Custódia diária em imagem para o WhatsApp (18/12/2026). Pedido do usuário, com o print do painel "Ferramentas em
+    Custódia" do Dashboard: "preciso que coloque um botão de compartilhamento das ferramentas em custódia diária. tantos
+    a devolvidas como as não devolvidas (em atraso) em uma imagem igual aos de retiradas".
+
+    Duas seções no desenho das retiradas (cartao_movimento, tipo "lista"), um bloco por colaborador em cada uma:
+    - NÃO DEVOLVIDAS: toda diária ainda em posse (as mesmas do painel), com há quanto tempo; "EM ATRASO" onde o painel
+      mostra pendência (mais de ATRASO_DIAS dias, a regra da ficha), para a imagem não contradizer o painel;
+    - DEVOLVIDAS HOJE: as diárias que voltaram hoje (também as que voltaram para reparo).
+    Permanentes, perdas e quebras ficam fora. Sem nada nas duas, `secoes` vem vazia.
+    """
+    agora = agora or TimeService.now_db()
+    hoje = agora.date()
+    diarias = [c for c in custodias if c.tipo == "diaria"]
+    abertas = [c for c in diarias if c.em_posse]
+    voltaram = [
+        c for c in diarias
+        if c.situacao in ("devolvida", "reparo") and (_quando_fechou(c) or datetime.min).date() == hoje
+    ]
+
+    def _retirada(c: Custodia) -> str:
+        if not c.retirada_em:
+            return ""
+        if c.retirada_em.date() == hoje:
+            return f"RETIRADA ÀS {c.retirada_em:%H:%M}"
+        return f"RETIRADA EM {c.retirada_em:%d/%m/%Y} ÀS {c.retirada_em:%H:%M}"
+
+    def _quantidade(c: Custodia, texto: str) -> str:
+        return f"{_qtd(c.quantidade)} UN · {texto}" if float(c.quantidade or 0) != 1 else texto
+
+    def _item(c: Custodia, quantidade: str, detalhe: list[str]) -> dict[str, Any]:
+        return {
+            "codigo": c.codigo,
+            "descricao": c.descricao,
+            "quantidade": quantidade,
+            "ferramenta": True,
+            "detalhe": " · ".join(parte for parte in detalhe if parte),
+        }
+
+    def _grupos(lista: list[Custodia], item_de, ordem_pessoa, ordem_item) -> list[dict[str, Any]]:
+        por_pessoa: dict[str, list[Custodia]] = defaultdict(list)
+        for c in lista:
+            por_pessoa[c.matricula].append(c)
+        grupos = []
+        for matricula, dela in sorted(por_pessoa.items(), key=lambda par: ordem_pessoa(par[1])):
+            grupos.append({
+                "matricula": matricula,
+                "pessoa": dela[0].colaborador,
+                "itens": [item_de(c) for c in sorted(dela, key=ordem_item)],
+            })
+        return grupos
+
+    nao_devolvidas = _grupos(
+        abertas,
+        lambda c: _item(
+            c,
+            _quantidade(c, _dias_texto(c, hoje) + (" · EM ATRASO" if c.atrasada else "")),
+            [_retirada(c), _local_texto(c)],
+        ),
+        lambda dela: (-sum(1 for c in dela if c.atrasada), -max(c.dias for c in dela), _norm(dela[0].colaborador)),
+        lambda c: (-c.dias, _norm(c.descricao)),
+    )
+    devolvidas = _grupos(
+        voltaram,
+        lambda c: _item(
+            c,
+            _quantidade(c, f"DEVOLVIDA ÀS {_quando_fechou(c):%H:%M}"),
+            [_retirada(c), _local_texto(c), "REPARO" if c.situacao == "reparo" else ""],
+        ),
+        lambda dela: (_norm(dela[0].colaborador),),
+        lambda c: (_quando_fechou(c) or datetime.min, _norm(c.descricao)),
+    )
+    secoes = []
+    if nao_devolvidas:
+        secoes.append({"titulo": "NÃO DEVOLVIDAS", "cor": "atraso", "grupos": nao_devolvidas})
+    if devolvidas:
+        secoes.append({"titulo": "DEVOLVIDAS HOJE", "cor": "devolucao", "grupos": devolvidas})
+    return {
+        "tipo": "lista",
+        "titulo": "CUSTÓDIA DIÁRIA",
+        "cor": "ferramenta",
+        "secoes": secoes,
+        "quando": f"{agora:%d/%m/%Y} ÀS {agora:%H:%M}",
+        "registrado_por": registrado_por or "",
+    }
+
+
 # Largura da tabela da ficha. 1560 → 2040 depois de ver as amostras: o código de barras de 13 dígitos, a data da
 # retirada e o motivo da perda saíam cortados com "…", e são justamente o que a ficha precisa provar.
 LARGURA_FICHA = 2040

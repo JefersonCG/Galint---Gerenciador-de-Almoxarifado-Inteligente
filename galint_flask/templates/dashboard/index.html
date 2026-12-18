@@ -1535,9 +1535,19 @@
 </style>
 
 <div class="galint-section-panel galint-section-panel-dark">
-    <div class="galint-section-header">
-        <h2 class="galint-section-title">Ferramentas em Custódia</h2>
-        <p class="galint-section-subtitle">Ferramentas agrupadas por colaborador, com permanência em dias e baixa sem sair do painel</p>
+    <div class="galint-custody-header">
+        <div class="galint-section-header">
+            <h2 class="galint-section-title">Ferramentas em Custódia</h2>
+            <p class="galint-section-subtitle">Ferramentas agrupadas por colaborador, com permanência em dias e baixa sem sair do painel</p>
+        </div>
+        {% if not shared_view and endpoint_exists('ferramentas.custodia_diaria_imagem') %}
+        <div class="galint-custody-share">
+            <span id="custody-share-aviso" class="galint-custody-share-aviso" role="status" aria-live="polite" hidden></span>
+            <button type="button" id="custody-share-btn" class="galint-custody-share-btn" data-url="{{ url_for('ferramentas.custodia_diaria_imagem') }}">
+                <i class="bi bi-whatsapp" aria-hidden="true"></i><span>COMPARTILHAR WHATSAPP</span>
+            </button>
+        </div>
+        {% endif %}
     </div>
     {% if shared_view %}
     <p class="text-muted mb-0">Feed disponível apenas para usuários autenticados.</p>
@@ -1564,6 +1574,62 @@
 
     .galint-section-panel-dark .galint-section-title {
         color: var(--galint-branco, #ffffff);
+    }
+
+    .galint-custody-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.75rem 1rem;
+    }
+
+    .galint-custody-share {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        margin-left: auto;
+    }
+
+    .galint-custody-share-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        border: 0;
+        border-radius: 999px;
+        padding: 0.55rem 1.1rem;
+        background: linear-gradient(135deg, #25d366 0%, #128c7e 100%);
+        color: var(--galint-branco, #ffffff);
+        font-size: 0.78rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        box-shadow: 0 10px 24px rgba(18, 140, 126, 0.32);
+        cursor: pointer;
+        transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+
+    .galint-custody-share-btn .bi {
+        font-size: 1.05rem;
+    }
+
+    .galint-custody-share-btn:hover,
+    .galint-custody-share-btn:focus-visible {
+        transform: translateY(-1px);
+        box-shadow: 0 14px 30px rgba(18, 140, 126, 0.42);
+        outline: none;
+    }
+
+    .galint-custody-share-btn[aria-busy="true"] {
+        opacity: 0.72;
+        cursor: progress;
+    }
+
+    .galint-custody-share-aviso {
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        color: #fecaca;
     }
 
     .galint-section-panel-dark .galint-section-subtitle,
@@ -2859,6 +2925,7 @@
             timeStyle: 'short'
         });
         const endpoint = "{{ url_for('dashboard.custody_active') }}";
+        let versaoDoPainel = ''; // muda quando entra ou sai ferramenta do painel; a imagem do WhatsApp é pedida de novo
         const custodyModalElement = document.getElementById('custodyReturnModal');
         const contentPanelElement = document.querySelector('.content-panel');
         const custodyModalLabel = document.getElementById('custodyReturnModalLabel');
@@ -3659,6 +3726,7 @@
                     throw new Error(`Erro ${response.status}`);
                 }
                 const payload = await response.json();
+                versaoDoPainel = (payload.items || []).map((item) => `${item.source}:${item.id}:${item.quantidade}`).sort().join('|');
                 currentGroups = groupByEmployee(payload.items || []);
                 render(currentGroups);
                 if (activeCustodyModalGroupKey && custodyModalElement?.classList.contains('show')) {
@@ -3710,6 +3778,143 @@
                 activeCustodyModalGroupKey = null;
                 custodyReturnBusy = false;
             });
+        }
+
+        // ---------- Compartilhar no WhatsApp (18/12/2026) ----------
+        // Pedido do usuário (print do painel com "Compartilhar whatsapp"): "um botão de compartilhamento das ferramentas
+        // em custódia diária. tantos a devolvidas como as não devolvidas (em atraso) em uma imagem igual aos de
+        // retiradas". O GALINT desenha (GET /ferramentas/custodia-diaria.imagem, o mesmo desenho do cartão das
+        // retiradas). A janela de compartilhar só abre até uns 5 s depois do clique e o desenho leva 1-3 s, então a
+        // imagem é pedida ao passar o mouse, focar ou tocar no botão e guardada por 1 minuto, enquanto o painel não mudar.
+        const shareButton = document.getElementById('custody-share-btn');
+        const shareAviso = document.getElementById('custody-share-aviso');
+        const NO_COMPUTADOR = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+        const IMAGEM_VALE_MS = 60000;
+        let imagemPedida = null;
+        let avisoTimer = null;
+
+        function mostrarAvisoCompartilhar(texto) {
+            if (!shareAviso) {
+                return;
+            }
+            shareAviso.textContent = texto;
+            shareAviso.hidden = false;
+            clearTimeout(avisoTimer);
+            avisoTimer = setTimeout(() => {
+                shareAviso.hidden = true;
+                shareAviso.textContent = '';
+            }, 5000);
+        }
+
+        async function buscarImagemDiaria() {
+            const resposta = await fetch(shareButton.dataset.url, { credentials: 'same-origin', cache: 'no-store' });
+            const tipo = String(resposta.headers.get('Content-Type') || '');
+            if (resposta.ok && tipo.startsWith('image/')) {
+                const agora = new Date();
+                const dois = (numero) => String(numero).padStart(2, '0');
+                const nome = 'custodia-diaria-' + agora.getFullYear() + dois(agora.getMonth() + 1) + dois(agora.getDate())
+                    + '-' + dois(agora.getHours()) + dois(agora.getMinutes()) + '.png';
+                return { arquivo: new File([await resposta.blob()], nome, { type: 'image/png' }) };
+            }
+            let mensagem = 'NÃO FOI POSSÍVEL GERAR A IMAGEM. TENTE DE NOVO.';
+            if (tipo.includes('json')) {
+                try {
+                    const corpo = await resposta.json();
+                    if (corpo && corpo.message) {
+                        mensagem = corpo.message;
+                    }
+                } catch (erro) {
+                    // fica a mensagem padrão
+                }
+            }
+            return { mensagem };
+        }
+
+        function prepararImagemDiaria() {
+            const agora = Date.now();
+            if (imagemPedida && imagemPedida.versao === versaoDoPainel && agora - imagemPedida.quando < IMAGEM_VALE_MS) {
+                return imagemPedida.promessa;
+            }
+            const promessa = buscarImagemDiaria().catch(() => ({ mensagem: 'SEM CONEXÃO COM O GALINT. TENTE DE NOVO.' }));
+            imagemPedida = { promessa, quando: agora, versao: versaoDoPainel };
+            promessa.then((resultado) => {
+                // sem imagem não fica guardado: o próximo clique pergunta de novo
+                if (!resultado.arquivo && imagemPedida && imagemPedida.promessa === promessa) {
+                    imagemPedida = null;
+                }
+            });
+            return promessa;
+        }
+
+        function baixarArquivo(arquivo) {
+            const endereco = URL.createObjectURL(arquivo);
+            const link = document.createElement('a');
+            link.href = endereco;
+            link.download = arquivo.name;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(endereco), 60000);
+        }
+
+        // No computador o WhatsApp abre pelo whatsapp:// (o wa.me estraga os emojis); no celular, pelo wa.me.
+        function abrirWhatsApp() {
+            if (!NO_COMPUTADOR) {
+                window.open('https://wa.me/?text=', '_blank', 'noopener');
+                return;
+            }
+            const link = document.createElement('a');
+            link.href = 'whatsapp://send?text=';
+            link.rel = 'noopener';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+        }
+
+        async function compartilharCustodiaDiaria() {
+            if (shareButton.getAttribute('aria-busy') === 'true') {
+                return;
+            }
+            shareButton.setAttribute('aria-busy', 'true');
+            try {
+                const resultado = await prepararImagemDiaria();
+                if (!resultado.arquivo) {
+                    mostrarAvisoCompartilhar(resultado.mensagem);
+                    return;
+                }
+                const imagem = resultado.arquivo;
+                if (window.isSecureContext && navigator.share && navigator.canShare && navigator.canShare({ files: [imagem] })) {
+                    try {
+                        await navigator.share({ files: [imagem] });
+                        return;
+                    } catch (erro) {
+                        if (erro && erro.name === 'AbortError') {
+                            return; // fechou a janela de compartilhar
+                        }
+                    }
+                }
+                // Sem a janela de compartilhar: a imagem fica copiada (Ctrl+V na conversa) e baixada, e o WhatsApp abre.
+                try {
+                    if (window.isSecureContext && navigator.clipboard && window.ClipboardItem) {
+                        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': imagem })]);
+                    }
+                } catch (erro) {
+                    // sem cópia: fica o arquivo baixado
+                }
+                baixarArquivo(imagem);
+                abrirWhatsApp();
+            } finally {
+                shareButton.removeAttribute('aria-busy');
+            }
+        }
+
+        if (shareButton && shareButton.dataset.url) {
+            ['pointerenter', 'focus', 'touchstart'].forEach((evento) => {
+                shareButton.addEventListener(evento, () => {
+                    prepararImagemDiaria();
+                }, { passive: true });
+            });
+            shareButton.addEventListener('click', compartilharCustodiaDiaria);
         }
 
         load();

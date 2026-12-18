@@ -67,6 +67,7 @@ CORES = {
     "saida": (14, 116, 144),
     "ferramenta": (180, 83, 9),
     "devolucao": (21, 128, 61),
+    "atraso": (185, 28, 28),  # seção NÃO DEVOLVIDAS da custódia diária (18/12/2026)
 }
 
 
@@ -373,16 +374,47 @@ def _desenhar_grupo(grupo: dict[str, Any], largura: int, grande: bool, lado: int
     return tira.crop((0, 0, largura, y))
 
 
-def desenhar(dados: dict[str, Any]) -> bytes:
-    tipo_raw = str(dados.get("tipo") or "")
-    tipo = tipo_raw if tipo_raw in ("devolucao", "lista") else "saida"
+def _cor(valor: Any, padrao: tuple[int, int, int]) -> tuple[int, int, int]:
+    """Cor pelo nome (chave de CORES) ou já em RGB; sem cor conhecida, a `padrao`."""
+    if isinstance(valor, str) and valor in CORES:
+        return CORES[valor]
+    if isinstance(valor, (list, tuple)) and len(valor) == 3:
+        return tuple(int(c) for c in valor)  # type: ignore[return-value]
+    return padrao
+
+
+def _grupos_do_pedido(grupos_raw: Any) -> list[dict[str, Any]]:
     grupos = []
-    for grupo in dados.get("grupos") or []:
+    for grupo in grupos_raw or []:
         itens = [dict(item) for item in (grupo.get("itens") or []) if isinstance(item, dict)]
         if itens:
             rosto, setor = _dados_pessoa(grupo) if (grupo.get("pessoa") or grupo.get("matricula")) else (None, "")
             grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")),
                            "itens": itens, "rosto": rosto, "setor": setor})
+    return grupos
+
+
+BANDA = 66  # faixa com o título de cada seção (18/12/2026, custódia diária: NÃO DEVOLVIDAS / DEVOLVIDAS HOJE)
+
+
+def desenhar(dados: dict[str, Any]) -> bytes:
+    tipo_raw = str(dados.get("tipo") or "")
+    tipo = tipo_raw if tipo_raw in ("devolucao", "lista") else "saida"
+    # Seções (18/12/2026, pedido do usuário: "compartilhamento das ferramentas em custódia diária. tanto as devolvidas
+    # como as não devolvidas (em atraso) em uma imagem igual aos de retiradas"): cada seção tem a sua faixa colorida com
+    # o título e os seus colaboradores. Sem `secoes`, o cartão é uma seção só, sem faixa, e sai igual a antes.
+    secoes: list[dict[str, Any]] = []
+    if dados.get("secoes"):
+        for secao in dados.get("secoes") or []:
+            if isinstance(secao, dict):
+                grupos_secao = _grupos_do_pedido(secao.get("grupos"))
+                if grupos_secao:
+                    secoes.append({"titulo": _maiusculo(secao.get("titulo")), "cor": secao.get("cor"), "grupos": grupos_secao})
+    else:
+        grupos_unicos = _grupos_do_pedido(dados.get("grupos"))
+        if grupos_unicos:
+            secoes.append({"titulo": "", "cor": None, "grupos": grupos_unicos})
+    grupos = [grupo for secao in secoes for grupo in secao["grupos"]]
     todos = [item for grupo in grupos for item in grupo["itens"]]
     if not todos:
         raise ValueError("Nada para desenhar.")
@@ -398,8 +430,9 @@ def desenhar(dados: dict[str, Any]) -> bytes:
         if not com_saldo:
             item.pop("saldo", None)
     if tipo == "lista":
-        # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída, e cada item traz o seu "detalhe".
-        titulo, cor = _maiusculo(dados.get("titulo")) or "FERRAMENTAS EM POSSE", CORES["saida"]
+        # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída (ou a pedida), e cada item traz o
+        # seu "detalhe".
+        titulo, cor = _maiusculo(dados.get("titulo")) or "FERRAMENTAS EM POSSE", _cor(dados.get("cor"), CORES["saida"])
     else:
         titulo, cor = _titulo(tipo, todos)
 
@@ -413,6 +446,7 @@ def desenhar(dados: dict[str, Any]) -> bytes:
         "meta": _fonte(23 if grande else 21),
     }
     f_titulo = _fonte(46, True)
+    f_secao = _fonte(32, True)
     f_rodape = _fonte(26)
     f_rodape_b = _fonte(26, True)
 
@@ -422,31 +456,44 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     # 110 → 170 em 15/12/2026: cada item ganhou as linhas das NFs e da chave de acesso, então a estimativa por item
     # subiu junto (senão o cartão alto demais continuaria em 1 coluna).
     estimativa = (118 + 26) + sum(220 + len(grupo["itens"]) * (lado + 170) for grupo in grupos)
+    estimativa += sum(BANDA + 52 for secao in secoes if secao["titulo"])
     duas = len(grupos) >= 2 and estimativa > LIMITE_2_COLUNAS
     col_largura = COLUNA if duas else LARGURA - 2 * MARGEM
     canvas_w = (MARGEM + COLUNA + GAP_COL + COLUNA + MARGEM) if duas else LARGURA
 
-    tiras = [_desenhar_grupo(grupo, col_largura, grande, lado, f, cor) for grupo in grupos]
-
     topo_y = 118 + 26
     xs = [MARGEM, MARGEM + col_largura + GAP_COL] if duas else [MARGEM]
-    alturas = [topo_y] * len(xs)
-    posicoes: list[tuple[int, int, Image.Image]] = []  # (x, y, tira)
-    for tira in tiras:
-        col = min(range(len(alturas)), key=lambda i: alturas[i])  # vai para a coluna mais curta (equilibra)
-        if alturas[col] > topo_y:
-            alturas[col] += 24  # espaço entre colaboradores da mesma coluna
-        posicoes.append((xs[col], alturas[col], tira))
-        alturas[col] += tira.height
-    corpo_fim = max(alturas)
+    posicoes: list[tuple[int, int, Image.Image, int]] = []  # (x, y, tira, início das colunas da seção)
+    faixas: list[tuple[int, str, tuple[int, int, int]]] = []  # (y, título, cor) de cada seção com título
+    y_secao = topo_y
+    for indice, secao in enumerate(secoes):
+        cor_secao = _cor(secao["cor"], cor)
+        if secao["titulo"]:
+            if indice:
+                y_secao += 30  # espaço entre a seção de cima e a faixa desta
+            faixas.append((y_secao, secao["titulo"], cor_secao))
+            y_secao += BANDA + 22
+        tiras = [_desenhar_grupo(grupo, col_largura, grande, lado, f, cor_secao) for grupo in secao["grupos"]]
+        alturas = [y_secao] * len(xs)
+        for tira in tiras:
+            col = min(range(len(alturas)), key=lambda i: alturas[i])  # vai para a coluna mais curta (equilibra)
+            if alturas[col] > y_secao:
+                alturas[col] += 24  # espaço entre colaboradores da mesma coluna
+            posicoes.append((xs[col], alturas[col], tira, y_secao))
+            alturas[col] += tira.height
+        y_secao = max(alturas)
+    corpo_fim = y_secao
 
     rodape_h = 22 + 36 + (36 if _maiusculo(dados.get("registrado_por")) else 0) + 18 + 10
     cartao = Image.new("RGB", (canvas_w, corpo_fim + rodape_h), COR_FUNDO)
     draw = ImageDraw.Draw(cartao)
     draw.rectangle((0, 0, canvas_w, 118), fill=cor)
     draw.text((MARGEM, 59), titulo, font=f_titulo, fill=(255, 255, 255), anchor="lm")
-    for x, y_tira, tira in posicoes:
-        if y_tira > topo_y:  # separador entre colaboradores empilhados na mesma coluna
+    for y_faixa, titulo_secao, cor_secao in faixas:
+        draw.rounded_rectangle((MARGEM, y_faixa, canvas_w - MARGEM, y_faixa + BANDA), radius=14, fill=cor_secao)
+        draw.text((MARGEM + 26, y_faixa + BANDA // 2), titulo_secao, font=f_secao, fill=(255, 255, 255), anchor="lm")
+    for x, y_tira, tira, inicio in posicoes:
+        if y_tira > inicio:  # separador entre colaboradores empilhados na mesma coluna
             draw.line((x, y_tira - 12, x + col_largura, y_tira - 12), fill=COR_LINHA, width=3)
         cartao.paste(tira, (x, y_tira))
 
