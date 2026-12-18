@@ -786,8 +786,16 @@ class ToolCustodyService:
         tipo_custodia: str = "temporaria",
         local_servico: str | None = None,
         observacao: str | None = None,
+        atividade_operacional: str | None = None,
+        ordem_servico: str | None = None,
+        centro_custo: str | None = None,
+        skip_notification: bool = False,
     ) -> int:
-        """Adiciona uma ferramenta diretamente à custódia de um funcionário."""
+        """Adiciona uma ferramenta diretamente à custódia de um funcionário.
+
+        skip_notification e o contexto operacional (18/12/2026) servem à atribuição em lote da lista de itens, que
+        avisa uma vez só no fim (views/inventory.py, registrar_saida_lote).
+        """
         codigo_norm = (codigo_item or "").strip()
         matricula_norm = (matricula or "").strip()
         tipo_norm = ToolCustodyService._normalize_custody_type(tipo_custodia)
@@ -837,7 +845,11 @@ class ToolCustodyService:
                 local_servico=local_norm,
                 tipo_custodia=tipo_norm,
                 canal_saida="ferramentas",
-            )
+                atividade_operacional=(atividade_operacional or "").strip() or None,
+                ordem_servico=(ordem_servico or "").strip() or None,
+                centro_custo=(centro_custo or "").strip() or None,
+            ),
+            skip_notification=skip_notification,
         )
 
         if tipo_norm != "permanente":

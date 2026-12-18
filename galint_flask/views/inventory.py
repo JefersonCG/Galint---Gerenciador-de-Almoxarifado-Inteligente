@@ -59,6 +59,7 @@ from ..services.stock_count_workbook_service import StockCountWorkbookService
 from ..services.price_suggestion_service import price_suggestion_service
 from ..services.potential_supplier_service import potential_supplier_service
 from ..services.telegram_service import TelegramService
+from ..services.tool_custody_service import tool_custody_service
 from ..services.inventory_category_summary import build_category_balance_summary, build_category_value_summary
 from ..utils.barcode_generator import generate_barcode, get_barcode_path
 from ..utils.time_service import TimeService
@@ -4752,6 +4753,63 @@ def registrar_entrada(codigo: str):
     return redirect(url_for("inventory.list_items"))
 
 
+def _e_ferramenta(codigo: str) -> bool:
+    item = db.session.get(Item, (codigo or "").strip())
+    return bool(item) and "ferrament" in str(item.categoria or "").lower()
+
+
+def _nome_do_funcionario(matricula: str) -> str:
+    usuario = db.session.get(Usuario, (matricula or "").strip())
+    return (usuario.nome if usuario and usuario.nome else matricula) or "-"
+
+
+def _saida_da_atribuicao(
+    codigo: str,
+    matricula: str,
+    quantidade: float,
+    tipo_custodia: str,
+    em_embalagens: bool | None,
+    contexto: dict,
+    *,
+    skip_notification: bool = False,
+) -> int:
+    """Saída do modal Atribuir da lista de itens (individual e em lote).
+
+    18/12/2026: o usuário tentou atribuir o ESTILETE PROFISSIONAL 18MM BESTFER a dois funcionários e recebeu só
+    "Nenhuma atribuição foi concluída.". Este modal registrava a saída direto em inventory_service.registrar_saida,
+    sem canal, e a política de saída (validate_exit_payload_policy) recusa ferramenta fora do canal de
+    Ferramentas/Custódia ("Ferramentas só podem sair pelo fluxo de Ferramentas/Custódia."). Toda ferramenta era
+    recusada aqui, justamente o que o modal existe para atribuir. Ferramenta agora vai pelo serviço de custódia, que
+    registra a saída no canal certo e, na custódia diária, a retirada que aparece na Custódia e na devolução.
+    """
+    if _e_ferramenta(codigo):
+        if abs(float(quantidade) - round(float(quantidade))) > 1e-9:
+            raise ValueError("Ferramenta sai em unidades inteiras.")
+        return tool_custody_service.add_tool_to_employee(
+            matricula=matricula,
+            codigo_item=codigo,
+            quantidade=int(round(float(quantidade))),
+            tipo_custodia=tipo_custodia,
+            atividade_operacional=contexto.get("atividade_operacional"),
+            ordem_servico=contexto.get("ordem_servico"),
+            centro_custo=contexto.get("centro_custo"),
+            skip_notification=skip_notification,
+        )
+    return inventory_service.registrar_saida(
+        MovimentoPayload(
+            codigo=codigo,
+            quantidade=quantidade,
+            matricula=matricula,
+            tipo_custodia=tipo_custodia,
+            atividade_operacional=contexto.get("atividade_operacional"),
+            ordem_servico=contexto.get("ordem_servico"),
+            centro_custo=contexto.get("centro_custo"),
+            em_embalagens=em_embalagens,
+        ),
+        skip_notification=skip_notification,
+    )
+
+
 @blueprint.post("/<codigo>/saida")
 @login_required
 def registrar_saida(codigo: str):
@@ -4782,18 +4840,7 @@ def registrar_saida(codigo: str):
     operational_context = _collect_operational_context(request.form)
     
     try:
-        saida_id = inventory_service.registrar_saida(
-            MovimentoPayload(
-                codigo=codigo, 
-                quantidade=quantidade, 
-                matricula=matricula,
-                tipo_custodia=tipo_custodia,
-                atividade_operacional=operational_context.get("atividade_operacional"),
-                ordem_servico=operational_context.get("ordem_servico"),
-                centro_custo=operational_context.get("centro_custo"),
-                em_embalagens=em_embalagens
-            )
-        )
+        saida_id = _saida_da_atribuicao(codigo, matricula, quantidade, tipo_custodia, em_embalagens, operational_context)
         flash("Saída registrada.", "success")
         if wants_json:
             return jsonify({"success": True, "saida_id": saida_id, "message": "Saída registrada."})
@@ -4845,24 +4892,18 @@ def registrar_saida_lote(codigo: str):
 
     saida_ids: list[int] = []
     errors: list[str] = []
+    motivos: list[str] = []
     for matricula in matriculas:
         try:
-            saida_id = inventory_service.registrar_saida(
-                MovimentoPayload(
-                    codigo=codigo,
-                    quantidade=quantidade,
-                    matricula=matricula,
-                    tipo_custodia=tipo_custodia,
-                    atividade_operacional=operational_context.get("atividade_operacional"),
-                    ordem_servico=operational_context.get("ordem_servico"),
-                    centro_custo=operational_context.get("centro_custo"),
-                    em_embalagens=em_embalagens,
-                ),
-                skip_notification=True,
+            saida_id = _saida_da_atribuicao(
+                codigo, matricula, quantidade, tipo_custodia, em_embalagens, operational_context, skip_notification=True,
             )
             saida_ids.append(saida_id)
         except ValueError as exc:
-            errors.append(f"{matricula}: {exc}")
+            # 18/12/2026: o aviso dizia só "Nenhuma atribuição foi concluída." e a tela jogava fora esta lista.
+            # Agora vai o nome (não a matrícula) e o motivo também entra na mensagem principal.
+            motivos.append(str(exc))
+            errors.append(f"{_nome_do_funcionario(matricula)}: {exc}")
 
     if saida_ids:
         try:
@@ -4877,9 +4918,14 @@ def registrar_saida_lote(codigo: str):
     success_count = len(saida_ids)
     failed_count = len(errors)
     if success_count == 0:
+        distintos = list(dict.fromkeys(motivos))
+        mensagem = (
+            f"Nenhuma atribuição foi concluída: {distintos[0]}" if len(distintos) == 1
+            else "Nenhuma atribuição foi concluída. " + " | ".join(errors[:5])
+        )
         return jsonify({
             "success": False,
-            "message": "Nenhuma atribuição foi concluída.",
+            "message": mensagem,
             "success_count": 0,
             "failed_count": failed_count,
             "errors": errors,

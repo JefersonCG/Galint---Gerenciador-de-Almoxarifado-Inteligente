@@ -5240,6 +5240,12 @@
         }
     }
     
+    // 18/12/2026: o aviso de falha mostrava a matrícula; quem lê precisa do nome.
+    function nomeDoFuncionario(matricula) {
+        const pessoa = usersList.find((user) => String(user.matricula) === String(matricula));
+        return pessoa?.nome || matricula;
+    }
+
     async function performBatchAssignment(tipoCustodia) {
         if (tipoCustodia === 'permanente') {
             return await performPermanentBatchAssignment(tipoCustodia);
@@ -5287,12 +5293,12 @@
                 } else {
                     failed++;
                     const message = String(payload?.message || 'Falha ao concluir atribuicao.');
-                    errors.push(`${matricula}: ${message}`);
+                    errors.push(`${nomeDoFuncionario(matricula)}: ${message}`);
                     console.error(`Falha ao atribuir para ${matricula}:`, message);
                 }
             } catch (error) {
                 failed++;
-                errors.push(`${matricula}: ${String(error?.message || error || 'Erro inesperado.')}`);
+                errors.push(`${nomeDoFuncionario(matricula)}: ${String(error?.message || error || 'Erro inesperado.')}`);
                 console.error(`Erro ao atribuir para ${matricula}:`, error);
             }
         }
