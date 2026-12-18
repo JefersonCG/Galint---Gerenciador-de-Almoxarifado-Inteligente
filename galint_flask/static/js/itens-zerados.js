@@ -19,6 +19,15 @@
     const escapeHtml = (valor) => String(valor ?? '').replace(/[&<>"']/g, (c) => (
         { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
     ));
+    // 18/12/2026: a foto da linha chamava buildStableStaticPhotoUrl, que ficou em templates/inventory/list.html
+    // quando esta lista virou página. O primeiro item com foto derrubava o desenho inteiro: a lista não aparecia
+    // e clicar nas opções do topo (CORRIGIR, SALDO A CONFERIR, EDITAR, ZERADOS) parecia não fazer nada. Mora aqui.
+    const fotoDoItem = (caminho, versao = '') => {
+        const normalizado = String(caminho || '').trim().replace(/^\/+/, '').replace(/^static\//i, '');
+        if (!normalizado) return '';
+        const marca = String(versao || '').trim();
+        return `/static/${normalizado}${marca ? `?v=${encodeURIComponent(marca)}` : ''}`;
+    };
     const readJsonResponse = async (resposta) => {
         try { return await resposta.json(); } catch (_) { return {}; }
     };
@@ -266,7 +275,7 @@
     };
 
     const rowHtml = (m) => {
-        const photo = m.foto_path ? buildStableStaticPhotoUrl(m.foto_path, m.ultima_edicao_em || '') : '';
+        const photo = fotoDoItem(m.foto_path, m.ultima_edicao_em || '');
         const chips = [];
         const botoes = [];
         const dados = state.data || {};
