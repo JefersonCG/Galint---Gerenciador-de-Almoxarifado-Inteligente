@@ -1,0 +1,11 @@
+{
+  "proposito": "PostgreSQL embarcado no GALINT (21/12/2026, galint_flask/banco_embarcado.py). O zip não entra no git; 'preparar' baixa, confere tamanho e SHA-256 e extrai só bin, lib e share.",
+  "versao": "16.11",
+  "versao_principal": "16",
+  "arquivo": "postgresql-16.11-3-windows-x64-binaries.zip",
+  "url": "https://get.enterprisedb.com/postgresql/postgresql-16.11-3-windows-x64-binaries.zip",
+  "tamanho_bytes": 325840704,
+  "sha256": "235a5dbba51e9e576456be46586fdadd6c8a4897bb20ed5bff8c55d2ad09e002",
+  "conferido_em": "2026-12-21",
+  "pastas": ["pgsql/bin", "pgsql/lib", "pgsql/share"]
+}

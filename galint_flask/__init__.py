@@ -93,6 +93,11 @@ _load_dotenv_hierarchy()
 
 def create_app(config_name: str | None = None) -> Flask:
     """Application factory used by both production and tests."""
+    # Banco embarcado (21/12/2026): com GALINT_BANCO_EMBARCADO=1 o GALINT liga o PostgreSQL que leva junto e o
+    # processo passa a usar só ele (ver banco_embarcado.py). Sem a marca, nada muda e vale o banco do .env.
+    from .banco_embarcado import aplicar_no_ambiente
+
+    aplicar_no_ambiente()
     app = Flask(__name__, template_folder="templates", static_folder="static")
 
     load_config(app, config_name)

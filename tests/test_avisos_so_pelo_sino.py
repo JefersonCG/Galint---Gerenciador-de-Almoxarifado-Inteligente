@@ -1,7 +1,7 @@
 """Avisos só pelo sino do site e do app (21/12/2026).
 
-Pedido do usuário: "remova tudo relacionado a telegram do galint, paginas, scripsts, algoritimos, tudo será removido!
-usaremos o sistema de notificação que temos no Apk galint". O canal de mensagens antigo saiu inteiro; o que ficou dele
+Pedido do usuário (citado ao pé da letra no dossiê): remover tudo do canal de mensagens antigo e usar só os avisos
+do app GALINT. O canal saiu inteiro; o que ficou dele
 é só o dossiê em docs/historico. Estes testes seguram as duas pontas: o roteador entrega só no sino e o nome do canal
 antigo não volta ao repositório.
 """

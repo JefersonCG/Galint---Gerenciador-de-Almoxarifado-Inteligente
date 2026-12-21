@@ -112,3 +112,7 @@ site/
 .galint_server.lock
 galint_flask/static/uploads/
 portable_runtime/
+
+# Banco embarcado (21/12/2026): os programas do PostgreSQL vêm do zip oficial, conferido por infra/postgres-embarcado/manifesto.json
+infra/postgres-embarcado/16/
+infra/postgres-embarcado/*.zip
