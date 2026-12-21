@@ -6,7 +6,7 @@
 // - "Consultar estoque" sai: a consulta é a própria conferência (todos veem foto, nome e saldo;
 //   só quem tem "Pode alterar o estoque" grava a quantidade). A busca por nome usa a base do
 //   celular (services/localDb.js), que a sincronização mantém igual à do servidor;
-// - avisos mais visíveis (ninguém olha o Telegram): faixa na tela, sino com número e alerta do
+// - avisos mais visíveis: faixa na tela, sino com número e alerta do
 //   celular quando chega aviso novo com o app aberto;
 // - menu ☰ enxuto: Conferência, Movimento de material, Avisos, Painel e Sair.
 // Em 23/11/2026 (2.2.6): código que não existe no GALINT pergunta "Deseja cadastrar?" (só para quem

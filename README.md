@@ -25,7 +25,7 @@ O **GALINT Mobile** é um aplicativo nativo Android desenvolvido com React Nativ
 
 #### 2. **Menu de Navegação Centralizado**
 - Arquitetura moderna: Home → Menu → Funcionalidades
-- **Perfil de Usuário**: Visualização completa de dados (nome, matrícula, cargo, telefone, Telegram)
+- **Perfil de Usuário**: Visualização completa de dados (nome, matrícula, cargo, telefone)
 - **Configurações**: API server, timeouts, modo debug
 - **Relatórios**: Hub dedicado para acesso rápido a análises
 
@@ -93,7 +93,6 @@ Acessível via botão ⚙️ na tela de Estoque:
 - Matrícula funcional
 - Cargo
 - Telefone
-- ID Telegram (se configurado)
 - Badges visuais: Admin/Manager/Operador
 
 #### ⚙️ Configurações
@@ -131,7 +130,7 @@ Acessível via botão ⚙️ na tela de Estoque:
 
 ### 🔐 **Autenticação e Segurança**
 
-- Login via matrícula ou Telegram ID
+- Login via matrícula
 - **Tokens JWT** com expiração configurável
 - AsyncStorage para persistência segura
 - Logout com limpeza de cache
@@ -179,7 +178,7 @@ Flask REST API (galint_flask/views/api_mobile.py)
     ↓ SQLAlchemy
 PostgreSQL Database
     ↑ Queries
-TelegramService (geração de relatórios)
+report_export_service (geração de relatórios)
     → ReportLab (PDF) / OpenPyXL (XLSX)
     → expo-file-system (salvar local)
     → expo-sharing (compartilhar)
@@ -299,7 +298,6 @@ npx eas-cli update --channel preview --message "Descrição da atualização"
 - ✅ destaque amarelo pulsante a partir de 16h40 para devoluções ainda pendentes
 - ✅ destaque vermelho pulsante após 17h para aumentar visibilidade operacional
 - ✅ itens efetivamente atrasados seguem com alerta vermelho prioritário
-- ✅ `galint_flask/services/telegram_reports.py`: novos métodos generate_daily_xlsx(), generate_monthly_pdf_report()
 
 **Mobile:**
 - ✅ MenuScreen: navegação centralizada (Perfil, Config, Relatórios)
@@ -349,8 +347,6 @@ Necessárias para funcionamento completo:
 ```powershell
 $env:GALINT_DATABASE_URI = 'postgresql://user:pass@10.0.0.245:5432/galint_db'
 $env:GALINT_SECRET_KEY = 'chave-segura-256-bits'
-$env:GALINT_TELEGRAM_POLLING = 'true'  # Se usar Telegram
-$env:GALINT_TELEGRAM_OUTBOX_ENABLED = 'true'
 ```
 
 ### API Endpoints Utilizados

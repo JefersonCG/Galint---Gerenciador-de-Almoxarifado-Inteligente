@@ -1,5 +1,4 @@
 Param(
-    [switch]$Tunnel = $true,
     [switch]$Clear = $true
 )
 
@@ -24,28 +23,7 @@ Write-Host "Usando Node: $(node -v)" -ForegroundColor Cyan
 Get-Process node -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
 $args = @('expo', 'start')
-if ($Tunnel) { $args += '--tunnel' }
 if ($Clear) { $args += '--clear' }
-
-if ($Tunnel) {
-    # Aumenta um pouco o tempo de conexão do ngrok (rede lenta/bloqueada costuma estourar timeout)
-    $env:EXPO_TUNNEL_TIMEOUT = '120000'
-
-    # O Expo precisa do @expo/ngrok para 'tunnel'. Em modo não-interativo isso vira erro.
-    $hasNgrok = $false
-    try {
-        $null = npm ls @expo/ngrok --depth=0 2>$null
-        if ($LASTEXITCODE -eq 0) { $hasNgrok = $true }
-    }
-    catch {
-        $hasNgrok = $false
-    }
-
-    if (-not $hasNgrok) {
-        Write-Host "Instalando dependência necessária para tunnel: @expo/ngrok..." -ForegroundColor Yellow
-        npm install --save-dev @expo/ngrok@^4.1.0
-    }
-}
 
 Write-Host "Rodando: npx $($args -join ' ')" -ForegroundColor Cyan
 npx @args

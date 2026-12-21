@@ -1,6 +1,6 @@
 /**
  * Utilitários para determinar tipo de item (Ferramenta vs Material)
- * Alinhado com a lógica do backend Flask (telegram_service.py)
+ * Alinhado com a lógica do backend Flask
  */
 
 /**

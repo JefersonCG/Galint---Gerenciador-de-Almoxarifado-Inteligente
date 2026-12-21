@@ -108,7 +108,7 @@ Origem: commits 49753fb e 82ba4bd, feitos no workspace em 06/12 e integrados aqu
 ## [2.9.1] - 2026-12-02 (código 47)
 
 ### Mudado
-- **WhatsApp com o cartão em imagem, sem texto.** Pedido do usuário (print de um cartão de devolução do Telegram): "o
+- **WhatsApp com o cartão em imagem, sem texto.** Pedido do usuário (print de um cartão de devolução do canal de mensagens antigo): "o
   sistema geraria uma imagem igual a essa? tanto para retirada e devolução? ... é gerar uma imagem e não texto"; "coloca
   até 4 imagem; acima de 4 imagem deixa só o cartão, fica até mais leve".
   - Saída, retirada (de vários colaboradores também), devolução (uma ou várias) e o compartilhar de novo dos Avisos

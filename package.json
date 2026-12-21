@@ -40,7 +40,6 @@
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
-    "@expo/ngrok": "^4.1.0",
     "babel-preset-expo": "^54.0.8",
     "patch-package": "^8.0.0"
   },
