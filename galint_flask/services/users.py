@@ -15,9 +15,6 @@ from ..extensions import db
 from ..models import Usuario
 from .user_deletion_archive_sqlite import archive_deleted_user_snapshot
 
-_LEGACY_ADMIN_DEFAULT = ("0000000000000", "Administrador", "admin")
-
-
 @dataclass(slots=True)
 class UserPayload:
     matricula: str | None
@@ -348,21 +345,6 @@ class UserService:
             if not Usuario.query.get(candidato):
                 return candidato
         raise RuntimeError("Não foi possível gerar matrícula única no padrão Code13")
-
-    def ensure_default_admin(self) -> None:
-        matricula, nome, senha = _LEGACY_ADMIN_DEFAULT
-        if Usuario.query.get(matricula):
-            return
-        payload = UserPayload(
-            matricula=matricula,
-            nome=nome,
-            setor="Setor Escritório/Materiais de Escritório",
-            cargo="",
-            senha=senha,
-            is_admin=True,
-            is_standard=True,
-        )
-        self.create_user(payload)
 
     def get_distinct_setores(self) -> list[str]:
         """Retorna lista de setores únicos ordenados."""

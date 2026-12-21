@@ -63,7 +63,7 @@ Os avisos saem só pelo 🔔 do app e do site (com push no celular). O canal de 
    - registra o serviço `CloudflaredGalint`, que sobe sozinho no boot;
    - confere `https://galint-almoxarifado.com.br/api/health`.
 6. **Contas de teste.** Troque a senha do "Administrador" (matrícula `0000000000000`) e apague o "Admin Test" (`9999999999991`) em Usuários.
-   - O GALINT recria o "Administrador" com a senha padrão do código se ele não existir. Por isso, troque a senha em vez de apagar.
+   - Até 21/12/2026 o GALINT recriava o "Administrador" com uma senha fixa do código. Desde então ele não é mais recriado, e o banco novo começa pelo primeiro acesso (`services/primeiro_acesso.py`). A matrícula dele ainda marca os registros do sistema no histórico, então troque a senha em vez de apagar.
    - Mesmo assim, as duas contas já não entram pelo endereço publicado (`GALINT_PUBLICO_MATRICULAS_BLOQUEADAS`).
 
 ## Conferência

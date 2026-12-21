@@ -14,7 +14,6 @@ if __package__ in {None, ""}:
     sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from galint_flask.models import Usuario
-from galint_flask.services.users import user_service
 
 _mobile_tokens: dict[str, str] = {}
 
@@ -156,8 +155,8 @@ def get_workspace_window_user(token: str) -> Usuario | None:
 
 
 def authenticate(matricula: str, senha: str):
-    from galint_flask.extensions import db
-    user_service.ensure_default_admin()
+    # 21/12/2026: o login não recria mais a conta "Administrador" (0000000000000) com a senha fixa que ficava no código;
+    # empresa nova cria o próprio administrador no primeiro acesso (services/primeiro_acesso.py).
     usuario = Usuario.query.get(matricula)
     if not usuario or not usuario.senha_hash or usuario.excluido:
         return None

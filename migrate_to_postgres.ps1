@@ -44,16 +44,9 @@ else {
     Write-Host "`n[3/5] Nenhum banco SQLite encontrado. Iniciando do zero." -ForegroundColor Green
 }
 
-# 5. Criar usuário admin padrão
-Write-Host "`n[4/5] Garantindo usuário administrador padrão..." -ForegroundColor Yellow
-python -c @"
-from galint_flask import create_app
-from galint_flask.services.users import user_service
-app = create_app()
-with app.app_context():
-    user_service.ensure_default_admin()
-    print('✓ Usuário admin garantido (matrícula: 0000000000000, senha: admin)')
-"@
+# 5. Administrador: desde 21/12/2026 não existe mais conta padrão com senha fixa no código. Com o banco sem
+#    nenhum usuário, a entrada do GALINT abre o PRIMEIRO ACESSO (services/primeiro_acesso.py).
+Write-Host "`n[4/5] Administrador: criado no PRIMEIRO ACESSO ao abrir o GALINT." -ForegroundColor Yellow
 
 # 6. Teste de conexão
 Write-Host "`n[5/5] Testando conexão..." -ForegroundColor Yellow
@@ -72,5 +65,4 @@ Write-Host "`n=== Migração concluída! ===" -ForegroundColor Green
 Write-Host "`nPróximos passos:" -ForegroundColor Cyan
 Write-Host "1. Execute: .\start_production.ps1" -ForegroundColor White
 Write-Host "2. Acesse: http://localhost:5000" -ForegroundColor White
-Write-Host "3. Login: 0000000000000 / admin" -ForegroundColor White
-Write-Host "4. IMPORTANTE: Altere a senha padrão!" -ForegroundColor Yellow
+Write-Host "3. Banco novo: preencha o PRIMEIRO ACESSO (empresa e administrador)" -ForegroundColor White

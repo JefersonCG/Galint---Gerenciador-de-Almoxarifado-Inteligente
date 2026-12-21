@@ -42,7 +42,7 @@ JANELAS: dict[str, tuple[time, time]] = {
     CATEGORIA_FIM: (time(17, 0), time(19, 0)),
 }
 
-# Contas de teste e o administrador padrão (recriado pelo ensure_default_admin) não recebem.
+# Contas de teste e o administrador padrão antigo (0000000000000) não recebem.
 CONTAS_FORA = {"0000000000000", "9999999999991"}
 
 MENSAGENS_FIM = [

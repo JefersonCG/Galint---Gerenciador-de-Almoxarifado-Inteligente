@@ -4,7 +4,7 @@
   bloqueado (restaurar/converter banco, foto pela matrícula no login);
 - services/login_tentativas.py: 5 senhas erradas bloqueiam pessoa e endereço por 15 minutos (IP real pelo
   CF-Connecting-IP no processo publicado), e as contas de teste/padrão não entram pela internet — a "Administrador"
-  (0000000000000) é recriada pelo ensure_default_admin com a senha padrão do código, então apagá-la não resolveria;
+  (0000000000000) foi criada com uma senha padrão antiga (o login a recriava até 21/12/2026, services/primeiro_acesso.py);
 - a página de erro 500 do processo publicado não mostra traceback.
 """
 import pytest

@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{#- Primeiro acesso de uma empresa nova (21/12/2026, services/primeiro_acesso.py): só com a tabela de usuários vazia. -#}
+
+{% block title %}Primeiro acesso{% endblock %}
+{% block body_class %}auth-primeiro-acesso{% endblock %}
+
+{% block extra_css %}
+<style>
+    html,
+    body {
+        height: 100%;
+        overflow: hidden;
+        margin: 0;
+        padding: 0;
+    }
+
+    body.auth-primeiro-acesso .topbar,
+    body.auth-primeiro-acesso #sidebar-column,
+    body.auth-primeiro-acesso .sidebar-column,
+    body.auth-primeiro-acesso .page-header {
+        display: none !important;
+    }
+
+    body.auth-primeiro-acesso .app-body,
+    body.auth-primeiro-acesso .content-panel {
+        margin: 0;
+        padding: 0;
+    }
+
+    .primeiro-acesso {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 1rem;
+    }
+
+    .primeiro-acesso form {
+        width: min(100%, 26rem);
+        display: grid;
+        gap: 0.6rem;
+        padding: 1.5rem;
+        border-radius: 1rem;
+        background: #ffffff;
+        color: #0f172a;
+        box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
+    }
+
+    .primeiro-acesso h1 {
+        margin: 0 0 0.25rem;
+        font-size: 1.15rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-align: center;
+    }
+
+    .primeiro-acesso .form-control {
+        text-transform: uppercase;
+    }
+
+    .primeiro-acesso .form-control[type="password"] {
+        text-transform: none;
+    }
+
+    .primeiro-acesso .form-control::placeholder {
+        text-transform: uppercase;
+    }
+
+    .primeiro-acesso .primeiro-acesso-senhas {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.6rem;
+    }
+
+    .primeiro-acesso .primeiro-acesso-erro {
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.5rem;
+        background: #fee2e2;
+        color: #991b1b;
+        font-size: 0.85rem;
+        font-weight: 700;
+        text-align: center;
+    }
+
+    .primeiro-acesso button {
+        font-weight: 800;
+        letter-spacing: 0.04em;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<main class="primeiro-acesso">
+    <form method="post" action="{{ url_for('auth.primeiro_acesso_submit') }}" autocomplete="off">
+        <h1>PRIMEIRO ACESSO</h1>
+        {% if erro %}<div class="primeiro-acesso-erro" role="alert">{{ erro }}</div>{% endif %}
+        <input class="form-control" name="empresa" placeholder="EMPRESA" aria-label="Empresa" value="{{ dados.get('empresa', '') }}" maxlength="200" required autofocus>
+        <input class="form-control" name="cnpj" placeholder="CNPJ" aria-label="CNPJ" value="{{ dados.get('cnpj', '') }}" maxlength="18" inputmode="numeric">
+        <input class="form-control" name="nome" placeholder="ADMINISTRADOR" aria-label="Administrador" value="{{ dados.get('nome', '') }}" maxlength="120" required autocomplete="name">
+        <div class="primeiro-acesso-senhas">
+            <input class="form-control" type="password" name="senha" placeholder="SENHA" aria-label="Senha" minlength="8" required autocomplete="new-password">
+            <input class="form-control" type="password" name="confirmacao" placeholder="CONFIRMAR" aria-label="Confirmar senha" minlength="8" required autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" type="submit">CRIAR E ENTRAR</button>
+    </form>
+</main>
+{% endblock %}

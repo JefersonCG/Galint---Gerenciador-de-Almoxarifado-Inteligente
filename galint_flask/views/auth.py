@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import Blueprint, current_app, make_response, render_template, redirect, url_for, flash, request, session, jsonify
+from flask import Blueprint, abort, current_app, make_response, render_template, redirect, url_for, flash, request, session, jsonify
 from flask_login import login_required
 
-from ..services.auth import authenticate, end_session
+from ..services import primeiro_acesso
+from ..services.auth import authenticate, end_session, login_web
 from ..services.config_service import ConfigService
 from ..services.users import user_service
 
@@ -137,6 +138,9 @@ def _build_versioned_static_url(relative_path: str | None) -> str | None:
 
 @blueprint.get("/login")
 def login_form():
+    # Empresa nova, sem nenhum usuário: a entrada leva ao primeiro acesso (21/12/2026, services/primeiro_acesso.py).
+    if primeiro_acesso.liberado():
+        return redirect(url_for("auth.primeiro_acesso_form"))
     # Passar configuração da empresa para personalizar login
     empresa_config = ConfigService.get_empresa_config()
     login_branding = ConfigService.get_login_branding_config()
@@ -152,6 +156,40 @@ def login_form():
     resposta.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resposta.headers["Pragma"] = "no-cache"
     return resposta
+
+
+def _sem_cache(resposta):
+    resposta.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resposta.headers["Pragma"] = "no-cache"
+    return resposta
+
+
+# ---------- Primeiro acesso de uma empresa nova (21/12/2026, services/primeiro_acesso.py) ----------
+# Com a tabela de usuários vazia, a entrada leva para cá: empresa, CNPJ (se quiser), administrador e senha. Depois do
+# primeiro administrador a tela não existe mais (404), e nunca existiu pelo endereço publicado na internet.
+@blueprint.get("/primeiro-acesso")
+def primeiro_acesso_form():
+    if not primeiro_acesso.liberado():
+        abort(404)
+    return _sem_cache(make_response(render_template("auth/primeiro_acesso.html", dados={})))
+
+
+@blueprint.post("/primeiro-acesso")
+def primeiro_acesso_submit():
+    if not primeiro_acesso.liberado():
+        abort(404)
+    dados = {campo: request.form.get(campo, "") for campo in ("empresa", "cnpj", "nome")}
+    try:
+        usuario = primeiro_acesso.criar(
+            senha=request.form.get("senha", ""), confirmacao=request.form.get("confirmacao", ""), **dados
+        )
+    except ValueError as erro:
+        pagina = render_template("auth/primeiro_acesso.html", dados=dados, erro=str(erro).upper())
+        return _sem_cache(make_response(pagina, 400))
+    login_web(usuario)
+    _set_session_flags(usuario)
+    flash(f"SUA MATRÍCULA: {usuario.matricula}", "success")
+    return redirect(url_for("dashboard.index"))
 
 
 @blueprint.route("/gestao", methods=["GET", "POST"])

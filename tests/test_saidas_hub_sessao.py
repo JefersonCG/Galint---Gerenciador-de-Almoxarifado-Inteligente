@@ -289,6 +289,8 @@ def test_tela_de_entrada_nao_fica_guardada_no_navegador(monkeypatch):
     monkeypatch.setattr(auth_views.ConfigService, "get_empresa_config", staticmethod(lambda: None))
     monkeypatch.setattr(auth_views.ConfigService, "get_login_branding_config", staticmethod(lambda: None))
     monkeypatch.setattr(auth_views, "render_template", lambda *args, **kwargs: "<html>entrada</html>")
+    # 21/12/2026: sem banco aqui; com usuários cadastrados a entrada não desvia para o primeiro acesso.
+    monkeypatch.setattr(auth_views.primeiro_acesso, "liberado", lambda: False)
 
     app = Flask(__name__)
     app.config.update(SECRET_KEY="entrada", TESTING=True)
