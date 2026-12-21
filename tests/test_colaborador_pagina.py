@@ -97,7 +97,7 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
         html = app.jinja_env.get_template("tool_custody/detail.html").render(
             employee=_employee(), aba=aba, pode_gerir=pode_gerir, excluido_em=None, valor_em_posse=450.0,
             extrato=_extrato() if aba == "movimentos" else None, cadastro=cadastro if aba == "cadastro" else None,
-            setores=["ZELADORIA"], telegram_ativo=False,
+            setores=["ZELADORIA"],
             relatorio_inicio_padrao="2026-11-01", relatorio_fim_padrao="2026-11-30",
         )
     assert chamados == [], f"nomes inexistentes chamados no template: {sorted(set(chamados))}"
@@ -114,7 +114,7 @@ def test_page_renders_in_every_tab(aba, pode_gerir):
         assert html.count('name="ferramentas_devolvidas"') == 2
     if aba == "ferramentas":
         assert 'data-acao="devolver"' in html and "Remover custódia" not in html and "P/ diária" not in html
-        # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); Telegram em espera = sem alertar.
+        # Retirada pelo módulo de Ferramentas não tem transferir nem reparo (como antes); o botão de alertar saiu em 21/12/2026.
         assert html.count('data-acao="transferir"') == 1 and 'data-acao="alertar"' not in html
     if aba == "movimentos":
         assert "Ficou com o colaborador" in html and "2,5 KG" in html
@@ -129,7 +129,7 @@ def test_excluded_page_has_no_actions():
     with app.test_request_context("/"):
         html = app.jinja_env.get_template("tool_custody/detail.html").render(
             employee=_employee(), aba="ferramentas", pode_gerir=True, excluido_em=datetime(2026, 12, 2, 10, 0),
-            valor_em_posse=0.0, extrato=None, cadastro=None, setores=[], telegram_ativo=False,
+            valor_em_posse=0.0, extrato=None, cadastro=None, setores=[],
             relatorio_inicio_padrao="2026-12-01", relatorio_fim_padrao="2026-12-04",
         )
     assert chamados == []

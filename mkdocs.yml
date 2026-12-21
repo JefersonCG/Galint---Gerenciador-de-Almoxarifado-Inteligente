@@ -89,12 +89,8 @@ nav:
       - Percentual de Movimentos: operacao/percentual-movimentos.md
       - Sistema de Reparos: operacao/sistema-reparos.md
       - Recebimento de NF-e pela SEFAZ: operacao/recebimento-nfe-sefaz.md
-  - Comunicação:
-      - Instalação Telegram: comunicacao/instalacao-telegram.md
-      - Cadastro Automático Telegram: comunicacao/cadastro-automatico-telegram.md
-      - Menu Telegram Upgrade: comunicacao/menu-telegram-upgrade.md
-      - Modelos de Notificação: comunicacao/modelos-notificacao.md
-      - Webhook Telegram: comunicacao/webhook-telegram.md
+  - Histórico:
+      - Dossiê do canal de mensagens antigo: historico/dossie-telegram.md
   - Implantação:
       - Aplicação em Outra Máquina: implantacao/aplicacao-outra-maquina.md
   - Infra e Setup:

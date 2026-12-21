@@ -63,8 +63,12 @@ def client(monkeypatch):
         monkeypatch.setattr(api_mobile, "get_mobile_user", lambda token: Usuario.query.get(TOKENS[token]) if token in TOKENS else None)
         from galint_flask.services import notification_router
 
-        monkeypatch.setattr(notification_router.NotificationRouterService, "route_inventory_event", staticmethod(lambda *args, **kwargs: None))
-        yield app.test_client()
+        avisos = []
+        monkeypatch.setattr(notification_router.NotificationRouterService, "route_inventory_event",
+                            staticmethod(lambda event_id, *args, **kwargs: avisos.append(event_id)))
+        cliente = app.test_client()
+        cliente.avisos = avisos
+        yield cliente
         db.session.remove()
 
 
@@ -179,3 +183,6 @@ def test_tool_return_closes_the_returners_own_withdrawal_first(client):
     db.session.remove()
     status = {r.matricula: r.status for r in RetiradaFerramenta.query.filter_by(codigo_item="TRENA").all()}
     assert status == {"6293486074212": "em_uso", "8442390562553": "devolvida"}
+    # 21/12/2026: a devolução de ferramenta pelo app avisa no sino (antes só ia pelo canal de mensagens antigo).
+    evento = InventarioEvento.query.filter_by(codigo_item="TRENA").one()
+    assert client.avisos == [evento.id_evento]

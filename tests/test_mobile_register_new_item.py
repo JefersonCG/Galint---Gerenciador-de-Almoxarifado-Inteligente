@@ -4,7 +4,7 @@ Pedido do usuário em 23/11/2026: quando o código lido não existe, o app pergu
 abre o mesmo "Lançar entrada com NF", chamando a mesma rota. Este teste manda exatamente o que a tela
 manda (com nova_descricao, nova_categoria e nova_unidade) e confere que o item nasce com o código lido,
 em pré-cadastro como no site, com o documento e o financeiro gravados. Banco SQLite em memória; só o
-aviso do Telegram/app é simulado.
+aviso do app é simulado.
 """
 import pytest
 from flask import Flask

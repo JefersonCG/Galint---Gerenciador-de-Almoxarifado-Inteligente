@@ -1,4 +1,4 @@
-"""Páginas de 01/12/2026: Rede e Telegram fora das configurações, Backup + ConversionEngine numa entrada só e
+"""Páginas de 01/12/2026: Rede fora das configurações, Backup + ConversionEngine numa entrada só e
 Ferramentas numa página (Central de Kits + Auditar Ferramentas por matrícula, reparo, perdas e quebras)."""
 from pathlib import Path
 
@@ -8,27 +8,12 @@ from galint_flask.services import ferramentas_painel
 
 # ---------- telas que saíram das configurações ----------
 
-def test_rede_fica_em_espera_sempre(monkeypatch):
-    monkeypatch.setenv("GALINT_TELEGRAM_ATIVO", "true")
+def test_rede_fica_em_espera_sempre():
     assert modulos_em_espera.endpoint_em_espera("pages.config_rede")
     assert modulos_em_espera.endpoint_em_espera("pages.update_rede")
 
 
-def test_telegram_config_some_enquanto_o_telegram_esta_em_espera(monkeypatch):
-    monkeypatch.delenv("GALINT_TELEGRAM_ATIVO", raising=False)
-    assert modulos_em_espera.endpoint_em_espera("telegram_config.index")
-    assert modulos_em_espera.endpoint_em_espera("telegram_config.historico")
-    # O robô (webhook) é outro blueprint e não é bloqueado por esta regra.
-    assert not modulos_em_espera.endpoint_em_espera("telegram_bot.webhook")
-
-
-def test_telegram_config_volta_com_o_telegram(monkeypatch):
-    monkeypatch.setenv("GALINT_TELEGRAM_ATIVO", "true")
-    assert not modulos_em_espera.endpoint_em_espera("telegram_config.index")
-
-
-def test_backup_e_ferramentas_continuam_no_ar(monkeypatch):
-    monkeypatch.delenv("GALINT_TELEGRAM_ATIVO", raising=False)
+def test_backup_e_ferramentas_continuam_no_ar():
     for endpoint in ("pages.config_backup", "pages.config_conversionengine", "ferramentas.index", "pages.sobre"):
         assert not modulos_em_espera.endpoint_em_espera(endpoint)
 

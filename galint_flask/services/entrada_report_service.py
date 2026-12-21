@@ -1,7 +1,6 @@
 """Serviço para gerar relatórios automáticos de entradas a cada 1000 registros."""
 from __future__ import annotations
 
-import os
 import logging
 from datetime import datetime
 from pathlib import Path
@@ -66,7 +65,7 @@ class EntradaReportService:
     def check_e_gerar_relatorio(self) -> Dict[str, Any]:
         """
         Verifica se chegou a 1000 entradas desde o último relatório.
-        Se sim, gera PDF e envia para o Telegram automaticamente.
+        Se sim, gera o PDF do ciclo.
         """
         try:
             total = self.get_total_entradas()
@@ -88,9 +87,6 @@ class EntradaReportService:
                 
                 # Gerar PDF
                 pdf_info = self.gerar_pdf_ciclo(proximo_ciclo, inicio, fim)
-                
-                # Enviar para o Telegram (silenciosamente)
-                self.enviar_para_telegram(pdf_info["filepath"], proximo_ciclo)
                 
                 # Atualizar contador
                 self.set_ultimo_ciclo_gerado(proximo_ciclo)
@@ -319,66 +315,6 @@ class EntradaReportService:
             logger.exception(f"Erro ao gerar PDF do ciclo {ciclo}: {e}")
             raise
     
-    def enviar_para_telegram(self, filepath: str, ciclo: int) -> bool:
-        """
-        Envia o PDF para todos os administradores no Telegram de forma silenciosa.
-        """
-        try:
-            from .telegram_service import TelegramService
-            
-            if not TelegramService.is_enabled():
-                logger.warning("Telegram não está habilitado. PDF não será enviado.")
-                return False
-            
-            # Verificar se o arquivo existe
-            if not os.path.exists(filepath):
-                logger.error(f"Arquivo não encontrado: {filepath}")
-                return False
-            
-            # Enviar para administradores
-            caption = (
-                f"📊 <b>Relatório Automático de Entradas</b>\n\n"
-                f"🔢 Ciclo: {ciclo}\n"
-                f"📦 Entradas: {(ciclo - 1) * self.CONTADOR_CICLO + 1} a {ciclo * self.CONTADOR_CICLO}\n"
-                f"📅 Gerado em: {TimeService.now_local().strftime('%d/%m/%Y às %H:%M')}\n\n"
-                f"<i>Este é um relatório automático gerado a cada 1000 entradas.</i>"
-            )
-            
-            # Buscar administradores com Telegram habilitado
-            from ..models import TelegramUser, Usuario
-            admins_telegram = (
-                db.session.query(TelegramUser)
-                .join(Usuario, TelegramUser.matricula == Usuario.matricula)
-                .filter(Usuario.is_admin == 1)
-                .filter(TelegramUser.enabled == True)
-                .all()
-            )
-            
-            if not admins_telegram:
-                logger.warning("Nenhum administrador com Telegram habilitado encontrado.")
-                return False
-            
-            # Enviar para cada administrador
-            enviados = 0
-            for admin in admins_telegram:
-                try:
-                    TelegramService.send_document(
-                        admin.chat_id,
-                        filepath,
-                        caption=caption
-                    )
-                    enviados += 1
-                    logger.info(f"PDF enviado para admin {admin.matricula} ({admin.chat_id})")
-                except Exception as e:
-                    logger.error(f"Erro ao enviar PDF para admin {admin.matricula}: {e}")
-            
-            logger.info(f"PDF enviado para {enviados}/{len(admins_telegram)} administradores")
-            return enviados > 0
-            
-        except Exception as e:
-            logger.exception(f"Erro ao enviar PDF para o Telegram: {e}")
-            return False
-
 
 # Instância global do serviço
 entrada_report_service = EntradaReportService()

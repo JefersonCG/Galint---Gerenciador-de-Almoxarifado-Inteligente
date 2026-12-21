@@ -2,7 +2,7 @@
 
 ## 🎯 Problema Resolvido
 
-Alguns dispositivos Android e aplicativos de mensagens (WhatsApp, Telegram) têm dificuldade em compartilhar arquivos PDF diretamente. O formato JPEG resolve isso permitindo:
+Alguns dispositivos Android e aplicativos de mensagens (como o WhatsApp) têm dificuldade em compartilhar arquivos PDF diretamente. O formato JPEG resolve isso permitindo:
 
 ✅ Compartilhamento fácil em apps de mensagens
 ✅ Visualização universal sem necessidade de leitor de PDF  

@@ -636,7 +636,7 @@ def monthly_report(year: int, month: int, scope: str = "all") -> Report:
 
 
 def period_report(months: int, category: str | None = None, scope: str = "all") -> Report:
-    """Últimos N meses (30 dias cada), como o relatório por período do Telegram."""
+    """Últimos N meses (30 dias cada)."""
     now = TimeService.now_db()
     start = now - timedelta(days=30 * months)
     scope = scope if scope in SCOPES else "all"

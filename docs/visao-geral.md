@@ -13,7 +13,7 @@ O GALINT concentra fluxo operacional de almoxarifado, documentação fiscal, ras
 - Patrimônio e kits de ferramenta: [Central de Kits](operacao/central-kits.md)
 - Saídas, devoluções e direção visual: [Personalização de Saídas e Devoluções](operacao/personalizacao-saidas-devolucoes.md)
 - Relatório de distribuição e leitura percentual: [Percentual de Movimentos](operacao/percentual-movimentos.md)
-- Comunicação e Telegram: [Instalação Telegram](comunicacao/instalacao-telegram.md) e [Menu Telegram Upgrade](comunicacao/menu-telegram-upgrade.md)
+- Canal de mensagens antigo (removido em 21/12/2026): [Dossiê](historico/dossie-telegram.md)
 - Replicação de ambiente: [Aplicação em Outra Máquina](implantacao/aplicacao-outra-maquina.md)
 - Infraestrutura de suporte: [Setup Ambiente Dev](infra/setup-ambiente-dev.md), [HTTPS Setup](infra/https-setup.md) e [PG Backup Setup](infra/pg-backup-setup.md)
 - Build mobile: [Build APK](mobile/build-apk.md)

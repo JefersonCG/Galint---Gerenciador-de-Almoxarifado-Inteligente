@@ -55,7 +55,6 @@ def launch_panel(url: str, title: str) -> dict[str, Any]:
     command, working_directory = _build_command(url, title)
     env = os.environ.copy()
     env.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-    env.setdefault("GALINT_TELEGRAM_POLLING", "false")
 
     try:
         process = subprocess.Popen(

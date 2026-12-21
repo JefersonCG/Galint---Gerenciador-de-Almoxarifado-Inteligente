@@ -4,10 +4,10 @@ Pedido do usuário: "a notificação de bom dia e de fim de expediente tem que s
 sempre que o sistema for reiniciado por algum motivo ele não enviará notificação alguma."
 
 Erro que originou:
-- o bom dia era a saudação do Telegram a cada religada (send_startup_broadcast). Com o Telegram em espera desde
-  01/12/2026, ele parou de sair;
-- o fim de expediente das 17h ia pelo Telegram em espera só para quem tinha o Telegram ativo, e os 6 cadastros do
-  Telegram foram desativados na noite de 01/12/2026. Do jeito que estava, ninguém mais receberia.
+- o bom dia era uma saudação mandada a cada religada pelo canal de mensagens antigo (ver docs/historico). Com esse
+  canal parado desde 01/12/2026, ele parou de sair;
+- o fim de expediente das 17h ia pelo mesmo canal, só para quem tinha cadastro nele, e os 6 cadastros foram
+  desativados na noite de 01/12/2026. Do jeito que estava, ninguém mais receberia.
 
 Como ficou:
 - quem recebe: "todos que tiverem o APK instalado" (resposta do usuário). O sistema não sabe quando alguém
@@ -34,7 +34,7 @@ from .galint_notify_service import GalintNotifyService
 logger = logging.getLogger(__name__)
 
 CATEGORIA_BOM_DIA = "bom_dia"
-# Mesma categoria do fim de expediente que vinha do Telegram: a conferência do dia enxerga os dois.
+# Mesma categoria do fim de expediente antigo: a conferência do dia enxerga os dois.
 CATEGORIA_FIM = "end_of_workday"
 
 JANELAS: dict[str, tuple[time, time]] = {

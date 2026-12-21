@@ -1,1 +1,0 @@
---8<-- "_sources/comunicacao/TELEGRAM_MENU_UPGRADE.md"

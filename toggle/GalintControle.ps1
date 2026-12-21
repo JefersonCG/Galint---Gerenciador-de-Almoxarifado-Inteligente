@@ -1,6 +1,6 @@
 ﻿# Liga, desliga e confere o servidor de produção do GALINT (waitress na porta 5000) e, quando o .env tem
 # GALINT_PUBLIC_URL, o GALINT publicado na internet (run_publico.py em 127.0.0.1:5010, publicado pelo túnel
-# CloudflaredGalint; docs\implantacao\PUBLICACAO.md, 01/12/2026). O Telegram está em espera desde 01/12/2026.
+# CloudflaredGalint; docs\implantacao\PUBLICACAO.md, 01/12/2026).
 # É a lógica do botão GALINT sem a janela. Dois usos:
 #   - o GalintToggle.ps1 carrega estas funções (dot-source) e desenha o toggle;
 #   - o Painel de Sistemas roda este script sem janela:
@@ -196,8 +196,6 @@ function Start-Galint {
 
     foreach ($setting in @{
         FLASK_ENV = 'production'
-        GALINT_TELEGRAM_KEEP_WEBHOOK = 'false'
-        GALINT_TELEGRAM_POLLING = 'true'
     }.GetEnumerator()) {
         if (-not $savedEnvironment.ContainsKey($setting.Key)) {
             $savedEnvironment[$setting.Key] = [Environment]::GetEnvironmentVariable($setting.Key, 'Process')

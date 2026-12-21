@@ -15,7 +15,6 @@
 
 2. **📱 SOLICITAÇÕES ADICIONAIS**
    - Adicionar botão para acessar Painel de Controle de Ferramentas
-   - Adicionar botão para Configuração do Telegram
    - Implementar modo offline funcional com base de dados idêntica ao web
    - Incluir novas atualizações de cadastro de itens no APK
 
@@ -199,9 +198,9 @@ WHERE matricula = 'RONALDO' OR nome ILIKE '%RONALDO%';
 
 **Após alterar:** Usuário PRECISA fazer logout e novo login no APK!
 
-### OPÇÃO B: Adicionar Permissão Específica para Cadastro (MÉTODO TELEGRAM)
+### OPÇÃO B: Adicionar Permissão Específica para Cadastro
 
-O sistema já tem um campo `can_create_item_via_telegram` na tabela `telegram_user` que controla permissões de cadastro via bots. Podemos criar campo equivalente para mobile:
+Podemos criar um campo de permissão de cadastro para o mobile:
 
 **1. Adicionar coluna no banco:**
 ```sql
@@ -317,23 +316,6 @@ npx react-native log-android
 >
     <Text style={styles.buttonIcon}>🔧</Text>
     <Text style={styles.buttonText}>Painel de Ferramentas</Text>
-</TouchableOpacity>
-```
-
-**Botão 2: Configuração do Telegram**
-```javascript
-{/* Botão Config Telegram */}
-<TouchableOpacity
-    style={[styles.actionButton, { backgroundColor: '#0088cc' }]}
-    onPress={() => {
-        const url = `http://${serverIP}:${serverPort}/telegram/config`;
-        Linking.openURL(url).catch(err => 
-            Alert.alert('Erro', 'Não foi possível abrir o navegador')
-        );
-    }}
->
-    <Text style={styles.buttonIcon}>📱</Text>
-    <Text style={styles.buttonText}>Config Telegram</Text>
 </TouchableOpacity>
 ```
 
@@ -623,7 +605,6 @@ adb install caminho\para\galint-1.3.1.apk
 - [ ] Testar modo offline (desabilitar WiFi/dados)
 - [ ] Sincronizar operações pendentes ao reconectar
 - [ ] Acessar botão "Painel de Ferramentas"
-- [ ] Acessar botão "Config Telegram"
 
 ---
 
@@ -640,7 +621,6 @@ adb install caminho\para\galint-1.3.1.apk
 |------|--------|------------|------------|
 | Corrigir permissão RONALDO | ⚠️ URGENTE | 5 min | 🔴 ALTA |
 | Botão Painel Ferramentas | 📝 Pendente | 30 min | 🟡 MÉDIA |
-| Botão Config Telegram | 📝 Pendente | 30 min | 🟡 MÉDIA |
 | Sincronização Offline | 📝 Pendente | 2-3 horas | 🟢 BAIXA |
 | Geração novo APK | 📝 Pendente | 60 min | 🟡 MÉDIA |
 

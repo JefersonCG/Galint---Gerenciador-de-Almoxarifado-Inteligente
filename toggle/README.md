@@ -1,6 +1,6 @@
 # Botão GALINT
 
-O alternador deslizante inicia e para o servidor de produção do GALINT na porta 5000, junto com o polling do Telegram integrado à aplicação. O toggle amarelo-canário segue o visual e as dimensões da janela da Central Publish. O PostgreSQL não é iniciado nem parado.
+O alternador deslizante inicia e para o servidor de produção do GALINT na porta 5000. O toggle amarelo-canário segue o visual e as dimensões da janela da Central Publish. O PostgreSQL não é iniciado nem parado.
 
 ## Instalar
 

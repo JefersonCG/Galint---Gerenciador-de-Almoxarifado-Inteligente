@@ -1,4 +1,4 @@
-"""Obs. dos avisos (app e imagens do Telegram) só com o que uma pessoa entende de primeira.
+"""Obs. dos avisos (app e cartões em imagem) só com o que uma pessoa entende de primeira.
 
 Origem: em 21/11/2026 o usuário viu nos avisos do app "Obs.: UNIDADE=UNIDADE;QTD_ORIGINAL=1"
 (1.096 saídas têm essa observação técnica) e, numa contagem, o texto de auditoria do ajuste.

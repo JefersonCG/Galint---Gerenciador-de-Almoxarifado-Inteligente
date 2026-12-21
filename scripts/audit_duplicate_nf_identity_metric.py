@@ -14,8 +14,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
-os.environ.setdefault("GALINT_TELEGRAM_STARTUP_GREETING", "false")
 
 from app import create_app
 from galint_flask.extensions import db

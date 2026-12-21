@@ -391,9 +391,6 @@ DATABASE_URL=postgresql://usuario:senha@localhost:5432/galint_db
 FLASK_APP=app.py
 FLASK_ENV=development
 SECRET_KEY=sua-chave-secreta
-
-# Telegram Bot (se usar)
-TELEGRAM_BOT_TOKEN=seu-token-aqui
 ``````
 
 ### Arquivos de Configuração

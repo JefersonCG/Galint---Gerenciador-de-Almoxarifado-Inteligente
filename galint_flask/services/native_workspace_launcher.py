@@ -178,7 +178,6 @@ def launch_workspace_window(url: str, title: str, *, slot: int | str | None = 2,
     command, working_directory = _build_command(url, title, normalized_slot)
     env = os.environ.copy()
     env.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-    env.setdefault("GALINT_TELEGRAM_POLLING", "false")
 
     try:
         process = subprocess.Popen(

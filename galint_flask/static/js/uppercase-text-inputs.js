@@ -6,7 +6,7 @@
 // quebrava o que era salvo neles:
 // - link de foto do item e outros endereços (type="url" e campos de texto como base_url): em maiúsculas
 //   o caminho do arquivo muda e o link dá 404;
-// - token do bot do Telegram (campo de texto comum): o bot para de responder;
+// - tokens de integração (campo de texto comum): a integração para de responder;
 // - e-mail.
 // Agora esses ficam como digitados, assim como qualquer campo em que se cole um endereço (http://,
 // https://, www.) e os marcados com data-keep-case. Senha nunca foi convertida (type="password").

@@ -58,7 +58,6 @@ def employee_detail(matricula: str):
     página ... o editor de cada funcionário ... para todos os cadastrados", com exclusão que gera o PDF antes.
     """
     from ..services.colaborador_extrato import montar_extrato, valor_unitario
-    from ..services.telegram_standby import telegram_em_espera
     from ..services.users import user_service
 
     employee = tool_custody_service.get_employee_details(matricula)
@@ -108,7 +107,6 @@ def employee_detail(matricula: str):
         cadastro=user_service.get_user(matricula) if aba == "cadastro" else None,
         foto_real=tool_custody_service.get_employee_real_photo_path(matricula) if aba == "cadastro" else None,
         setores=user_service.get_distinct_setores() if aba == "cadastro" else [],
-        telegram_ativo=not telegram_em_espera(),
         relatorio_inicio_padrao=TimeService.now_local().date().replace(day=1).isoformat(),
         relatorio_fim_padrao=TimeService.now_local().date().isoformat(),
         devolvedor_matricula=current_user.matricula,
@@ -632,45 +630,6 @@ def toggle_custody_type(saida_id: int):
     if matricula:
         return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
     return redirect(url_for("tool_custody.index"))
-
-
-@bp.route("/alertar/<int:saida_id>", methods=["POST"])
-@login_required
-def send_telegram_alert(saida_id: int):
-    """Envia alerta via Telegram sobre ferramenta não devolvida."""
-    try:
-        result = tool_custody_service.send_telegram_alert(saida_id)
-        if result:
-            flash("Alerta enviado via Telegram com sucesso!", "success")
-        else:
-            flash("Erro ao enviar alerta via Telegram", "warning")
-    except ValueError as e:
-        flash(str(e), "danger")
-    except Exception as e:
-        flash(f"Erro ao enviar alerta: {str(e)}", "danger")
-    
-    matricula = request.form.get("matricula")
-    if matricula:
-        return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
-    return redirect(url_for("tool_custody.index"))
-
-
-@bp.route("/alertar-funcionario/<matricula>", methods=["POST"])
-@login_required
-def send_grouped_alert(matricula: str):
-    """Envia alerta agrupado de todas as ferramentas atrasadas do funcionário."""
-    try:
-        result = tool_custody_service.send_grouped_alert_by_employee(matricula)
-        if result:
-            flash("Alerta agrupado enviado via Telegram com sucesso!", "success")
-        else:
-            flash("Erro ao enviar alerta via Telegram", "warning")
-    except ValueError as e:
-        flash(str(e), "danger")
-    except Exception as e:
-        flash(f"Erro ao enviar alerta: {str(e)}", "danger")
-    
-    return redirect(url_for("tool_custody.employee_detail", matricula=matricula))
 
 
 @bp.route("/excluir/<int:saida_id>", methods=["POST"])

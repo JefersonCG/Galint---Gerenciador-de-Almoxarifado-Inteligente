@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from flask_login import UserMixin
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 from galint_flask import create_app

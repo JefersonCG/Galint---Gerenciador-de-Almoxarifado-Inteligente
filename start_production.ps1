@@ -2,8 +2,7 @@
 # Executar no servidor após configurar .env
 
 param(
-    [string]$EnvFile = ".env",
-    [switch]$StartPolling
+    [string]$EnvFile = ".env"
 )
 
 Write-Host "=== Iniciando GALINT Flask (PostgreSQL) ===" -ForegroundColor Cyan
@@ -34,7 +33,6 @@ $env:FLASK_ENV = "production"
 # Modo recomendado para ambiente local/rede interna:
 # - Polling (sem webhook) como único canal de updates
 # - Não manter webhook ativo
-$env:GALINT_TELEGRAM_KEEP_WEBHOOK = 'false'
 
 # Verificar venv (preferir o .venv do diretório raiz)
 $cwd = (Get-Location).Path
@@ -76,28 +74,5 @@ Write-Host "`nIniciando servidor Waitress na porta 5000..." -ForegroundColor Gre
 Write-Host "Acesse: http://localhost:5000" -ForegroundColor Cyan
 Write-Host "Pressione Ctrl+C para parar`n" -ForegroundColor Yellow
 
-# Opcional: iniciar polling do Telegram (sem webhook) no mesmo host
-$pollingProc = $null
-if ($StartPolling) {
-    # Evitar dois pollings concorrentes:
-    # o servidor (create_app) por padrão iniciaria polling em background.
-    # Como vamos subir um processo dedicado, desligamos o auto-polling aqui.
-    $env:GALINT_TELEGRAM_POLLING = 'false'
-    Write-Host "Iniciando Telegram Polling em paralelo..." -ForegroundColor Green
-    $pollingProc = Start-Process -FilePath $pythonExe -ArgumentList @("-u", ".\scripts\telegram_polling.py") -WorkingDirectory (Get-Location) -PassThru -NoNewWindow
-    Write-Host "Telegram Polling PID: $($pollingProc.Id)" -ForegroundColor Gray
-} else {
-    # Padrão: 1 processo (Waitress) com polling em background dentro do app.
-    $env:GALINT_TELEGRAM_POLLING = 'true'
-}
-
-try {
-    # Iniciar aplicação
-    & $pythonExe -m waitress --host=0.0.0.0 --port=5000 --call galint_flask:create_app
-}
-finally {
-    if ($pollingProc -and -not $pollingProc.HasExited) {
-        Write-Host "Encerrando Telegram Polling..." -ForegroundColor Yellow
-        Stop-Process -Id $pollingProc.Id -Force -ErrorAction SilentlyContinue
-    }
-}
+# Iniciar aplicação
+& $pythonExe -m waitress --host=0.0.0.0 --port=5000 --call galint_flask:create_app

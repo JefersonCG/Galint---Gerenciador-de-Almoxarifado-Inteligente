@@ -36,7 +36,7 @@ operation_logs.created_at      2026-09-24 12:42:03   (UTC)
 ```
 
 E como `TimeService.to_local()` assumia que todo datetime sem fuso era UTC, a
-saída registrada às **09:42 aparecia como 06:42** na tela, no Telegram e nos
+saída registrada às **09:42 aparecia como 06:42** na tela, nas mensagens e nos
 relatórios.
 
 Causa raiz de `data_saida`: gravava-se `datetime.now(timezone.utc)` numa coluna
@@ -146,7 +146,7 @@ campo antes e depois: idêntico.
 
 ### 3.3 Código morto — **corrigido** (9 arquivos, ~14 mil linhas)
 
-`telegram_service.py.bak_modelo3` (11.256 linhas), `templates/movements/saida.html`,
+uma cópia `.bak` do serviço de mensagens (11.256 linhas), `templates/movements/saida.html`,
 `templates/movements/index.html`, `inventory/form_old.html`,
 `inventory/form_invisible.html`, `inventory/form_tabs.html`,
 `config_condominium_blueprint.html`, `sidebar.html`, `sidebar_clean.html`.
@@ -227,7 +227,7 @@ telas. Estimativa: meio dia, com teste no segundo monitor.
 ### 5.3 Erros engolidos sem registro (médio)
 
 170 blocos `except ...: pass` sem log, concentrados em
-`telegram_service.py` (41), `services/inventory.py` (15),
+o serviço de mensagens (41), `services/inventory.py` (15),
 `views/inventory.py` (13) e `services/backup.py` (12). Vários são legítimos
 (fallback de conversão, notificação que não deve travar a operação), mas sem
 log não se sabe quando o fallback foi acionado — uma falha de notificação, por
@@ -237,13 +237,11 @@ fluxos de estoque. Estimativa: 1 dia.
 
 ### 5.4 Arquivos e funções grandes demais (médio)
 
-`telegram_service.py` tem 13.180 linhas; `services/inventory.py`, 7.320;
+O serviço de mensagens tinha 13.180 linhas; `services/inventory.py`, 7.320;
 `views/inventory.py`, 5.295. Há 45 funções com mais de 200 linhas — a maior,
 `_handle_item_create_text`, tem 629. Isso torna qualquer alteração arriscada,
-porque o efeito colateral não cabe na cabeça de quem lê. Caminho: separar
-`telegram_service.py` por assunto (notificações, relatórios, bot de comandos,
-fluxo de cadastro), que já são blocos independentes. Estimativa: 2 a 3 dias,
-feito por partes.
+porque o efeito colateral não cabe na cabeça de quem lê. O serviço de mensagens
+saiu do sistema em 21/12/2026 (dossiê em `docs/historico`).
 
 ### 5.5 Três padrões de autorização convivendo (baixo, mas confunde)
 
@@ -262,12 +260,10 @@ aplicação, além de 8 arquivos `.spec` de build e várias pastas `.venv*`.
 Caminho: mover para `scripts/manutencao/` e acrescentar as pastas de ambiente
 ao `.gitignore`. Estimativa: 2 horas.
 
-### 5.7 BOM em `telegram_service.py` (baixo)
+### 5.7 BOM no serviço de mensagens (baixo)
 
-O arquivo começa com BOM (`U+FEFF`). O Python aceita, mas ferramentas de
-análise quebram ao ler o arquivo como UTF-8 puro. Caminho: regravar sem BOM.
-Estimativa: 5 minutos — foi deixado de fora porque mexer no arquivo inteiro
-polui o diff desta auditoria.
+O arquivo começava com BOM (`U+FEFF`). Saiu do sistema junto com o serviço, em
+21/12/2026.
 
 ---
 

@@ -11,10 +11,9 @@ deixaram (referência "correcao_registro_teste"), como na correção da saída e
 mesmo item, do titular da saída de teste (matrícula, ou "Retirado por: <nome>" quando outra pessoa devolveu) e a última
 retirada desse titular antes dela é de teste. Só administrador; o resto do histórico não muda.
 
-09/12/2026 (print do usuário: "Erro ao excluir registros de teste: ... ForeignKeyViolation ... telegram_outbox_inventario_
-evento_id_fkey"): as mensagens do Telegram (telegram_outbox, telegram_notifications) e o material_inventario apontam para a
-saída ou a devolução, e o PostgreSQL recusou apagar (nada mudou). O teste rodava em SQLite sem checar chave estrangeira.
-Agora o vínculo é solto antes (a mensagem fica no histórico) e a que ainda não saiu vira "dead", para não ser enviada.
+09/12/2026 (print do usuário: "Erro ao excluir registros de teste: ... ForeignKeyViolation"): tabelas que apontavam
+para a saída ou a devolução fizeram o PostgreSQL recusar apagar (nada mudou). O teste rodava em SQLite sem checar chave
+estrangeira. Agora o vínculo do material_inventario é solto antes.
 """
 from __future__ import annotations
 
@@ -22,7 +21,6 @@ import re
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import or_
 
 from ..extensions import db
 from ..models import (
@@ -32,8 +30,6 @@ from ..models import (
     RetiradaFerramenta,
     Saida,
     StockMovement,
-    TelegramNotification,
-    TelegramOutbox,
     Usuario,
 )
 
@@ -108,30 +104,10 @@ def levantar() -> dict[str, Any]:
 
 
 def _soltar_vinculos(ids_saidas: list[int], ids_eventos: list[int]) -> None:
-    """Tira das mensagens e do material_inventario a saída/devolução que vai ser apagada (sem isso o banco recusa)."""
-    filtros = []
+    """Tira do material_inventario a saída que vai ser apagada (sem isso o banco recusa)."""
     if ids_saidas:
-        filtros.append(TelegramOutbox.saida_id.in_(ids_saidas))
-    if ids_eventos:
-        filtros.append(TelegramOutbox.inventario_evento_id.in_(ids_eventos))
-    if filtros:
-        TelegramOutbox.query.filter(or_(*filtros), TelegramOutbox.status.in_(("pending", "failed"))).update(
-            {TelegramOutbox.status: "dead", TelegramOutbox.last_error: "Registro de teste excluído"},
-            synchronize_session=False,
-        )
-    if ids_saidas:
-        TelegramOutbox.query.filter(TelegramOutbox.saida_id.in_(ids_saidas)).update(
-            {TelegramOutbox.saida_id: None}, synchronize_session=False
-        )
-        TelegramNotification.query.filter(TelegramNotification.saida_id.in_(ids_saidas)).update(
-            {TelegramNotification.saida_id: None}, synchronize_session=False
-        )
         MaterialInventario.query.filter(MaterialInventario.saida_id.in_(ids_saidas)).update(
             {MaterialInventario.saida_id: None}, synchronize_session=False
-        )
-    if ids_eventos:
-        TelegramOutbox.query.filter(TelegramOutbox.inventario_evento_id.in_(ids_eventos)).update(
-            {TelegramOutbox.inventario_evento_id: None}, synchronize_session=False
         )
 
 

@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 sys.path.insert(0, os.getcwd())
 

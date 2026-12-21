@@ -12,7 +12,6 @@ from collections import defaultdict
 from sqlalchemy import case, func, or_
 
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 
 from galint_flask import create_app
 from galint_flask.extensions import db

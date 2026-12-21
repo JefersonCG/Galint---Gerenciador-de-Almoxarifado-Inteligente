@@ -142,9 +142,6 @@
                         <button class="btn btn-outline-secondary btn-sm" type="button" data-acao="reparo" title="Reparo"><i class="bi bi-wrench"></i></button>
                         {% endif %}
                         <button class="btn btn-outline-warning btn-sm" type="button" data-acao="quebra" title="Quebrada ou perdida"><i class="bi bi-x-octagon"></i></button>
-                        {% if telegram_ativo and not permanente and fonte != 'retirada_ferramenta' %}
-                        <button class="btn btn-outline-danger btn-sm" type="button" data-acao="alertar" title="Alertar"><i class="bi bi-bell"></i></button>
-                        {% endif %}
                         {% endif %}
                     </td>
                 </tr>
@@ -609,27 +606,6 @@
     </div>
 </div>
 
-{% if telegram_ativo %}
-<div class="modal fade" id="alertModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
-        <form class="modal-content gf" method="post" id="alertForm">
-            <div class="modal-header">
-                <div class="gf-title mb-0"><i class="bi bi-bell me-1"></i>Alertar</div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-            </div>
-            <div class="modal-body">
-                <input type="hidden" name="matricula" value="{{ e.matricula }}">
-                <strong data-campo="nome"></strong> <span class="gf-muted" data-campo="codigo"></span>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-danger"><i class="bi bi-send me-1"></i>Alertar</button>
-            </div>
-        </form>
-    </div>
-</div>
-{% endif %}
-
 {% if pode_gerir %}
 <div class="modal fade" id="excluirModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog">
@@ -687,7 +663,6 @@
         reparo: {{ url_for('tool_custody.repair_tool', saida_id=999999999)|tojson }},
         custodia: {{ url_for('tool_custody.toggle_custody_type', saida_id=999999999)|tojson }},
         transferir: {{ url_for('tool_custody.transfer_tool', saida_id=999999999)|tojson }},
-        alertar: {{ url_for('tool_custody.send_telegram_alert', saida_id=999999999)|tojson }},
         buscaFerramenta: {{ url_for('tool_custody.search_tools')|tojson }},
         buscaPessoa: {{ url_for('tool_custody.search_employees')|tojson }},
         {% if pode_gerir %}excluir: {{ url_for('tool_custody.employee_delete', matricula=e.matricula)|tojson }},
@@ -797,11 +772,6 @@
                 document.getElementById('transferObs').value = '';
                 document.getElementById('transferForm').action = rota('transferir', id);
                 return modal('transferModal').show();
-            }
-            if (acao === 'alertar' && document.getElementById('alertForm')) {
-                preencher('alertModal', linha);
-                document.getElementById('alertForm').action = rota('alertar', id);
-                return modal('alertModal').show();
             }
         });
     }

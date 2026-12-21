@@ -144,14 +144,14 @@ adb install -r caminho\para\galint-1.3.1.apk
 
 ## 📱 OUTRAS SOLICITAÇÕES PENDENTES
 
-### 1. Botões de Acesso (Painel + Telegram)
+### 1. Botão de Acesso ao Painel
 
 **Status:** 📝 Código pronto no documento `DIAGNOSTICO_E_PLANO_APK.md`
 
 **Implementação:**
-- Adicionar botões em `MenuScreen.js` ou `EstoqueScreen.js`
+- Adicionar o botão em `MenuScreen.js` ou `EstoqueScreen.js`
 - Usar `Linking.openURL()` para abrir navegador
-- URLs: `/ferramentas/painel` e `/telegram/config`
+- URL: `/ferramentas/painel`
 
 **Tempo estimado:** 30 minutos
 

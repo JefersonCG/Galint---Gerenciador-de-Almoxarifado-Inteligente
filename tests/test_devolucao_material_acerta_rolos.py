@@ -24,7 +24,6 @@ from galint_flask.extensions import db
 from galint_flask.models import Item, ProductUnit, ProductUnitConversion, StockBalance, StockMovement, Usuario
 from galint_flask.services import notification_router
 from galint_flask.services.inventory import inventory_service
-from galint_flask.services.telegram_service import TelegramService
 from galint_flask.views import api_mobile
 
 AUTH = {"Authorization": "Bearer token-ok"}
@@ -52,10 +51,10 @@ def client(monkeypatch):
     monkeypatch.setattr(api_mobile, "get_mobile_user", lambda token: Usuario.query.get(ADMIN) if token == "token-ok" else None)
     monkeypatch.setattr(api_mobile, "_mobile_user_block_info", lambda user: (False, None))
     monkeypatch.setattr(api_mobile, "_validate_mobile_session_token", lambda token, user: (True, None))
-    for nome in ("route_withdrawal", "route_multiple_withdrawal", "route_inventory_event"):
-        if hasattr(notification_router.NotificationRouterService, nome):
-            monkeypatch.setattr(notification_router.NotificationRouterService, nome, staticmethod(lambda *a, **k: None))
-    monkeypatch.setattr(TelegramService, "notify_inventory_event", staticmethod(lambda *a, **k: None))
+    avisos = []
+    for nome in ("route_withdrawal", "route_multiple_withdrawal", "route_inventory_event", "route_multiple_inventory_events"):
+        monkeypatch.setattr(notification_router.NotificationRouterService, nome,
+                            staticmethod(lambda *a, _nome=nome, **k: avisos.append((_nome, a))))
     with app.app_context():
         db.init_app(app)
         for table in db.metadata.sorted_tables:
@@ -78,7 +77,9 @@ def client(monkeypatch):
             StockBalance(product_id=FIO, quantity_base=160.0, read_model_ready=True),
         ])
         db.session.commit()
-        yield app.test_client()
+        cliente = app.test_client()
+        cliente.avisos = avisos
+        yield cliente
         db.session.remove()
 
 
@@ -148,6 +149,10 @@ def test_devolucao_de_varios_materiais_pelo_app_tambem_acerta(client):
     assert resposta.status_code == 201, resposta.get_json()
     assert _razao() == pytest.approx(160.0)
     assert _rolos_e_soltos() == (1.0, 60.0)
+    # 21/12/2026: um aviso só no sino para a leva inteira (antes só ia pelo canal de mensagens antigo).
+    devolucoes = [aviso for aviso in client.avisos if "inventory" in aviso[0]]
+    assert len(devolucoes) == 1 and devolucoes[0][0] == "route_multiple_inventory_events"
+    assert len(devolucoes[0][1][0]) == 1
 
 
 @pytest.mark.parametrize("commit", [True, False])

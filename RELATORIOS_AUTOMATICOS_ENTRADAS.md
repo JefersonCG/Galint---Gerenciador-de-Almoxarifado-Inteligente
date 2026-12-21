@@ -4,10 +4,9 @@
 
 O sistema GALINT agora possui um recurso de geração automática de relatórios de entradas. **A cada 1000 registros de entrada**, o sistema automaticamente:
 
-1. ✅ Gera um PDF consolidado com todas as entradas do ciclo
-2. 📱 Envia o PDF automaticamente para todos os administradores via Telegram
-3. 🔄 Reinicia o contador para o próximo ciclo
-4. 🔒 Funciona de forma totalmente automática e silenciosa (sem intervenção manual)
+1. ✅ Gera um PDF consolidado com todas as entradas do ciclo, em `instance/reports/`
+2. 🔄 Reinicia o contador para o próximo ciclo
+3. 🔒 Funciona de forma totalmente automática e silenciosa (sem intervenção manual)
 
 ## Como Funciona
 
@@ -65,24 +64,6 @@ instance/reports/entradas_automaticas/
 ### Arquivo de Controle
 Um arquivo `.ultimo_ciclo.txt` armazena o número do último ciclo gerado, evitando duplicações.
 
-## Envio via Telegram
-
-### Destinatários
-O PDF é enviado automaticamente para **todos os administradores** que possuem:
-- Telegram vinculado ao sistema
-- Notificações habilitadas
-
-### Formato da Mensagem
-```
-📊 Relatório Automático de Entradas
-
-🔢 Ciclo: 1
-📦 Entradas: 1 a 1000
-📅 Gerado em: 04/02/2026 às 14:30
-
-Este é um relatório automático gerado a cada 1000 entradas.
-```
-
 ## Monitoramento no Dashboard
 
 O dashboard exibe informações em tempo real sobre o progresso:
@@ -119,16 +100,6 @@ Mostra:
 - Quantas entradas faltam
 - Se um relatório deve ser gerado
 
-### 2. Forçar Geração de Teste
-```bash
-python gerar_relatorio_teste.py
-```
-
-Permite:
-- Gerar um PDF de teste com as entradas atuais
-- Enviar para o Telegram para validação
-- Útil para desenvolvimento e testes
-
 ## Arquitetura Técnica
 
 ### Serviço Principal
@@ -141,7 +112,6 @@ Permite:
 - `get_ultimo_ciclo_gerado()`: Verifica último ciclo
 - `check_e_gerar_relatorio()`: Verifica e gera se necessário
 - `gerar_pdf_ciclo()`: Cria o PDF
-- `enviar_para_telegram()`: Envia aos administradores
 
 ### Integração
 O serviço é chamado automaticamente em:
@@ -162,12 +132,11 @@ def _registrar_movimento(self, payload, *, is_entrada: bool):
 ### Bibliotecas Utilizadas
 - **ReportLab**: Geração de PDFs
 - **SQLAlchemy**: Consultas ao banco de dados
-- **TelegramService**: Envio de documentos
 
 ## Características Importantes
 
 ### ✅ Não Bloqueante
-- A geração do PDF e envio não bloqueiam o registro de entradas
+- A geração do PDF não bloqueia o registro de entradas
 - Se houver erro, a operação continua normalmente
 - Logs são registrados para debug
 
@@ -183,7 +152,6 @@ def _registrar_movimento(self, payload, *, is_entrada: bool):
 
 ### ✅ Performance
 - Consultas otimizadas ao banco
-- Processamento assíncrono via Telegram
 - Mínimo impacto no sistema
 
 ## Logs
@@ -194,7 +162,6 @@ O sistema registra logs detalhados:
 logger.info(f"Check relatório: total={total}, último_ciclo={ultimo_ciclo}")
 logger.info(f"Gerando relatório do ciclo {ciclo}")
 logger.info(f"PDF gerado com sucesso: {filepath}")
-logger.info(f"PDF enviado para {enviados} administradores")
 ```
 
 ## Troubleshooting
@@ -204,12 +171,6 @@ logger.info(f"PDF enviado para {enviados} administradores")
 2. Executar `python scripts/tests/test_entrada_report.py`
 3. Verificar logs do sistema
 4. Checar permissões da pasta `instance/reports/`
-
-### PDF não é enviado no Telegram
-1. Verificar se Telegram está habilitado
-2. Confirmar que há administradores com Telegram vinculado
-3. Verificar configurações de notificações
-4. Testar com `python gerar_relatorio_teste.py`
 
 ### Resetar o contador
 Para reiniciar do zero:

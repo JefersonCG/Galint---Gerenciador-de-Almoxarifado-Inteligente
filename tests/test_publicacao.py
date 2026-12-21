@@ -1,7 +1,7 @@
 """GALINT pronto para a internet (01/12/2026), como o Pipocas: galint-almoxarifado.com.br pelo Cloudflare Tunnel.
 
 - galint_flask/publico.py: só o domínio e o www, http → https para quem vem pela Cloudflare e o que só vale no computador
-  bloqueado (webhook do Telegram, restaurar/converter banco, foto pela matrícula no login);
+  bloqueado (restaurar/converter banco, foto pela matrícula no login);
 - services/login_tentativas.py: 5 senhas erradas bloqueiam pessoa e endereço por 15 minutos (IP real pelo
   CF-Connecting-IP no processo publicado), e as contas de teste/padrão não entram pela internet — a "Administrador"
   (0000000000000) é recriada pelo ensure_default_admin com a senha padrão do código, então apagá-la não resolveria;
@@ -49,7 +49,6 @@ def _chamar(environ_extra):
     ({"HTTP_HOST": "outro.com.br"}, "404 Not Found", None),
     ({"HTTP_HOST": "www.galint-almoxarifado.com.br", "PATH_INFO": "/auth/login", "QUERY_STRING": "x=1"}, "301 Moved Permanently", "https://galint-almoxarifado.com.br/auth/login?x=1"),
     ({"HTTP_HOST": "galint-almoxarifado.com.br", "wsgi.url_scheme": "http", "HTTP_CF_CONNECTING_IP": "200.1.2.3", "PATH_INFO": "/auth/login"}, "301 Moved Permanently", "https://galint-almoxarifado.com.br/auth/login"),
-    ({"HTTP_HOST": "galint-almoxarifado.com.br", "PATH_INFO": "/telegram/webhook"}, "404 Not Found", None),
     ({"HTTP_HOST": "galint-almoxarifado.com.br", "PATH_INFO": "/configuracoes/restaurar/iniciar"}, "404 Not Found", None),
     ({"HTTP_HOST": "galint-almoxarifado.com.br", "PATH_INFO": "/configuracoes/conversionengine/implantar/1"}, "404 Not Found", None),
     ({"HTTP_HOST": "galint-almoxarifado.com.br", "PATH_INFO": "/auth/login-photo"}, "404 Not Found", None),

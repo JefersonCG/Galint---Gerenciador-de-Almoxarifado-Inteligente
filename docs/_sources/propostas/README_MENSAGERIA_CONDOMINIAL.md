@@ -53,7 +53,6 @@ Pode reutilizar apenas infraestrutura transversal:
 
 - autenticacao
 - usuarios operadores do sistema
-- Telegram como canal de entrega
 - GalintNotify como inbox/push
 - conventions de migration
 - conventions de blueprints e services
@@ -150,7 +149,6 @@ class RetentionTag(str, Enum):
 class EventSource(str, Enum):
     WEB = "WEB"
     API = "API"
-    TELEGRAM = "TELEGRAM"
     NOTIFY = "NOTIFY"
     JOB = "JOB"
 ```
@@ -198,8 +196,7 @@ Politica de notificacao por morador.
 Campos minimos:
 
 - `resident_id BIGINT PRIMARY KEY REFERENCES condo_residents(id) ON DELETE CASCADE`
-- `telegram_enabled BOOLEAN NOT NULL DEFAULT TRUE`
-- `notify_enabled BOOLEAN NOT NULL DEFAULT FALSE`
+- `notify_enabled BOOLEAN NOT NULL DEFAULT TRUE`
 - `reminder_after_hours INTEGER NOT NULL DEFAULT 24`
 - `max_reminders INTEGER NOT NULL DEFAULT 3`
 - `retention_days INTEGER NOT NULL DEFAULT 7`
@@ -232,7 +229,6 @@ Restricao:
 
 Uso:
 
-- Telegram `chat_id`
 - identificador do inbox/app
 - outros canais futuros
 
@@ -390,8 +386,7 @@ class CondoResidentNotificationPrefs(db.Model):
         ForeignKey("condo_residents.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    telegram_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    notify_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notify_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     reminder_after_hours: Mapped[int] = mapped_column(Integer, nullable=False, default=24)
     max_reminders: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=7)
@@ -536,8 +531,7 @@ def upgrade():
     op.create_table(
         "condo_resident_notification_prefs",
         sa.Column("resident_id", sa.BigInteger(), sa.ForeignKey("condo_residents.id", ondelete="CASCADE"), primary_key=True),
-        sa.Column("telegram_enabled", sa.Boolean(), nullable=False, server_default=sa.text("true")),
-        sa.Column("notify_enabled", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column("notify_enabled", sa.Boolean(), nullable=False, server_default=sa.text("true")),
         sa.Column("reminder_after_hours", sa.Integer(), nullable=False, server_default="24"),
         sa.Column("max_reminders", sa.Integer(), nullable=False, server_default="3"),
         sa.Column("retention_days", sa.Integer(), nullable=False, server_default="7"),
@@ -749,19 +743,19 @@ class CondoPackageService:
             prefs = CondoResidentNotificationPrefs.query.filter_by(resident_id=resident_id).first()
             channel = CondoResidentChannel.query.filter_by(
                 resident_id=resident_id,
-                channel_type="TELEGRAM",
+                channel_type="NOTIFY",
                 enabled=True,
                 verified=True,
             ).first()
 
-            if prefs and prefs.telegram_enabled and channel:
+            if prefs and prefs.notify_enabled and channel:
                 db.session.add(
                     CondoPackageNotificationAttempt(
                         package_id=package.id,
                         purpose="INITIAL",
-                        channel="TELEGRAM",
+                        channel="NOTIFY",
                         status=NotificationAttemptStatus.PENDING.value,
-                        idempotency_key=f"pkg:{package.id}:initial:telegram",
+                        idempotency_key=f"pkg:{package.id}:initial:notify",
                         recipient_address=channel.external_address,
                         next_retry_at=now,
                         payload_json={
@@ -906,7 +900,7 @@ Porque ele impede os erros classicos:
 
 1. dois operadores entregando o mesmo pacote ao mesmo tempo
 2. job de retencao brigando com entrega manual
-3. Telegram alterando estado do pacote
+3. aviso do app alterando estado do pacote
 4. frontend mudando status por conta propria
 5. callback duplicado registrando ciencia duas vezes
 

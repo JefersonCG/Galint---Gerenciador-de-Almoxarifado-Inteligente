@@ -20,13 +20,10 @@ from galint_flask.models import (
     DeviceSession,
     GalintNotifyMessage,
     GalintNotifyRecipient,
-    TelegramConfig,
-    TelegramUser,
     Usuario,
 )
 from galint_flask.services import avisos_diarios
 from galint_flask.services.scheduler_service import SchedulerService
-from galint_flask.services.telegram_service import TelegramService
 from galint_flask.utils.time_service import TimeService
 
 
@@ -42,7 +39,6 @@ def _inet_as_text_on_sqlite(element, compiler, **kwargs):
 
 @pytest.fixture
 def app(monkeypatch):
-    monkeypatch.delenv("GALINT_TELEGRAM_ATIVO", raising=False)
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY="avisos-diarios", SQLALCHEMY_DATABASE_URI="sqlite://", SQLALCHEMY_TRACK_MODIFICATIONS=False, TESTING=True
@@ -130,41 +126,21 @@ def test_end_of_workday_at_1700_once_for_everyone(app):
     assert avisos_diarios.enviar_avisos_do_horario(_hoje(19, 0)) == {}
 
 
-def test_standby_does_not_repeat_the_same_key(app):
-    """01/12/2026: duas religadas na mesma janela de 4h geraram o alerta de custódia em dobro."""
-    db.session.add_all([
-        TelegramUser(matricula="8442390562553", chat_id="7670993444", enabled=True),
-        TelegramConfig(bot_token="123:abc", enabled=True),
-    ])
-    db.session.commit()
-    for _ in range(2):
-        resultado = TelegramService.enqueue_outbox_message(
-            chat_id="7670993444", recipient_name="FELIPE", message_type="return_alert_4h",
-            message_text="🚨 ALERTA DE CUSTÓDIA TEMPORÁRIA\nFURADEIRA", idempotency_key="return_alert_4h:20261201T12:chat:7670993444:part:1",
-        )
-        assert resultado["success"] is True
-    assert len(_avisos("return_alert_4h")) == 1
-    # Outra janela (16h) é outro alerta.
-    TelegramService.enqueue_outbox_message(
-        chat_id="7670993444", recipient_name="FELIPE", message_type="return_alert_4h",
-        message_text="🚨 ALERTA DE CUSTÓDIA TEMPORÁRIA\nFURADEIRA", idempotency_key="return_alert_4h:20261201T16:chat:7670993444:part:1",
-    )
-    assert len(_avisos("return_alert_4h")) == 2
-
-
 def test_nothing_is_scheduled_for_the_start_of_the_system(app):
-    db.session.add(TelegramConfig(bot_token="123:abc", enabled=True, alert_enabled=True))
-    db.session.commit()
     agendador = SchedulerService()
     try:
-        agendador.schedule_telegram_alerts(app)
         agendador.schedule_avisos_diarios(app)
-        alerta = agendador.scheduler.get_job("telegram_alert_4h")
-        assert isinstance(alerta.trigger, CronTrigger)
-        # Antes: 30 s depois de ligar. Agora só 8h, 12h ou 16h em ponto.
-        proxima = alerta.next_run_time
-        assert (proxima.hour, proxima.minute, proxima.second) in ((8, 0, 0), (12, 0, 0), (16, 0, 0))
         diarios = agendador.scheduler.get_job("avisos_diarios")
         assert isinstance(diarios.trigger, CronTrigger) and diarios.next_run_time.second == 0
     finally:
         agendador.shutdown()
+
+
+def test_scheduler_only_has_the_jobs_that_remain():
+    """21/12/2026: o canal de mensagens antigo saiu (ver o dossiê em docs/historico) e, com ele, os alertas, a fila
+    e a limpeza de histórico das 03:00. A limpeza tentava apagar saídas, entradas e eventos com mais de 180 dias numa
+    transação só e só não apagou nada porque falhava toda noite nas chaves estrangeiras (as das mensagens e as das
+    entradas ligadas a documento fiscal). Não pode voltar."""
+    agendamentos = {nome for nome in dir(SchedulerService) if nome.startswith("schedule_")}
+    assert agendamentos == {"schedule_nfe_distribution", "schedule_report_cleanup", "schedule_avisos_diarios"}
+    assert not any("cleanup_old" in nome or "history" in nome for nome in dir(SchedulerService))

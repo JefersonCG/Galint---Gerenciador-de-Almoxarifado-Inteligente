@@ -5,7 +5,6 @@
 Resolver problema de permissão no APK e implementar todas as funcionalidades solicitadas:
 1. ✅ **Corrigir permissão de cadastro** (CONCLUÍDO)
 2. ⏳ Adicionar botão para Painel de Controle de Ferramentas
-3. ⏳ Adicionar botão para Configuração do Telegram
 4. ⏳ Implementar modo offline funcional com base idêntica ao web
 5. ⏳ Gerar novo APK com todas as atualizações
 
@@ -134,31 +133,6 @@ useEffect(() => {
     >
         <Text style={styles.buttonIcon}>🔧</Text>
         <Text style={styles.buttonText}>Painel de Ferramentas</Text>
-        {!serverConfig.ip && <Text style={styles.buttonSubtext}>(Configure servidor)</Text>}
-    </TouchableOpacity>
-    
-    {/* Botão Configuração Telegram */}
-    <TouchableOpacity
-        style={[styles.actionButton, { backgroundColor: '#0088cc' }]}
-        onPress={() => {
-            const url = `http://${serverConfig.ip}:${serverConfig.port}/telegram/config`;
-            Linking.openURL(url)
-                .then(() => console.log('Config Telegram aberta no navegador'))
-                .catch(() => {
-                    Alert.alert(
-                        'Erro',
-                        'Não foi possível abrir o navegador.\n\nURL: ' + url,
-                        [
-                            { text: 'Copiar URL', onPress: () => Clipboard.setString(url) },
-                            { text: 'OK' }
-                        ]
-                    );
-                });
-        }}
-        disabled={!serverConfig.ip}
-    >
-        <Text style={styles.buttonIcon}>📱</Text>
-        <Text style={styles.buttonText}>Configuração Telegram</Text>
         {!serverConfig.ip && <Text style={styles.buttonSubtext}>(Configure servidor)</Text>}
     </TouchableOpacity>
 </View>
@@ -774,8 +748,6 @@ adb shell pm clear com.sublimemax.galint
 
 **Teste 2: Novos Botões**
 - [ ] Verificar se botão "Painel de Ferramentas" aparece
-- [ ] Tocar no botão → deve abrir navegador
-- [ ] Verificar se botão "Config Telegram" aparece
 - [ ] Tocar no botão → deve abrir navegador
 
 **Teste 3: Modo Offline**

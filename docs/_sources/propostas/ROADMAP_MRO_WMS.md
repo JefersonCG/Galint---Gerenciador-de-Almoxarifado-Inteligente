@@ -4,7 +4,7 @@
 > Evolução do sistema GALINT de Almoxarifado Básico para plataforma completa de **MRO (Manutenção)** e **WMS (Gestão Avançada de Armazém)**
 
 **Data:** 31 de Dezembro de 2025  
-**Versão Atual:** 2.0 (Almoxarifado + Telegram + Mobile)  
+**Versão Atual:** 2.0 (Almoxarifado + Mobile)  
 **Versão Futura:** 3.0 (MRO + WMS Completo)
 
 ---
@@ -24,8 +24,7 @@ O GALINT atual possui funcionalidades sólidas de gestão de almoxarifado:
 | **Usuários e Permissões** | ✅ Operacional | Admin, Padrão, setores com controle de acesso |
 | **Relatórios** | ✅ Operacional | PDF, DOCX, XLSX - inventário e movimentações |
 | **Materiais Danificados** | ✅ Operacional | Registro de avarias com autorização de descarte |
-| **Notificações Telegram** | ✅ Operacional | Alertas de retirada de ferramentas em tempo real |
-| **Menu Telegram Interativo** | ✅ Operacional | Menu por perfil (admin/setor) com consultas |
+| **Avisos no sino (site e app)** | ✅ Operacional | Avisos de retirada e devolução em tempo real |
 | **Backup Automático** | ✅ Operacional | PostgreSQL via pg_dump com gestão de backups |
 | **App Mobile** | ✅ Operacional | React Native + Expo - CRUD de itens |
 | **Dashboard** | ✅ Operacional | Indicadores por categoria, gráficos, alertas |
@@ -34,7 +33,7 @@ O GALINT atual possui funcionalidades sólidas de gestão de almoxarifado:
 **Tecnologias:**
 - Python 3.10.0 + Flask 3.0.3
 - PostgreSQL + SQLAlchemy 2.0.45
-- Telegram Bot API + APScheduler
+- APScheduler
 - React Native (Expo SDK 51)
 - Bootstrap 5.3
 
@@ -117,7 +116,7 @@ class OrdemServico(db.Model):
 - ✨ Vinculação automática de peças consumidas (integra com estoque atual)
 - ✨ Fotos antes/depois
 - ✨ Assinatura digital do solicitante e executor
-- ✨ Notificações Telegram em cada mudança de status
+- ✨ Aviso no sino em cada mudança de status
 
 #### 3. Planos de Manutenção Preventiva
 
@@ -254,7 +253,7 @@ class Lote(db.Model):
 
 **Features:**
 - ✨ Controle FIFO/FEFO/LIFO configurável por item
-- ✨ Alerta automático de vencimento (Telegram)
+- ✨ Alerta automático de vencimento (sino)
 - ✨ Bloqueio de lote (quarentena)
 - ✨ Rastreamento bidirecional (origem → destino)
 - ✨ Recall de produtos (notificação massiva)
@@ -498,7 +497,6 @@ class Serial(db.Model):
 | 5.1 | Previsão de Demanda (ML) | 3 semanas | 🔮 Futuro |
 | 5.2 | Previsão de Falhas (ML) | 3 semanas | 🔮 Futuro |
 | 5.3 | Otimização de Rotas (IA) | 2 semanas | 🔮 Futuro |
-| 5.4 | Chatbot Telegram Avançado | 2 semanas | 🔮 Futuro |
 | 5.5 | IoT - Sensores de Equipamentos | 2 semanas | 🔮 Futuro |
 
 **Entregáveis:**
@@ -539,7 +537,6 @@ GALINT_FLASK_COPIA_FULL_20251231_085800/
 │   │   └── inventario.py           # 🆕 NOVO - Inventário Cíclico
 │   │
 │   ├── services/                   # Lógica de negócio
-│   │   ├── telegram_service.py     # ✅ Mantém (atual)
 │   │   ├── notification_service.py # ✅ Mantém (atual)
 │   │   ├── scheduler_service.py    # ✅ Mantém (atual)
 │   │   ├── mro_service.py          # 🆕 NOVO - Lógica MRO

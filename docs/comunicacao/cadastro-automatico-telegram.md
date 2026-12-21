@@ -1,1 +1,0 @@
---8<-- "_sources/comunicacao/CADASTRO_AUTOMATICO_TELEGRAM.md"

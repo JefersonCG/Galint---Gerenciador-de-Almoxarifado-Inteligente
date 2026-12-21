@@ -1,1 +1,0 @@
---8<-- "_sources/comunicacao/INSTALACAO_TELEGRAM.md"

@@ -30,9 +30,8 @@ AVISO_SO_VER = "VISITA DE CORTESIA: SÓ PARA VER."
 AVISO_FIM = "VISITA DE CORTESIA ENCERRADA."
 # Rotas que a visita usa além de olhar: mandar os PDFs e sair.
 LIBERADAS = {"nf_leitura.uploads_arquivo", "auth.logout", "auth.session_activity", "static"}
-# Fechadas para a visita até para olhar: configurações do sistema, backups, admin e Telegram. Algumas rotas do Telegram
-# gravam por GET (desvincular, ligar/desligar, disparar alerta) e só pedem login; a página dele mostra o bot.
-FECHADAS_PREFIXOS = ("/configuracoes", "/backups", "/admin", "/telegram")
+# Fechadas para a visita até para olhar: configurações do sistema, backups e admin.
+FECHADAS_PREFIXOS = ("/configuracoes", "/backups", "/admin")
 FECHADAS_ENDPOINTS = {
     "condominium.admin_service_provider_document_download",  # gravam por GET (módulos em espera)
     "condominium.admin_condominium_dossier",

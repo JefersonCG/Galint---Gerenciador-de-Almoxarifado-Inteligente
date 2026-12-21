@@ -58,7 +58,6 @@ if (-not (Test-Path $pythonExe)) {
 if (-not $env:GALINT_FLASK_CONFIG) { $env:GALINT_FLASK_CONFIG = 'production' }
 if (-not $env:FLASK_ENV) { $env:FLASK_ENV = 'production' }
 if (-not $env:GALINT_FEATURE_WORKSPACE_WINDOWS) { $env:GALINT_FEATURE_WORKSPACE_WINDOWS = '0' }
-if (-not $env:GALINT_TELEGRAM_KEEP_WEBHOOK) { $env:GALINT_TELEGRAM_KEEP_WEBHOOK = 'false' }
 
 Write-Host "Iniciando servidor Waitress em http://localhost:$Port" -ForegroundColor Green
 Write-Host "LAN: http://SEU_IP:$Port" -ForegroundColor Cyan

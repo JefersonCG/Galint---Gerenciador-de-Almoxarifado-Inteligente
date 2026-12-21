@@ -6,7 +6,7 @@ Evoluir os fluxos de saida e devolucao para um padrao operacional mais visual, c
 
 1. exibir foto e resumo do item durante o registro no sistema
 2. preparar uma base de estado visual reaproveitavel para uma segunda tela voltada ao colaborador
-3. padronizar os dados do evento para envio futuro ao Telegram e ao GalintNotify
+3. padronizar os dados do evento para envio futuro ao GalintNotify
 
 ## Estado atual do sistema
 
@@ -16,7 +16,6 @@ Evoluir os fluxos de saida e devolucao para um padrao operacional mais visual, c
 - A rota de detalhes do item em movimentacoes ja retorna `foto_path` e `foto_url`.
 - A tela de saida usa `movements/saida.mako` com fluxo JS proprio e busca item em `/movimentos/item-info/<codigo>`.
 - A tela de devolucao usa `movements/entrada.html` e hoje ainda trabalha com um layout mais simples.
-- O Telegram ja possui servico consolidado e infraestrutura para envio de documentos; a camada de bot ja lida com upload/download de midia.
 
 ### Gargalos atuais
 
@@ -29,7 +28,7 @@ Evoluir os fluxos de saida e devolucao para um padrao operacional mais visual, c
 
 ### Principio central
 
-Antes de integrar Telegram, GalintNotify ou segundo monitor, o sistema web precisa gerar um estado operacional visual unico e coerente.
+Antes de integrar GalintNotify ou segundo monitor, o sistema web precisa gerar um estado operacional visual unico e coerente.
 
 Esse estado deve representar, no minimo:
 
@@ -106,7 +105,6 @@ Adicionar foto e contexto visual nas telas de saida e devolucao, sem mudar regra
 
 ### Fora do escopo da Fase 1
 
-- Telegram com foto
 - GalintNotify com foto
 - Segunda tela espelhada
 - Persistencia de sessao operacional entre janelas
@@ -198,32 +196,8 @@ Padronizar o payload que representara a retirada ou devolucao para qualquer cana
 Com esse contrato:
 
 - a tela espelho consome o mesmo objeto
-- o Telegram consome o mesmo objeto
 - o GalintNotify consome o mesmo objeto
 - o sistema mantem consistencia entre todos os canais
-
-## Fase 4: Telegram com foto
-
-### Objetivo
-
-Enviar notificacao operacional com imagem do item e legenda resumida.
-
-### Estrategia
-
-- implementar `send_photo` no servico Telegram, em paralelo ao `send_document`
-- usar `foto_path` local ou URL publica segura
-- enviar legenda padronizada com:
-  - tipo do movimento
-  - item
-  - quantidade
-  - usuario
-  - local
-
-### Observacoes
-
-- se a imagem for apenas local, pode ser enviada por upload multipart
-- se houver URL publica estavel, pode ser enviada por URL
-- o envio com foto deve ser opcional e tolerante a falhas
 
 ## Fase 5: GalintNotify com foto
 
@@ -245,7 +219,6 @@ Nao integrar antes de o contrato do evento estar estabilizado no sistema web.
 2. consolidacao do estado visual compartilhado em JS
 3. Fase 2: tela espelho local para dois monitores no mesmo PC
 4. Fase 3: contrato de evento operacional unificado
-5. Fase 4: Telegram com foto
 6. Fase 5: GalintNotify com foto
 
 ## Viabilidade tecnica
@@ -267,12 +240,6 @@ Nao integrar antes de o contrato do evento estar estabilizado no sistema web.
 - Viabilidade: media
 - Risco: medio para alto
 - Dependencia: sessao operacional persistida e atualizacao em tempo real
-
-### Telegram com foto
-
-- Viabilidade: alta
-- Risco: medio
-- Dependencia: metodo de envio de foto e padrao de legenda
 
 ### GalintNotify com foto
 
@@ -300,4 +267,4 @@ Nao integrar antes de o contrato do evento estar estabilizado no sistema web.
 
 ## Observacao operacional
 
-Para testes iniciais, a foto ficara apenas dentro do sistema. Telegram e GalintNotify entram depois que a representacao visual estiver estabilizada e aprovada no uso diario.
+Para testes iniciais, a foto ficara apenas dentro do sistema. O GalintNotify entra depois que a representacao visual estiver estabilizada e aprovada no uso diario.

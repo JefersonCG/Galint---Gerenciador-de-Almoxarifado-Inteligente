@@ -78,8 +78,8 @@ def app(tmp_path, monkeypatch):
         def gravar():  # uma ação qualquer do site
             return jsonify({"success": True})
 
-        @app.get("/configuracoes/telegram/toggle-usuario/<int:user_id>")
-        def toggle_telegram(user_id):  # como a de verdade: grava por GET e só pede login
+        @app.get("/configuracoes/alternar-usuario/<int:user_id>")
+        def alternar_usuario(user_id):  # uma rota de configuração que grava por GET e só pede login
             return "GRAVOU"
 
         @app.get("/configuracoes/tema.css", endpoint="config.theme_css")
@@ -166,7 +166,7 @@ def test_visita_envia_pdf_olha_tudo_e_nao_grava_nada(app):
     assert formulario.status_code == 302 and formulario.headers["Location"].endswith("/nf/leitura/uploads")
     assert db.session.get(NFLeitura, leitura.id).status == "lida"
 
-    fechada = client.get("/configuracoes/telegram/toggle-usuario/1")  # nem para olhar
+    fechada = client.get("/configuracoes/alternar-usuario/1")  # nem para olhar
     assert fechada.status_code == 302 and fechada.headers["Location"].endswith("/nf/")
     assert client.get("/configuracoes/tema.css").status_code == 200  # as cores do site continuam
 

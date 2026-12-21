@@ -23,7 +23,6 @@ from galint_flask.extensions import db
 from galint_flask.models import Entrada, Item, RetiradaFerramenta, Saida, StockBalance, StockMovement, Usuario
 from galint_flask.services import notification_router
 from galint_flask.services.inventory import MovimentoPayload, inventory_service
-from galint_flask.services.telegram_service import TelegramService
 from galint_flask.views.inventory import blueprint
 
 ESTILETE = "7899206171705"
@@ -87,11 +86,9 @@ def cliente(monkeypatch):
                                          created_at=datetime(2026, 12, 10, 16, 17)))
             db.session.add(StockBalance(product_id=codigo, quantity_base=3.0, read_model_ready=True))
         db.session.commit()
-        for nome in ("route_withdrawal", "route_inventory_event", "route_permanent_custody"):
+        for nome in ("route_withdrawal", "route_multiple_withdrawal", "route_inventory_event", "route_permanent_custody"):
             if hasattr(notification_router.NotificationRouterService, nome):
                 monkeypatch.setattr(notification_router.NotificationRouterService, nome, staticmethod(lambda *a, **k: None))
-        monkeypatch.setattr(TelegramService, "notify_multiple_permanent_custody", staticmethod(lambda *a, **k: None))
-        monkeypatch.setattr(TelegramService, "notify_withdrawal", staticmethod(lambda *a, **k: None))
         client = app.test_client()
         with client.session_transaction() as sessao:
             sessao["_user_id"] = ADMIN

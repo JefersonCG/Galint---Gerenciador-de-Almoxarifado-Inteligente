@@ -30,7 +30,6 @@ from ..services.operation_visual_payload import operation_visual_payload_service
 from ..services.users import user_service
 from ..services import item_lookup_service
 from ..services.entrada_service import entrada_service
-from ..services.telegram_service import TelegramService
 from ..mako_renderer import render_mako_template
 from ..utils.navegacao import abriu_no_navegador
 from ..utils.time_service import TimeService
@@ -66,19 +65,6 @@ def buscar_item():
         enrich=_com_unidades_de_saida,
     )
     return jsonify(item_lookup_service.autocomplete_response_payload(resultados))
-
-
-@blueprint.after_request
-def flush_withdrawal_notifications(response):
-    """Finaliza e envia notificações agrupadas de saídas após cada requisição."""
-    try:
-        # Apenas processar em requisições POST bem-sucedidas (status 2xx ou 3xx redirect)
-        if request.method == 'POST' and 200 <= response.status_code < 400:
-            TelegramService.flush_pending_withdrawals()
-    except Exception:
-        # Não bloquear a resposta por erro nas notificações
-        pass
-    return response
 
 
 LIQUID_PRODUCT_TYPES: list[dict[str, Any]] = [
@@ -947,7 +933,7 @@ def _expandir_saidas_de_grupo(entradas: list[dict[str, Any]]) -> list[dict[str, 
 @blueprint.post("/saida-multipla")
 @login_required
 def registrar_saida_multipla():
-    """Registra múltiplas saídas de uma vez com notificação agrupada no Telegram."""
+    """Registra múltiplas saídas de uma vez com um aviso agrupado no sino."""
     _require_admin()
     
     try:
@@ -1172,7 +1158,7 @@ def registrar_saida_multipla():
                 inventory_service.finalize_ledger_mirror(ledger_result)
         inventory_service.invalidate_realtime_views()
         
-        # Enviar notificação via router (Telegram -> failover GalintNotify)
+        # Aviso no sino do site e do app
         try:
             from ..services.notification_router import NotificationRouterService
 
@@ -1329,7 +1315,7 @@ def registrar_saida():
             db.session.add(retirada)
             db.session.commit()
         
-        # Notificação Telegram já é enviada automaticamente dentro de inventory_service.registrar_saida()
+        # O aviso no sino sai de dentro de inventory_service.registrar_saida().
         
         # Se for requisição AJAX (feita pelo JavaScript), retornar JSON
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.accept_mimetypes.accept_json:

@@ -164,7 +164,7 @@ cd galint-mobile
 # Copiar APK para pasta compartilhada
 Copy-Item ".\galint-mobile\galint-v1.3.0.apk" -Destination "C:\APKs_GALINT\"
 
-# Ou enviar via Telegram/WhatsApp para equipe
+# Ou enviar via WhatsApp para equipe
 ```
 
 ---

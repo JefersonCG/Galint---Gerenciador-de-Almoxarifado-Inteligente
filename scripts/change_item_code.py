@@ -22,7 +22,6 @@ from galint_flask.models import Item, Entrada, Saida, InventarioEvento, Material
 
 def change_code(old_code: str, new_code: str) -> bool:
     os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-    os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
     app = create_app()
     with app.app_context():
         try:

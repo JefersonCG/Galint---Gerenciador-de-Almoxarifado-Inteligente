@@ -265,17 +265,12 @@ def retirar_mobile(current_user):
         except Exception:
             novo_saldo = item.quantidade if hasattr(item, 'quantidade') else None
 
-        # Notificar via Telegram (opcional)
+        # Aviso no sino do site e do app
         try:
-            from ..services.telegram_service import TelegramService
-            TelegramService.notify_withdrawal(
-                user=current_user,
-                item=item,
-                quantidade=quantidade,
-                saida_id=saida.id_saida
-            )
+            from ..services.notification_router import NotificationRouterService
+            NotificationRouterService.route_withdrawal(saida.id_saida, force_single=True)
         except Exception as e:
-            logger.warning(f"Falha ao enviar notificação Telegram: {e}")
+            logger.warning(f"Falha ao enviar o aviso: {e}")
 
         return jsonify({
             'success': True,

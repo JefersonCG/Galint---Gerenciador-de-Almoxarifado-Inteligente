@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 
 os.environ.setdefault("FLASK_ENV", "development")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 from galint_flask.services.inventory_category_summary import build_category_balance_summary, build_category_value_summary

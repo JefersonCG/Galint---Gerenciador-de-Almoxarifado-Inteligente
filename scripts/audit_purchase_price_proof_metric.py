@@ -16,8 +16,6 @@ from pathlib import Path
 from typing import Any
 
 os.environ["GALINT_DISABLE_BACKGROUND_SERVICES"] = "true"
-os.environ["GALINT_TELEGRAM_POLLING"] = "false"
-os.environ["GALINT_TELEGRAM_STARTUP_GREETING"] = "false"
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:

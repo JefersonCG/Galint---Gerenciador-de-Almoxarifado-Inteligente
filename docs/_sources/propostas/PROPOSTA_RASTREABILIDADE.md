@@ -24,7 +24,7 @@ class Item(db.Model):
 ### Fluxo Atual de Cadastro
 1. **View**: `inventory.py` → `create_item()` / `update_item()`
 2. **Service**: `inventory_service.create_item(payload)`
-3. **Notificação**: `TelegramService.notify_item_created(codigo)`
+3. **Notificação**: `NotificationRouterService.route_item_created(codigo)`
 
 ---
 
@@ -380,7 +380,7 @@ def update_item(codigo: str):
 
 ---
 
-### 5. INTEGRAÇÃO COM RELATÓRIOS E TELEGRAM
+### 5. INTEGRAÇÃO COM RELATÓRIOS
 
 #### Atualização de Relatórios
 ```python
@@ -402,39 +402,6 @@ def _generate_item_report_pdf(...):
             item.data_validade.strftime("%d/%m/%Y") if item.data_validade else "-",
             # ...
         ])
-```
-
-#### Notificação Telegram Enriquecida
-```python
-# galint_flask/services/telegram_service.py
-@staticmethod
-def notify_item_created(codigo_item: str) -> None:
-    item = db.session.get(Item, codigo_item)
-    if not item:
-        return
-    
-    message = f"""
-🆕 <b>Novo Item Cadastrado</b>
-
-📦 <b>Produto:</b> {item.descricao}
-🔢 <b>Código:</b> {item.codigo_item}
-📊 <b>Lote:</b> {item.lote or "N/D"}
-📅 <b>Data Entrada:</b> {item.data_entrada.strftime("%d/%m/%Y") if item.data_entrada else "N/D"}
-📅 <b>Fabricação:</b> {item.data_fabricacao.strftime("%d/%m/%Y") if item.data_fabricacao else "N/D"}
-⏰ <b>Validade:</b> {item.data_validade.strftime("%d/%m/%Y") if item.data_validade else "Indeterminado"}
-📦 <b>Tipo:</b> {item.tipo_embalagem or "Unidade"}
-📏 <b>Unidade:</b> {item.unidade}
-🏷️ <b>Categoria:</b> {item.categoria}
-"""
-    
-    if item.barcode_image_path:
-        # Enviar imagem do código de barras
-        TelegramService._notify_admins_with_photo(
-            message, 
-            item.barcode_image_path
-        )
-    else:
-        TelegramService._notify_admins(message)
 ```
 
 ---
@@ -537,7 +504,7 @@ export default function ItemFormScreen() {
 
 ### Fase 4: Integração (1 dia)
 1. ✅ Atualizar relatórios (PDF/Excel)
-2. ✅ Enriquecer notificações Telegram
+2. ✅ Enriquecer os avisos do sino
 3. ✅ Gerar barcodes retroativos (script)
 4. ✅ Testes end-to-end
 
@@ -569,7 +536,7 @@ def alert_expiring_items():
             dias = (item.data_validade - date.today()).days
             message += f"• {item.descricao} - {dias} dias\n"
         
-        TelegramService._notify_admins(message)
+        avisar_administradores(message)  # aviso no sino do site e do app
 ```
 
 ### 2. Relatório de Rastreabilidade
@@ -643,7 +610,7 @@ def generate_lote_qrcode(item: Item) -> bytes:
 | Frontend Web (Forms) | 12h | Alta |
 | JavaScript Dinâmico | 6h | Média |
 | Mobile (React Native) | 10h | Média |
-| Relatórios + Telegram | 6h | Média |
+| Relatórios e avisos | 6h | Média |
 | Testes + Validação | 8h | Alta |
 | **TOTAL** | **54h** | - |
 
@@ -658,7 +625,7 @@ def generate_lote_qrcode(item: Item) -> bytes:
 - [ ] Cálculo de unidades/grandezas correto
 - [ ] Saldo bloqueado para não-admins em edição
 - [ ] Relatórios exibindo novos campos
-- [ ] Telegram notificando com dados completos
+- [ ] Avisos do sino com dados completos
 - [ ] Mobile sincronizado com backend
 - [ ] Documentação atualizada
 
@@ -672,6 +639,6 @@ def generate_lote_qrcode(item: Item) -> bytes:
 3. ✅ JavaScript para calcular totais dinamicamente no frontend
 4. ✅ Bloqueio de campo com validação backend + frontend
 5. ✅ Componentes nativos no React Native (DateTimePicker)
-6. ✅ Integração completa com relatórios e Telegram
+6. ✅ Integração completa com relatórios e avisos
 
 **Posso começar imediatamente pela Fase 1 (Backend)?** Isso inclui criar as migrations, implementar o gerador de lote e o gerador de código de barras. Após sua aprovação, prossigo com as demais fases.

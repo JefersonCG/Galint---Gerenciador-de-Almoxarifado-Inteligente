@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 import logging
-import time
 from typing import Any
 
 from ..extensions import db
@@ -12,13 +10,10 @@ from ..models import (
     Item,
     NotificationRouterConfig,
     Saida,
-    TelegramConfig,
-    TelegramUser,
     Usuario,
 )
 from .galint_notify_service import GalintNotifyService
 from .operation_visual_payload import operation_visual_payload_service
-from .telegram_service import TelegramService
 from ..utils.time_service import TimeService
 
 
@@ -26,15 +21,10 @@ logger = logging.getLogger(__name__)
 
 
 class NotificationRouterService:
-    @staticmethod
-    def _deliver_notify_mirror(prepared_notify_payload: dict[str, Any], config: NotificationRouterConfig) -> dict[str, Any] | None:
-        if not NotificationRouterService.notify_available(config):
-            return None
-        try:
-            return GalintNotifyService.deliver_message(**prepared_notify_payload)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Espelhamento para GalintNotify falhou: %s", exc)
-            return {"success": False, "error": str(exc)}
+    """Avisos do GALINT: o 🔔 do app e do site (GalintNotify), com o push para o celular.
+
+    Desde 21/12/2026 é o único canal (pedido do usuário: "usaremos o sistema de notificação que temos no Apk galint").
+    """
 
     @staticmethod
     def _prepare_notify_payload(notify_payload: dict[str, Any]) -> dict[str, Any]:
@@ -58,106 +48,24 @@ class NotificationRouterService:
         return config
 
     @staticmethod
-    def telegram_circuit_open(config: NotificationRouterConfig | None = None) -> bool:
-        config = config or NotificationRouterService.get_config()
-        if config.telegram_unhealthy_until is None:
-            return False
-        return config.telegram_unhealthy_until > TimeService.now_db()
-
-    @staticmethod
-    def telegram_available(config: NotificationRouterConfig | None = None) -> bool:
-        # Telegram em espera (01/12/2026): os avisos vão só para o GALINT (GalintNotify). Ver telegram_standby.py.
-        from .telegram_standby import telegram_em_espera
-
-        if telegram_em_espera():
-            return False
-        config = config or NotificationRouterService.get_config()
-        telegram_config = TelegramConfig.query.first()
-        telegram_bot_enabled = bool(telegram_config.enabled) if telegram_config else False
-        return bool(config.telegram_enabled and telegram_bot_enabled and not NotificationRouterService.telegram_circuit_open(config))
-
-    @staticmethod
     def notify_available(config: NotificationRouterConfig | None = None) -> bool:
         config = config or NotificationRouterService.get_config()
         return bool(config.notify_enabled)
 
     @staticmethod
-    def record_telegram_success(config: NotificationRouterConfig | None = None) -> None:
-        config = config or NotificationRouterService.get_config()
-        config.telegram_fail_count = 0
-        config.telegram_last_error = None
-        config.telegram_last_success_at = TimeService.now_db()
-        config.telegram_unhealthy_until = None
-        db.session.commit()
-
-    @staticmethod
-    def record_telegram_failure(error: str, elapsed_seconds: float, config: NotificationRouterConfig | None = None) -> None:
-        config = config or NotificationRouterService.get_config()
-        config.telegram_fail_count = int(config.telegram_fail_count or 0) + 1
-        config.telegram_last_error = error[:1000]
-        config.telegram_last_failure_at = TimeService.now_db()
-
-        threshold = max(1, int(config.circuit_fail_threshold or 2))
-        timeout_limit = max(1, int(config.circuit_timeout_seconds or 10))
-        should_open = config.telegram_fail_count >= threshold or elapsed_seconds >= timeout_limit
-        if should_open:
-            cooldown = max(60, int(config.circuit_cooldown_seconds or 120))
-            config.telegram_unhealthy_until = TimeService.now_db() + timedelta(seconds=cooldown)
-        db.session.commit()
-
-    @staticmethod
-    def route_event(*, event_name: str, telegram_callable, notify_payload: dict[str, Any]) -> dict[str, Any]:
+    def route_event(*, event_name: str, notify_payload: dict[str, Any]) -> dict[str, Any]:
         config = NotificationRouterService.get_config()
-        default_channel = (config.default_channel or "telegram").strip().lower()
-        attempted: list[str] = []
+        if not NotificationRouterService.notify_available(config):
+            return {"success": False, "channel": None, "attempted": [], "error": f"Avisos desligados para {event_name}."}
         prepared_notify_payload = NotificationRouterService._prepare_notify_payload(notify_payload)
-
-        if default_channel == "notify":
-            channel_order = ["notify", "telegram"]
-        else:
-            channel_order = ["telegram", "notify"]
-
-        for channel in channel_order:
-            if channel == "telegram":
-                if not NotificationRouterService.telegram_available(config):
-                    continue
-                attempted.append("telegram")
-                started = time.perf_counter()
-                try:
-                    result = telegram_callable()
-                    elapsed = time.perf_counter() - started
-                    if result is False or (isinstance(result, dict) and result.get("success") is False):
-                        error = str((result or {}).get("error") or f"Falha no evento {event_name} via Telegram")
-                        NotificationRouterService.record_telegram_failure(error, elapsed, config)
-                        continue
-                    NotificationRouterService.record_telegram_success(config)
-                    notify_mirror = NotificationRouterService._deliver_notify_mirror(prepared_notify_payload, config)
-                    return {
-                        "success": True,
-                        "channel": "telegram",
-                        "result": result,
-                        "attempted": attempted,
-                        "notify_mirror": notify_mirror,
-                    }
-                except Exception as exc:  # noqa: BLE001
-                    elapsed = time.perf_counter() - started
-                    NotificationRouterService.record_telegram_failure(str(exc), elapsed, config)
-                    logger.warning("Router Telegram falhou em %s: %s", event_name, exc)
-                    continue
-
-            if channel == "notify":
-                if not NotificationRouterService.notify_available(config):
-                    continue
-                attempted.append("notify")
-                result = GalintNotifyService.deliver_message(**prepared_notify_payload)
-                if result.get("success"):
-                    return {"success": True, "channel": "notify", "result": result, "attempted": attempted}
-
+        result = GalintNotifyService.deliver_message(**prepared_notify_payload)
+        if result.get("success"):
+            return {"success": True, "channel": "notify", "result": result, "attempted": ["notify"]}
         return {
             "success": False,
             "channel": None,
-            "attempted": attempted,
-            "error": f"Nenhum canal disponível para {event_name}.",
+            "attempted": ["notify"],
+            "error": str(result.get("error") or f"Aviso não entregue para {event_name}."),
         }
 
     @staticmethod
@@ -206,13 +114,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="withdrawal",
-            telegram_callable=lambda: TelegramService.notify_withdrawal(
-                saida_id,
-                force_single=force_single,
-                balance_before=display.get("balance_before"),
-                balance_after=display.get("balance_after"),
-                balance_unit=display.get("balance_unit"),
-            ),
             notify_payload=payload,
         )
 
@@ -243,7 +144,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="withdrawal_batch",
-            telegram_callable=lambda: TelegramService.notify_multiple_withdrawal(saida_ids),
             notify_payload=payload,
         )
 
@@ -271,7 +171,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="inventory_event",
-            telegram_callable=lambda: TelegramService.notify_inventory_event(event_id),
             notify_payload=payload,
         )
 
@@ -310,9 +209,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="inventory_batch",
-            telegram_callable=lambda: all(
-                TelegramService.notify_inventory_event(event.id_evento) is not False for event in events
-            ),
             notify_payload=payload,
         )
 
@@ -342,7 +238,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="item_created",
-            telegram_callable=lambda: TelegramService.notify_item_created(codigo, entrada_inicial=entrada_inicial),
             notify_payload=payload,
         )
 
@@ -381,7 +276,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="item_updated",
-            telegram_callable=lambda: TelegramService.notify_item_updated(codigo, prev=prev, prev_balance=prev_balance),
             notify_payload=payload,
         )
 
@@ -457,7 +351,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="stock_entry",
-            telegram_callable=lambda: TelegramService.notify_item_updated(codigo, prev_balance=prev_balance),
             notify_payload=payload,
         )
 
@@ -475,7 +368,6 @@ class NotificationRouterService:
         }
         return NotificationRouterService.route_event(
             event_name="permanent_custody",
-            telegram_callable=lambda: TelegramService.notify_permanent_custody(saida_id),
             notify_payload=payload,
         )
 
@@ -484,7 +376,6 @@ class NotificationRouterService:
         recipients: set[str] = set()
         if saida and saida.matricula:
             recipients.add(saida.matricula)
-        recipients.update(NotificationRouterService._telegram_user_matriculas())
         recipients.update(NotificationRouterService._gestores_matriculas())
         return sorted(recipients)
 
@@ -493,7 +384,6 @@ class NotificationRouterService:
         recipients: set[str] = set()
         if event.matricula:
             recipients.add(event.matricula)
-        recipients.update(NotificationRouterService._telegram_user_matriculas())
         recipients.update(NotificationRouterService._gestores_matriculas())
         return sorted(recipients)
 
@@ -501,8 +391,8 @@ class NotificationRouterService:
     def _gestores_matriculas() -> list[str]:
         """Administradores que acompanham o almoxarifado: recebem no 🔔 as retiradas e devoluções de todos.
 
-        Erro que originou (06/12/2026): o aviso de retirada ia só para quem retirou e para os cadastros ativos do
-        Telegram, e o Telegram está em espera desde 01/12 (0 de 6 ativos). As 6 retiradas do dia foram só para RAPHAEL
+        Erro que originou (06/12/2026): o aviso de retirada ia só para quem retirou e para os cadastros ativos do canal
+        externo de mensagens, parado desde 01/12 (0 de 6 ativos). As 6 retiradas do dia foram só para RAPHAEL
         e ANDERSON; o administrador não recebeu nenhuma e não tinha o cartão para mandar ao WhatsApp. Ficam de fora as
         contas padrão/de teste e quem usa o app só para retirar (supervisores e zeladores), para não encher o 🔔 deles.
         """
@@ -520,16 +410,12 @@ class NotificationRouterService:
 
     @staticmethod
     def _resolve_item_recipients(item: Item | None) -> list[str]:
-        recipients = set(NotificationRouterService._telegram_user_matriculas())
+        recipients: set[str] = set()
         if item and item.entradas:
             for entrada in item.entradas[-3:]:
                 if entrada.matricula:
                     recipients.add(entrada.matricula)
         return sorted(recipients)
-
-    @staticmethod
-    def _telegram_user_matriculas() -> list[str]:
-        return [row.matricula for row in TelegramUser.query.filter_by(enabled=True).all() if row.matricula]
 
     @staticmethod
     def status_payload() -> dict[str, Any]:
@@ -542,17 +428,9 @@ class NotificationRouterService:
             .all()
         )
         return {
-            "default_channel": config.default_channel,
-            "telegram_enabled": config.telegram_enabled,
             "notify_enabled": config.notify_enabled,
             "push_provider": config.push_provider,
             "push_enabled": config.push_enabled,
-            "telegram_circuit_open": NotificationRouterService.telegram_circuit_open(config),
-            "telegram_unhealthy_until": config.telegram_unhealthy_until.isoformat() if config.telegram_unhealthy_until else None,
-            "telegram_fail_count": config.telegram_fail_count,
-            "telegram_last_error": config.telegram_last_error,
-            "telegram_last_success_at": config.telegram_last_success_at.isoformat() if config.telegram_last_success_at else None,
-            "telegram_last_failure_at": config.telegram_last_failure_at.isoformat() if config.telegram_last_failure_at else None,
             "notify_metrics": metrics,
             "recent_unreads": [
                 {

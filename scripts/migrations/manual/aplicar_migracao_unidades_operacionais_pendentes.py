@@ -11,7 +11,6 @@ from __future__ import annotations
 import os
 import sys
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 sys.path.insert(0, os.getcwd())
 

@@ -65,7 +65,6 @@ O fluxo pode nascer em:
 
 - web
 - mobile
-- Telegram
 - documento fiscal
 - ajuste administrativo
 - backfill ou reconciliação

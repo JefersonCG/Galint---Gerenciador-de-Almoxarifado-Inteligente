@@ -9,7 +9,7 @@ Atrás do túnel, todo acesso chega como se viesse do próprio computador. Por i
 - atende só o domínio e o www (o www vai para o domínio); outro nome recebe 404;
 - manda para https quem chega pela Cloudflare com http (senão a senha viajaria aberta até a Cloudflare e o cookie
   seguro não valeria);
-- bloqueia (404) o que só vale no computador: o webhook do Telegram, restaurar backup, converter e implantar banco e a
+- bloqueia (404) o que só vale no computador: restaurar backup, converter e implantar banco e a
   foto pela matrícula na tela de login (na internet, ela mostraria quem é quem antes do login).
 """
 from __future__ import annotations
@@ -17,8 +17,6 @@ from __future__ import annotations
 from urllib.parse import quote
 
 PREFIXOS_SO_LOCAIS = (
-    "/telegram/webhook",
-    "/configuracoes/telegram/webhook",
     "/configuracoes/restaurar",
     "/configuracoes/conversionengine",
     "/auth/login-photo",

@@ -65,7 +65,7 @@ def ambiente(monkeypatch):
         # payload e a galeria) sem precisar de canal configurado.
         monkeypatch.setattr(
             notification_router.NotificationRouterService, "route_event",
-            staticmethod(lambda *, event_name, telegram_callable, notify_payload: (
+            staticmethod(lambda *, event_name, notify_payload: (
                 avisos.append({"event_name": event_name, "payload": notify_payload}) or {"success": True, "channel": "teste"}
             )),
         )

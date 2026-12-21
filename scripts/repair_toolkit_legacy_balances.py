@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 from sqlalchemy import func
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -193,7 +193,7 @@ def test_formularios_trazem_o_circulo_do_avatar_e_a_galeria(app):
     with app.test_request_context("/"):
         detalhe = app.jinja_env.get_template("tool_custody/detail.html").render(
             employee=_employee(), aba="cadastro", pode_gerir=True, excluido_em=None, valor_em_posse=0, extrato=None,
-            cadastro=cadastro, foto_real=None, setores=["ZELADOR"], telegram_ativo=False,
+            cadastro=cadastro, foto_real=None, setores=["ZELADOR"],
             relatorio_inicio_padrao="2026-12-01", relatorio_fim_padrao="2026-12-09",
             current_user=SimpleNamespace(matricula=ADMIN, is_admin=True, is_authenticated=True),
         )

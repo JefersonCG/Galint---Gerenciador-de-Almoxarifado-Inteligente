@@ -1,6 +1,6 @@
 """Avisos de retirada e devolução também para os administradores (07/12/2026).
 
-Erro que originou (06/12/2026): com o Telegram em espera (0 de 6 cadastros ativos), o aviso de retirada ia só para quem
+Erro que originou (06/12/2026): com o canal de mensagens antigo parado (0 de 6 cadastros ativos), o aviso de retirada ia só para quem
 retirou. O administrador não recebia nada no 🔔 e não tinha o cartão para mandar ao WhatsApp.
 """
 from datetime import datetime

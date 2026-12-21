@@ -63,7 +63,7 @@ Exemplo simplificado:
 2. Esse kit contem vinte itens entre ferramentas e EPI.
 3. O sistema registra uma operacao-pai do kit.
 4. O sistema registra os itens-filhos da composicao.
-5. O Telegram recebe uma notificacao consolidada da entrega do kit, e nao vinte mensagens independentes.
+5. O sino recebe um aviso consolidado da entrega do kit, e nao vinte avisos independentes.
 
 ---
 

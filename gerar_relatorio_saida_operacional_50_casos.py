@@ -16,7 +16,6 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 sys.path.insert(0, os.getcwd())
 

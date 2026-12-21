@@ -222,7 +222,7 @@ def test_pagina_do_colaborador_tem_fotos_pizzas_e_as_abas_novas(app):
     employee = _employee()
     employee["active_tools"][0]["foto_path"] = "uploads/itens/fur.png"
     comum = dict(employee=employee, pode_gerir=True, excluido_em=None, valor_em_posse=450.0, extrato=None, cadastro=None,
-                 setores=[], telegram_ativo=False, relatorio_inicio_padrao="2026-12-01", relatorio_fim_padrao="2026-12-20",
+                 setores=[], relatorio_inicio_padrao="2026-12-01", relatorio_fim_padrao="2026-12-20",
                  painel=painel, diaria=diaria)
     html = {}
     for aba in ("ferramentas", "diaria", "perdas"):
@@ -260,7 +260,7 @@ def test_perdas_do_colaborador_mostram_motivo_e_valor(app):
     with pagina.test_request_context("/"):
         html = pagina.jinja_env.get_template("tool_custody/detail.html").render(
             employee=_employee(), aba="perdas", pode_gerir=False, excluido_em=None, valor_em_posse=0.0, extrato=None,
-            cadastro=None, setores=[], telegram_ativo=False, painel=painel,
+            cadastro=None, setores=[], painel=painel,
             diaria=cf.resumo_diaria(painel["colaboradores"][0].custodias),
         )
     assert "MARTELO" in html and "sumiu na obra" in html and "PERDIDA" in html

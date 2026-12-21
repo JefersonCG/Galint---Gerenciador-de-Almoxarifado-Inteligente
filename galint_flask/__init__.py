@@ -17,7 +17,6 @@ from .services.document_integrity_service import install_document_integrity_guar
 from .views import register_blueprints
 from .cli import register_cli
 import logging
-import threading
 import re
 import os
 import mimetypes
@@ -41,17 +40,6 @@ def _background_services_disabled() -> bool:
         "true",
         "yes",
     )
-
-
-def _should_run_startup_side_effects() -> bool:
-    """Evita executar efeitos colaterais duas vezes no modo debug com reloader.
-
-    No Flask/Werkzeug reloader, o processo "pai" executa o import/init e depois
-    spawna o processo real com WERKZEUG_RUN_MAIN=true.
-    """
-
-    flag = os.environ.get("WERKZEUG_RUN_MAIN")
-    return flag is None or flag.strip().lower() in ("1", "true", "yes")
 
 
 def _load_dotenv_hierarchy() -> None:
@@ -238,7 +226,7 @@ def create_app(config_name: str | None = None) -> Flask:
         # não bloquear o app caso falhe import por algum motivo
         pass
     
-    # Inicializar scheduler do Telegram
+    # Inicializar o agendador de tarefas
     if not _background_services_disabled():
         _initialize_scheduler(app)
     else:
@@ -260,69 +248,6 @@ def create_app(config_name: str | None = None) -> Flask:
     for h in root.handlers:
         h.addFilter(sanitize)
     app.logger.addFilter(sanitize)
-    # Iniciar polling do Telegram automaticamente se indicado pela env
-    # Telegram em espera (01/12/2026, services/telegram_standby.py): sem robô e sem saudação ao religar.
-    from .services.telegram_standby import telegram_em_espera
-
-    try:
-        if _background_services_disabled() or telegram_em_espera():
-            pass
-        elif os.environ.get("GALINT_TELEGRAM_POLLING", "true").strip().lower() in (
-            "1",
-            "true",
-            "yes",
-        ):
-            # Em debug com reloader, o Werkzeug cria 2 processos. Para evitar dois bots
-            # respondendo ao mesmo tempo, só iniciamos o polling no processo "real".
-            # Se use_reloader=False, WERKZEUG_RUN_MAIN não é setado, então iniciamos normalmente.
-            if app.debug and os.environ.get("WERKZEUG_RUN_MAIN") is not None and os.environ.get("WERKZEUG_RUN_MAIN") != "true":
-                app.logger.info("Telegram polling ignorado no processo do reloader (WERKZEUG_RUN_MAIN!=true)")
-            else:
-                from .services.telegram_service import TelegramService
-                # keep_webhook pode ser controlado por var de ambiente também
-                keep = os.environ.get("GALINT_TELEGRAM_KEEP_WEBHOOK", "false").strip().lower() in ("1", "true", "yes")
-                TelegramService.start_polling_background(app, keep_webhook=keep)
-                app.logger.info("Telegram polling iniciado em background (GALINT_TELEGRAM_POLLING=true)")
-    except Exception:
-        pass
-
-    # Saudação no startup via Telegram (não bloquear init).
-    # 02/12/2026: desligada por padrão. Pedido do usuário: "sempre que o sistema for reiniciado por algum motivo ele não
-    # enviará notificação alguma"; o bom dia agora sai às 07:50 nos Avisos (services/avisos_diarios.py).
-    try:
-        if (
-            (not _background_services_disabled())
-            and not telegram_em_espera()
-            and _should_run_startup_side_effects()
-            and os.environ.get(
-            "GALINT_TELEGRAM_STARTUP_GREETING", "false"
-            ).strip().lower()
-            in ("1", "true", "yes")
-        ):
-            from .services.telegram_service import TelegramService
-            from .utils.action_logger import log_action
-
-            def _startup_greeting_task() -> None:
-                try:
-                    with app.app_context():
-                        # registra status inicial (e tenta auto-recuperar polling, se necessário)
-                        try:
-                            TelegramService.watchdog_check(app)
-                        except Exception:
-                            pass
-
-                        log_action("Iniciando saudação de startup (thread)")
-                        TelegramService.send_startup_broadcast()
-                        log_action("Saudação de startup finalizada (thread)")
-                except Exception as exc:
-                    try:
-                        log_action(f"Erro na saudação de startup: {exc}")
-                    except Exception:
-                        app.logger.exception("Erro ao logar falha na saudação de startup")
-
-            threading.Thread(target=_startup_greeting_task, daemon=True).start()
-    except Exception:
-        app.logger.exception("Falha ao disparar thread de saudação de startup")
 
     return app
 
@@ -679,7 +604,7 @@ def _register_error_handlers(app: Flask) -> None:
 
 
 def _initialize_scheduler(app: Flask) -> None:
-    """Inicializa o agendador de tarefas do Telegram."""
+    """Inicializa o agendador de tarefas."""
     try:
         if _background_services_disabled():
             return
@@ -698,31 +623,11 @@ def _initialize_scheduler(app: Flask) -> None:
         from .services.scheduler_service import SchedulerService
         
         scheduler = SchedulerService()
-        scheduler.schedule_telegram_alerts(app)
         scheduler.schedule_nfe_distribution(app)
-        # watchdog para manter Telegram operacional (status + reinício de polling)
-        try:
-            scheduler.schedule_telegram_watchdog(app)
-        except Exception:
-            pass
-        # Worker de contingência (Outbox) para garantir entrega eventual.
-        try:
-            scheduler.schedule_telegram_outbox_worker(app)
-        except Exception:
-            pass
-
-        # Compatibilidade: retry antigo (tabela telegram_notifications) só quando Outbox estiver desabilitado.
-        try:
-            outbox_enabled = os.environ.get("GALINT_TELEGRAM_OUTBOX_ENABLED", "true").strip().lower() in ("1", "true", "yes")
-            if not outbox_enabled:
-                scheduler.schedule_telegram_retry_failed_notifications(app)
-        except Exception:
-            pass
-        # Agendar limpeza diária de históricos (6 meses)
-        try:
-            scheduler.schedule_cleanup_old_history(app, days=180)
-        except Exception:
-            pass
+        # 21/12/2026: saiu a "limpeza de históricos" das 03:00, que apagava saídas, entradas e movimentos de inventário
+        # com mais de 180 dias. Ela falhava toda noite por causa das chaves estrangeiras das tabelas de avisos antigas
+        # (ver o dossiê em docs/historico), e o histórico desde 12/2025 ficou inteiro. Sem aquelas tabelas, só a trava
+        # das entradas a seguraria.
 
         # Agendar limpeza de relatórios antigos (7 dias) às 12:00
         try:
@@ -731,18 +636,10 @@ def _initialize_scheduler(app: Flask) -> None:
             pass
         
         # Bom dia (07:50) e fim de expediente (17:00) nos Avisos, todos os dias (02/12/2026, services/avisos_diarios.py).
-        # O fim de expediente pelo Telegram só quando o Telegram estiver ativo, para não sair em dobro.
         try:
             scheduler.schedule_avisos_diarios(app)
         except Exception:
             app.logger.exception("Falha ao agendar os avisos diários")
-        try:
-            from .services.telegram_standby import telegram_em_espera
-
-            if not telegram_em_espera():
-                scheduler.schedule_end_of_workday_message(app)
-        except Exception:
-            pass
         
         # Salvar no app context para shutdown posterior
         app.extensions = getattr(app, "extensions", {})

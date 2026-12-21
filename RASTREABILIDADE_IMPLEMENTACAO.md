@@ -534,7 +534,7 @@ Para dúvidas ou problemas, consulte:
 - [x] **1.4** - Atualização do `inventory_service`
 - [x] **1.5** - API de cálculo de estoque
 - [ ] **2** - Frontend web (formulários)
-- [ ] **3** - Relatórios e Telegram
+- [ ] **3** - Relatórios
 - [ ] **4** - Geração retroativa de barcodes
 - [ ] **5** - Testes finais e deploy
 

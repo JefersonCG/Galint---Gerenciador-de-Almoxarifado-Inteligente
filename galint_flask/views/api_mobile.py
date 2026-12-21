@@ -52,7 +52,6 @@ from ..services import stock_count_service
 from ..services.unit_conversion_engine import UnitConversionError, unit_conversion_engine
 from ..services.item_foto_service import ItemFotoService
 from ..services import report_export_service
-from ..services.telegram_service import TelegramService
 from ..services.tool_custody_service import ToolCustodyService
 from ..utils.time_service import TimeService
 from ..services import plantao as plantao_service
@@ -78,17 +77,6 @@ blueprint = Blueprint("api_mobile", __name__, url_prefix="/api/mobile")
 
 logger = logging.getLogger(__name__)
 MOBILE_ACCESS_FLAG_KEY = "mobile_access"
-
-
-@blueprint.after_request
-def flush_withdrawal_notifications(response):
-    """Finaliza e envia notificações agrupadas de saídas após cada requisição."""
-    try:
-        if request.method == "POST" and 200 <= response.status_code < 400:
-            TelegramService.flush_pending_withdrawals()
-    except Exception:
-        pass
-    return response
 
 
 def _convert_pdf_to_jpeg(pdf_path: str, jpeg_path: str, dpi: int = 200) -> None:
@@ -1645,7 +1633,7 @@ def retirar_multipla_mobile(current_user: Usuario):
                 inventory_service.finalize_ledger_mirror(ledger_result)
         inventory_service.invalidate_realtime_views()
 
-        # Notificar via router (Telegram + inbox mobile)
+        # Aviso no sino do site e do app
         try:
             from ..services.notification_router import NotificationRouterService
             saida_ids = [s.id_saida for s in saidas_criadas]
@@ -1799,7 +1787,7 @@ def devolver_multipla_ferramentas_mobile(current_user: Usuario):
                 ledger_result.metadata["reference_id"] = str(evento.id_evento)
                 inventory_service.finalize_ledger_mirror(ledger_result)
 
-        # Notificar via router (Telegram + inbox mobile)
+        # Aviso no sino do site e do app
         try:
             from ..services.notification_router import NotificationRouterService
             for evento in eventos_criados:
@@ -1918,13 +1906,12 @@ def devolver_multipla_materiais_mobile(current_user: Usuario):
 
         db.session.commit()
 
-        # Notificar via Telegram (opcional)
+        # Aviso no sino do site e do app: um só para a leva inteira.
         try:
-            from ..services.telegram_service import TelegramService
-            for evento in eventos_criados:
-                TelegramService.notify_inventory_event(evento.id_evento)
-        except Exception:
-            pass
+            from ..services.notification_router import NotificationRouterService
+            NotificationRouterService.route_multiple_inventory_events([evento.id_evento for evento in eventos_criados])
+        except Exception as e:
+            logger.warning(f"Falha ao enviar o aviso da devolução: {e}")
 
         return jsonify({
             "success": True,
@@ -2326,7 +2313,7 @@ def retirar_mobile(current_user: Usuario):
         except Exception:
             novo_saldo = None
 
-        # Notificar via router (Telegram + inbox mobile)
+        # Aviso no sino do site e do app
         try:
             from ..services.notification_router import NotificationRouterService
 
@@ -2591,12 +2578,12 @@ def devolver_ferramenta_mobile(current_user: Usuario):
             ledger_result.metadata["reference_id"] = str(evento.id_evento)
             inventory_service.finalize_ledger_mirror(ledger_result)
 
-        # Notificar via Telegram (opcional)
+        # Aviso no sino do site e do app
         try:
-            from ..services.telegram_service import TelegramService
-            TelegramService.notify_inventory_event(evento.id_evento)
+            from ..services.notification_router import NotificationRouterService
+            NotificationRouterService.route_inventory_event(evento.id_evento)
         except Exception as e:
-            logger.warning(f"Falha ao enviar notificação Telegram: {e}")
+            logger.warning(f"Falha ao enviar o aviso da devolução: {e}")
 
         try:
             novo_saldo = round(float(item.get_saldo_atual() or 0), 6)
@@ -2844,11 +2831,12 @@ def devolver_material_mobile(current_user: Usuario):
                 ledger_result.metadata["reference_id"] = str(evento.id_evento)
                 inventory_service.finalize_ledger_mirror(ledger_result)
 
+            # Aviso no sino do site e do app
             try:
-                from ..services.telegram_service import TelegramService
-                TelegramService.notify_inventory_event(evento.id_evento)
+                from ..services.notification_router import NotificationRouterService
+                NotificationRouterService.route_inventory_event(evento.id_evento)
             except Exception as e:
-                logger.warning(f"Falha ao enviar notificação Telegram: {e}")
+                logger.warning(f"Falha ao enviar o aviso da devolução: {e}")
 
             try:
                 novo_saldo = round(float(item.get_saldo_atual() or 0), 6)
@@ -2901,7 +2889,7 @@ def devolver_material_mobile(current_user: Usuario):
             commit=True,
         )
 
-        # Notificar via router (Telegram + inbox mobile)
+        # Aviso no sino do site e do app
         try:
             if evento and hasattr(evento, 'id_evento'):
                 from ..services.notification_router import NotificationRouterService
@@ -3063,8 +3051,6 @@ def mobile_erp_overview():
     unread_count = 0
     recent_notifications: list[dict[str, Any]] = []
     router_summary = {
-        "default_channel": None,
-        "telegram_enabled": False,
         "notify_enabled": False,
         "push_enabled": False,
     }
@@ -3086,8 +3072,6 @@ def mobile_erp_overview():
         ]
         router_status = NotificationRouterService.status_payload()
         router_summary = {
-            "default_channel": router_status.get("default_channel"),
-            "telegram_enabled": bool(router_status.get("telegram_enabled")),
             "notify_enabled": bool(router_status.get("notify_enabled")),
             "push_enabled": bool(router_status.get("push_enabled")),
         }

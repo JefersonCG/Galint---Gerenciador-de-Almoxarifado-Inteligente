@@ -2,7 +2,7 @@
 
 Defeitos que originaram:
 - Templates legados (form_old, form_tabs, sidebar_clean, movements/saida.html,
-  telegram_service.py.bak_modelo3...) ficavam no repositorio depois de
+  copias .bak de servicos...) ficavam no repositorio depois de
   substituidos, e alguem acabava editando a copia errada.
 - Utilitarios iguais (escapeHtml, normalizeAutocompleteText, formatCurrencyBR)
   estavam copiados em mais de dez telas, cada copia com um comportamento
@@ -19,7 +19,6 @@ import subprocess
 import pytest
 
 os.environ.setdefault("FLASK_ENV", "development")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 RAIZ = pathlib.Path(__file__).parent / "galint_flask"

@@ -47,7 +47,7 @@ Fluxo:
      escolhida fica ligada à linha da NF (stock_movement_id) e NÃO entra de novo: a NF fica documentada
      (financeiro e última compra) e o "Para onde foi" parte daquela entrada.
    Também registra o financeiro de cada linha e guarda o vínculo fornecedor+código → item para a próxima
-   NF. Não manda aviso de item novo pelo Telegram (uma NF grande mandaria dezenas).
+   NF. Não manda aviso de item novo (uma NF grande mandaria dezenas).
 """
 from __future__ import annotations
 

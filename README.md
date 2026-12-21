@@ -7,9 +7,9 @@ Hoje o sistema reúne quatro frentes principais no mesmo produto:
 - operação diária do almoxarifado com entradas, saídas, devoluções e saldo consolidado
 - rastreabilidade de item, lote, validade, embalagem, documento fiscal e histórico financeiro
 - governança operacional com relatórios, alertas, auditoria e painéis analíticos
-- integrações auxiliares com Telegram, geração de PDFs/XLSX e aplicativo mobile
+- avisos no sino do site e do app, geração de PDFs/XLSX e aplicativo mobile
 
-> Última atualização documentada: [02/12/2026](#atualização-de-02122026-lançamentos-e-dashboard-na-cor-do-menu): Lançamentos e Dashboard na cor do menu, relógio, saídas de hoje, ranking, custódia de altura igual e baixa mais rápida. Antes, [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280): Sobre enxuto, Assistente, Rede e Telegram fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
+> Última atualização documentada: [21/12/2026](#atualização-de-21122026-avisos-só-pelo-sino-do-site-e-do-app): avisos só pelo sino do site e do app. Antes, [02/12/2026](#atualização-de-02122026-lançamentos-e-dashboard-na-cor-do-menu): Lançamentos e Dashboard na cor do menu, relógio, saídas de hoje, ranking, custódia de altura igual e baixa mais rápida. Antes, [01/12/2026](#atualização-de-01122026-páginas-leves-ferramentas-numa-página-e-app-280): Sobre enxuto, Assistente e Rede fora, Backup e ConversionEngine em abas, Ferramentas numa página e app 2.8.0 (compartilhar pelos Avisos, Avisos por dia, cor junto com o site).
 
 ## Mapa detalhado do produto
 
@@ -186,20 +186,6 @@ Arquivos principais:
 - `galint_flask/templates/users/history.html`
 - `galint_flask/views/users.py`
 
-#### Telegram, notificações e preferências
-
-- configuração de integração Telegram
-- histórico de notificação
-- preferências de recebimento
-- apoio à operação de alertas agrupados e notificações auditáveis
-
-Arquivos principais:
-
-- `galint_flask/templates/telegram/config.html`
-- `galint_flask/templates/telegram/historico.html`
-- `galint_flask/templates/telegram/notification_preferences.html`
-- `galint_flask/views/telegram_config.py`
-
 #### Painel web mobile
 
 - governança dos usuários e dispositivos Android
@@ -338,7 +324,7 @@ O núcleo do sistema continua sendo Flask + PostgreSQL, mas o produto deixou de 
 - cadastro mestre de fornecedores com consulta por CNPJ, pesquisa rápida e reutilização em múltiplos fluxos
 - financeiro vinculado ao item, com fornecedor, documento, chave de acesso, datas de emissão e recebimento
 - controle de custódia de ferramentas com distinção entre empréstimo temporário e custódia permanente
-- alertas e notificações no Telegram para eventos operacionais e pendências
+- avisos no sino do site e do app (com push no celular) para eventos operacionais e pendências
 - relatórios exportáveis em PDF e XLSX para operação, auditoria e acompanhamento gerencial
 - app mobile em galint-mobile para extensão do ecossistema GALINT
 
@@ -371,7 +357,6 @@ O núcleo do sistema continua sendo Flask + PostgreSQL, mas o produto deixou de 
 ### Custódia, alertas e auditoria
 
 - custódia permanente e empréstimo temporário de ferramentas
-- alertas Telegram individuais e agrupados por funcionário
 - relatórios separados por tipo de custódia
 - feed de saídas recentes no dashboard
 - painel de ferramentas em custódia com atualização em tempo real
@@ -600,7 +585,7 @@ Estas observações precisam ficar no README principal porque já causaram erro 
 ### Background services em diagnósticos
 
 - para smoke tests e diagnósticos read-only, prefira `GALINT_DISABLE_BACKGROUND_SERVICES=true`
-- isso evita scheduler, polling do Telegram e side effects de startup durante verificação local
+- isso evita scheduler e side effects de startup durante verificação local
 
 ### Templates base e JavaScript de páginas filhas
 
@@ -636,7 +621,6 @@ Estas observações precisam ficar no README principal porque já causaram erro 
 
 ### Integrações e apoio
 
-- Telegram
 - geração de PDF e XLSX
 - build mobile em galint-mobile
 
@@ -733,6 +717,17 @@ Observação importante:
 
 - o projeto roda com `use_reloader=False`; qualquer mudança em rotas Python, blueprints ou templates carregados por uma instância antiga pode exigir restart manual do Flask para refletir o código atual
 
+## Atualização de 21/12/2026 (avisos só pelo sino do site e do app)
+
+Pedido do usuário: remover do GALINT o canal de mensagens antigo inteiro (páginas, scripts, algoritmos, arquivos) e usar só o sistema de avisos do APK. Ficou apenas o dossiê de como ele funcionava: [docs/historico](docs/historico/).
+
+| Área | O que mudou | Vale |
+| --- | --- | --- |
+| Avisos | O roteador entrega só no 🔔 (com push). As devoluções pelo app (`/devolver`, `/devolver_material` de ferramenta e `/devolver_multipla_materiais`) e a atribuição em lote, que só avisavam pelo canal antigo, passaram a avisar no 🔔 | religar |
+| Agendador | Saíram os alertas, a fila e a **limpeza de histórico das 03:00**, que tentava apagar saídas, entradas e eventos com mais de 180 dias (só não apagou porque falhava toda noite nas chaves estrangeiras) | religar |
+| Telas | Saíram o botão Alertar da ficha do colaborador, a aba Sugestões para Compra das Intenções de Retirada e o Notificar agora | religar |
+| Banco | Tabelas e colunas antigas são apagadas depois de religar, com cópia de segurança antes | depois |
+
 ## Atualização de 09/12/2026 (Equipe em cards por setor)
 
 Pedido do usuário com o print da aba Equipe: "crie cards elaborados para os setores e dentro dos cards os funcionários".
@@ -758,7 +753,7 @@ Excel em `services/custodia_xlsx.py` (openpyxl): `totais` e `estatisticas` são 
 
 Cálculo em `services/custodia_ferramentas.py`: `estatisticas` (retirada conta pela data dela; devolução, perda e quebra pela data do desfecho; atraso = diária com mais de 30 dias), `fatias` (5 maiores com cor fixa, o resto em "Outras") e `resumo_diaria`; `carregar(matricula=)` lê só a pessoa. Pizza em SVG feita no servidor: `templates/ferramentas/_graficos.html`.
 
-**Perda por retirada (decidido em 07/12/2026):** cada perda ou quebra fecha só a retirada dela. Exemplo do usuário: pega o ponteiro no dia 7, devolve no dia 14, pega de novo, perde, recebe outro do estoque e perde de novo: são duas perdas, com datas e locais diferentes. Antes, um registro de perda fechava todas as retiradas abertas da mesma ferramenta da pessoa (com duas iguais abertas, a perda contava duas vezes e a outra sumia da ficha). Regra em `tool_custody_service` (`dono_da_perda`, `evento_que_fecha`, `retirada_devolvida_depois`): a perda vale para a retirada gravada nela (`saida:<id>` ou `retirada_ferramenta:<id>`; cópia de saída vale pela saída) ou, no registro antigo sem vínculo, para a última saída antes dela; a retirada do módulo fechada pelo registro da perda não conta como devolução das outras; devolução e reparo fecham como antes. Usada pela ficha, custódia, PDF, Excel, kit (`central_kits_service`), alerta do Telegram, registro de devolução e de perda, e a quantidade em posse do estoque (`inventory`). Perda registrada numa retirada do módulo agora aparece como PERDIDA (antes saía DEVOLVIDA).
+**Perda por retirada (decidido em 07/12/2026):** cada perda ou quebra fecha só a retirada dela. Exemplo do usuário: pega o ponteiro no dia 7, devolve no dia 14, pega de novo, perde, recebe outro do estoque e perde de novo: são duas perdas, com datas e locais diferentes. Antes, um registro de perda fechava todas as retiradas abertas da mesma ferramenta da pessoa (com duas iguais abertas, a perda contava duas vezes e a outra sumia da ficha). Regra em `tool_custody_service` (`dono_da_perda`, `evento_que_fecha`, `retirada_devolvida_depois`): a perda vale para a retirada gravada nela (`saida:<id>` ou `retirada_ferramenta:<id>`; cópia de saída vale pela saída) ou, no registro antigo sem vínculo, para a última saída antes dela; a retirada do módulo fechada pelo registro da perda não conta como devolução das outras; devolução e reparo fecham como antes. Usada pela ficha, custódia, PDF, Excel, kit (`central_kits_service`), registro de devolução e de perda, e a quantidade em posse do estoque (`inventory`). Perda registrada numa retirada do módulo agora aparece como PERDIDA (antes saía DEVOLVIDA).
 
 Testes: `tests/test_colaborador_graficos.py` (12), `tests/test_custodia_xlsx.py` (6) e `tests/test_perda_por_retirada.py` (5). Suíte em 07/12: 399 passed, 2 skipped. `test_pdf_with_several_nfs_becomes_one_reading_per_nf` falhou em rodadas anteriores também sem estas mudanças e passou nesta: parece instável, sem relação com a custódia.
 
@@ -784,14 +779,14 @@ Testes: `tests/test_dashboard_destaques.py`. Suíte em 02/12: 253 passed, 1 skip
 
 ## Atualização de 01/12/2026 (páginas leves, Ferramentas numa página e app 2.8.0)
 
-Pedido do usuário: Sobre "o máximo lúcida e direta", Assistente fora do sistema, Rede e Telegram fora das configurações, Backup e ConversionEngine numa página com abas, Ferramentas (kits, auditoria e reparo) numa página só, tudo no design da página de Documentos Fiscais, leve e seguindo a Aparência; nos Avisos do app, compartilhar de novo a saída, retirada ou devolução e procurar pelo dia; e o app mudar de cor junto com o site.
+Pedido do usuário: Sobre "o máximo lúcida e direta", Assistente fora do sistema, Rede fora das configurações, Backup e ConversionEngine numa página com abas, Ferramentas (kits, auditoria e reparo) numa página só, tudo no design da página de Documentos Fiscais, leve e seguindo a Aparência; nos Avisos do app, compartilhar de novo a saída, retirada ou devolução e procurar pelo dia; e o app mudar de cor junto com o site.
 
 ### Resumo
 
 | Área | O que mudou | Vale |
 | --- | --- | --- |
 | Assistente | Saiu do menu e do `base.html` (o aviso que ele ligava nem existia mais) | religar |
-| Configurações | Rede e Telegram fora: rotas 404 e links somem (`modulos_em_espera.py`). O Telegram volta com `GALINT_TELEGRAM_ATIVO=true` | religar |
+| Configurações | Rede fora: rotas 404 e links somem (`modulos_em_espera.py`) | religar |
 | Backup e ConversionEngine | Uma entrada no menu, duas abas (`config/_abas_dados.html`), padrão claro (`galint-dados.css`); os `id` dos scripts são os mesmos | religar |
 | Sobre | De 1.170 linhas escuras para cinco abas curtas: O GALINT, Categorias, Projeção, Documentos, Documentação | religar |
 | Ferramentas | Uma página, `/ferramentas/`, com abas Colaboradores (Central de Kits + Auditar Ferramentas pela matrícula), Em reparo e Perdas e quebras (`services/ferramentas_painel.py`). Os endereços antigos levam para lá com os filtros; detalhes de kit, custódia e reparo continuam onde estavam | religar |
@@ -1074,7 +1069,7 @@ As colunas entram pelo `schema_compat` e a tabela pelo `create_all`, os dois ao 
 
 **Apoio:** `tests/danfe_sample.py` gera DANFE com outro número (`build_danfe_pdf(numero)`).
 
-**Resultado:** 162 testes passam e 1 é pulado. Os testes não tocam o banco de produção nem disparam a saudação do Telegram (contador conferido em `log/actions.log`).
+**Resultado:** 162 testes passam e 1 é pulado. Os testes não tocam o banco de produção nem disparam a saudação de religar.
 
 ### Pendências deixadas para o usuário
 
@@ -1102,7 +1097,7 @@ O ciclo mais recente concentrou mudanças visuais, operacionais e de governança
 - páginas de auditoria de ferramentas, reparos, detalhes do funcionário e detalhes do reparo com visual dark padronizado
 - suporte a foto do funcionário em custódia e reaproveitamento de foto do item na tela de reparo
 - sidebar Mako legada reescrita para não perder menus em páginas antigas do fluxo de lançamentos
-- páginas administrativas Telegram, Backup, Rede, Empresa, Relatórios e Atualizações migradas para o padrão visual dark em abas
+- páginas administrativas Backup, Rede, Empresa, Relatórios e Atualizações migradas para o padrão visual dark em abas
 - fluxos de Materiais Comuns, Ferramentas e Fracionados revisados por dentro, com containers dark e leitura operacional melhorada
 - Painel Mobile elevado a centro de controle, com KPIs, diagnóstico de operabilidade, leitura de Android e APK, bloqueio de usuário, logout forçado e edição de nome, cargo, setor e senha
 
@@ -1140,7 +1135,7 @@ Existe uma observação prática importante neste workspace:
 - revisar o dashboard principal
 - abrir Auditoria de Ferramentas e Em Reparo
 - abrir detalhes do funcionário e testar upload de foto
-- acessar Telegram, Backup, Rede, Empresa, Relatórios e Atualizações
+- acessar Backup, Rede, Empresa, Relatórios e Atualizações
 - abrir Materiais Comuns, Ferramentas e Fracionados e conferir contraste dos containers dark
 - acessar /mobile-panel/ com usuário administrador para validar KPIs, dispositivos e usuários mobile
 

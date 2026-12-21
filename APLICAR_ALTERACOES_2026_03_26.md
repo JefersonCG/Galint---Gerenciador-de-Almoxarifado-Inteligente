@@ -4,7 +4,7 @@ Este pacote consolida as mudanças operacionais e de interface feitas hoje no GA
 
 ## 1. Suporte a Bombona
 
-- O tipo de embalagem Bombona foi incluído no backend, templates web, fluxo de movimentação, documentos fiscais, Telegram e app mobile.
+- O tipo de embalagem Bombona foi incluído no backend, templates web, fluxo de movimentação, documentos fiscais e app mobile.
 - O comportamento esperado para Bombona é o mesmo de recipientes líquidos fracionáveis, com suporte a litros e, quando aplicável, kg.
 
 ## 2. Padronização dos itens 5L

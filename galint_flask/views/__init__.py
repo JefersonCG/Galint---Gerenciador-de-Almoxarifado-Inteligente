@@ -24,8 +24,6 @@ from . import (
     qrcode,
     reparo,
     reports,
-    telegram_config,
-    telegram_bot,
     tool_custody,
     users,
 )
@@ -50,8 +48,6 @@ BLUEPRINTS = (
     api_mobile.blueprint,
     qrcode.blueprint,
     admin_mobile.blueprint,
-    telegram_config.bp,
-    telegram_bot.bp,
     central_kits.blueprint,
     ferramentas.blueprint,
     reports.bp,

@@ -8,8 +8,6 @@ from typing import Any
 
 
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
-os.environ.setdefault("GALINT_TELEGRAM_STARTUP_GREETING", "false")
 
 
 from flask import url_for

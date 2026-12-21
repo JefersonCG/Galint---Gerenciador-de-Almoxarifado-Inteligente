@@ -39,7 +39,6 @@ from ..models import (
     ProductUnitConversion,
     RetiradaFerramenta,
     Saida,
-    TelegramOutbox,
     Usuario,
 )
 from .inventory_engine import (
@@ -3352,8 +3351,6 @@ class InventoryService:
                 if event is not None:
                     from .notification_router import NotificationRouterService
                     NotificationRouterService.route_inventory_event(event.id_evento)
-                elif operation_log_id is not None:
-                    operation_log_service.notify_telegram(operation_log_id)
             except Exception:
                 logger.exception("Falha ao notificar ajuste administrativo de saldo")
 
@@ -4533,7 +4530,6 @@ class InventoryService:
             db.session.commit()
             if ledger_result is not None:
                 inventory_engine.record_operation_audit(ledger_result)
-                operation_log_service.notify_telegram(ledger_result.operation_log_id)
 
         return evento
 
@@ -6501,7 +6497,6 @@ class InventoryService:
             raise ValueError("Item não encontrado")
 
         saidas_ids = [s.id_saida for s in Saida.query.filter_by(codigo_item=codigo).all()]
-        entradas_ids = [e.id_entrada for e in Entrada.query.filter_by(codigo_item=codigo).all()]
         documento_ids = [
             row[0]
             for row in db.session.query(DocumentoEntradaEstoqueItem.documento_id)
@@ -6515,15 +6510,7 @@ class InventoryService:
             record_document_item(document_item, evento="item_excluido")
 
         if saidas_ids:
-            TelegramOutbox.query.filter(TelegramOutbox.saida_id.in_(saidas_ids)).delete(
-                synchronize_session=False
-            )
             MaterialInventario.query.filter(MaterialInventario.saida_id.in_(saidas_ids)).delete(
-                synchronize_session=False
-            )
-
-        if entradas_ids:
-            TelegramOutbox.query.filter(TelegramOutbox.entrada_id.in_(entradas_ids)).delete(
                 synchronize_session=False
             )
 
@@ -6606,14 +6593,10 @@ class InventoryService:
             return
 
         if is_entrada:
-            if operation_log_id:
-                operation_log_service.notify_telegram(operation_log_id)
             return
 
         saida_id = getattr(movimento, "id_saida", None)
         if not saida_id:
-            if operation_log_id:
-                operation_log_service.notify_telegram(operation_log_id)
             return
 
         try:
@@ -6626,8 +6609,6 @@ class InventoryService:
                 NotificationRouterService.route_withdrawal(saida_id, force_single=True)
         except Exception:
             logger.exception("Falha ao rotear notificação de retirada para saida_id=%s", saida_id)
-            if operation_log_id:
-                operation_log_service.notify_telegram(operation_log_id)
 
     def resumo_estoque(self) -> list[dict[str, Any]]:
         itens = Item.query.order_by(Item.setor, Item.descricao).all()
@@ -7295,7 +7276,6 @@ class InventoryService:
         self.invalidate_realtime_views()
         if ledger_result is not None:
             inventory_engine.record_operation_audit(ledger_result)
-            operation_log_service.notify_telegram(ledger_result.operation_log_id)
 
     def report_low_stock(self) -> list[dict[str, Any]]:
         return [item for item in self.resumo_estoque() if item["saldo"] <= item["estoque_minimo"]]
@@ -7384,48 +7364,6 @@ class InventoryService:
         # Verificar se o item usa sistema de embalagens
         from ..services.embalagem_service import EmbalagemService
         tem_embalagem = EmbalagemService.tem_embalagem(item)
-
-        # Contexto de saldo para notificação (evita divergências de unidades no Telegram)
-        telegram_balance_before: float | None = None
-        telegram_balance_after: float | None = None
-        telegram_balance_unit: str | None = None
-
-        if not is_entrada:
-            # Corrigir unidade quando confundida com tipo_embalagem_novo
-            unidade_item = item.unidade or "un"
-            tipo_emb = (item.tipo_embalagem_novo or "").lower().strip()
-            
-            # Se a unidade está igual ao tipo de embalagem, inferir a unidade correta
-            if unidade_item.lower().strip() == tipo_emb:
-                if tipo_emb == "rolo":
-                    telegram_balance_unit = "metros"
-                elif tipo_emb in ("lata", "balde", "bombona"):
-                    # Para lata/balde/bombona, usar a unidade de referência (L ou KG)
-                    if item.litros_por_embalagem and float(item.litros_por_embalagem) > 0:
-                        telegram_balance_unit = "L"
-                    elif item.grandeza_referencia and float(item.grandeza_referencia) > 0:
-                        telegram_balance_unit = "KG"
-                    else:
-                        telegram_balance_unit = "un"
-                elif tipo_emb in ("pacote", "caixa", "fardo"):
-                    telegram_balance_unit = "un"
-                elif tipo_emb == "litro":
-                    telegram_balance_unit = "L"
-                else:
-                    telegram_balance_unit = "un"
-            else:
-                telegram_balance_unit = unidade_item
-            
-            if tem_embalagem and payload.em_embalagens is not None:
-                try:
-                    telegram_balance_before = float(balance_provider.get_balance(item.codigo_item, item=item).quantity_base or 0)
-                except Exception:
-                    telegram_balance_before = None
-            else:
-                try:
-                    telegram_balance_before = float(item.get_saldo_atual() or 0)
-                except Exception:
-                    telegram_balance_before = None
 
         # Validação de saldo para itens sem embalagem
         if not tem_embalagem and not is_entrada:

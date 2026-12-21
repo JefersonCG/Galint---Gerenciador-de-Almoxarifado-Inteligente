@@ -21,11 +21,9 @@ Portal central da documentação operacional, técnica e de implantação do GAL
 - ConversionEngine e backup associado.
 - central de kits, reparos, saídas e relatórios.
 
-### Comunicação
+### Histórico
 
-- instalação e automação de Telegram.
-- formato de notificações.
-- menu interativo e webhook.
+- dossiê do canal de mensagens antigo, removido em 21/12/2026.
 
 ### Infra e setup
 

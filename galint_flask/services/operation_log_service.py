@@ -100,34 +100,6 @@ class OperationLogService:
         db.session.commit()
 
     @staticmethod
-    def mark_telegram_result(operation_log_id: int | None, result: dict[str, Any] | None) -> None:
-        if not operation_log_id:
-            return
-        log = db.session.get(OperationLog, operation_log_id)
-        if log is None:
-            return
-        payload = dict(log.payload_json or {})
-        payload["telegram_result"] = result or {}
-        if result and result.get("success"):
-            log.status = "telegram_ok"
-        else:
-            log.status = "telegram_fail"
-            if result and result.get("error"):
-                log.error_message = str(result.get("error"))[:4000]
-        log.payload_json = payload
-        db.session.commit()
-
-    @staticmethod
-    def notify_telegram(operation_log_id: int | None) -> dict[str, Any]:
-        if not operation_log_id:
-            return {"success": False, "error": "OperationLog não informado."}
-        from .telegram_service import TelegramService
-
-        result = TelegramService.notify_operation_log(operation_log_id)
-        OperationLogService.mark_telegram_result(operation_log_id, result)
-        return result
-
-    @staticmethod
     def payload_preview(payload: dict[str, Any] | None, *, limit: int = 180) -> str:
         if not payload:
             return "—"

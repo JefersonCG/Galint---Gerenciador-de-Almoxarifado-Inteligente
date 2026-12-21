@@ -5,7 +5,7 @@ Cloudflare Tunnel (serviço CloudflaredGalint) publica no domínio. Como o Pipoc
 - configuração de produção (sem DEBUG), cookie seguro e próprio (galint_publico);
 - https informado pela Cloudflare (X-Forwarded-Proto, aceito só de 127.0.0.1) e IP real (CF-Connecting-IP) no limite de
   tentativas de login (services/login_tentativas.py);
-- sem os serviços de fundo (agendador, backup, Telegram): eles rodam uma vez só, no processo da rede local;
+- sem os serviços de fundo (agendador, backup): eles rodam uma vez só, no processo da rede local;
 - filtros de galint_flask/publico.py: só o domínio e o www, http → https e o que só vale no computador bloqueado.
 
 Uso: .venv\\Scripts\\python.exe -u run_publico.py   (lido do .env: GALINT_PUBLIC_URL=https://galint-almoxarifado.com.br)
@@ -37,8 +37,6 @@ def main() -> None:
     dominio = _dominio()
     # Antes do create_app: estas variáveis são lidas na partida.
     os.environ["GALINT_DISABLE_BACKGROUND_SERVICES"] = "true"
-    os.environ["GALINT_TELEGRAM_STARTUP_GREETING"] = "false"
-    os.environ["GALINT_TELEGRAM_POLLING"] = "false"
     os.environ.setdefault("GALINT_IP_HEADER", "CF-Connecting-IP")
     os.environ["GALINT_FLASK_CONFIG"] = "production"
 

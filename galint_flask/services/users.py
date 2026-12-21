@@ -171,7 +171,6 @@ class UserService:
             OperationLog,
             RetiradaFerramenta,
             Saida,
-            TelegramUser,
         )
 
         saidas = Saida.query.filter_by(matricula=matricula).all()
@@ -181,7 +180,6 @@ class UserService:
         reparos_responsavel = EquipamentoReparo.query.filter_by(matricula_responsavel=matricula).all()
         reparos_atualizados = EquipamentoReparo.query.filter_by(atualizado_por=matricula).all()
         ferramentas_em_uso = FerramentaEmUso.query.filter_by(matricula=matricula).all()
-        telegram_users = TelegramUser.query.filter_by(matricula=matricula).all()
         device_sessions = DeviceSession.query.filter_by(user_id=matricula).all()
         device_push_tokens = DevicePushToken.query.filter_by(matricula=matricula).all()
         notify_recipients = GalintNotifyRecipient.query.filter_by(matricula=matricula).all()
@@ -214,7 +212,6 @@ class UserService:
                 "equipamentos_reparo_responsavel": len(reparos_responsavel),
                 "equipamentos_reparo_atualizados": len(reparos_atualizados),
                 "ferramentas_em_uso": len(ferramentas_em_uso),
-                "telegram_users": len(telegram_users),
                 "device_sessions": len(device_sessions),
                 "device_push_tokens": len(device_push_tokens),
                 "notify_recipients": len(notify_recipients),
@@ -237,7 +234,6 @@ class UserService:
                 "equipamentos_reparo_responsavel": self._serialize_rows(reparos_responsavel),
                 "equipamentos_reparo_atualizados": self._serialize_rows(reparos_atualizados),
                 "ferramentas_em_uso": self._serialize_rows(ferramentas_em_uso),
-                "telegram_users": self._serialize_rows(telegram_users),
                 "device_sessions": self._serialize_rows(device_sessions),
                 "device_push_tokens": self._serialize_rows(device_push_tokens),
                 "notify_recipients": self._serialize_rows(notify_recipients),
@@ -324,9 +320,6 @@ class UserService:
             db.session.query(DevicePushToken).filter_by(matricula=matricula).delete(synchronize_session=False)
             db.session.query(GalintNotifyRecipient).filter_by(matricula=matricula).delete(synchronize_session=False)
             db.session.query(DeviceSession).filter_by(user_id=matricula).delete(synchronize_session=False)
-
-            for telegram_user in telegram_users:
-                db.session.delete(telegram_user)
 
             db.session.flush()
             db.session.delete(usuario)

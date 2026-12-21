@@ -218,22 +218,6 @@ def login_submit():
 
         _set_session_flags(usuario)
 
-        # Aviso de contingência: se Telegram estiver fora, informar ao usuário ao entrar.
-        try:
-            from ..services.telegram_service import TelegramService
-            from ..services.telegram_standby import telegram_em_espera
-
-            if not telegram_em_espera() and TelegramService.is_enabled():
-                status = TelegramService.read_runtime_status() or {}
-                if status and status.get("ok") is False:
-                    motivo = status.get("error") or "motivo não informado"
-                    flash(
-                        f"⚠️ Telegram fora do ar: {motivo}. Notificações podem não ser enviadas.",
-                        "warning",
-                    )
-        except Exception:
-            pass
-
         flash("Bem-vindo!", "success")
         return redirect(_destino_depois_da_entrada(url_for("dashboard.index")))
     flash("Credenciais inválidas.", "danger")

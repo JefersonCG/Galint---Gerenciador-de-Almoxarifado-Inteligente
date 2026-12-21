@@ -25,21 +25,15 @@ O GALINT da rede local continua em `http://10.0.0.245:5000`, como hoje. O proces
 - não roda os serviços de fundo (agendador, backup diário). Eles continuam uma vez só, no processo da rede local.
 
 Atrás do túnel, todo acesso chega como se viesse do próprio computador. Por isso o processo publicado **bloqueia** o que só vale no computador:
-- o webhook do Telegram;
 - restaurar backup;
 - converter e implantar banco;
 - a foto pela matrícula na tela de login.
 
 O botão do GALINT (e o Painel de Sistemas) liga e desliga os dois processos juntos quando o `.env` tem `GALINT_PUBLIC_URL`. Religar pelo botão também atualiza o que está na internet.
 
-## Telegram em espera
+## Avisos
 
-Desde 01/12/2026, o Telegram fica parado no código (`services/telegram_standby.py`):
-- nada sai para o Telegram;
-- não há robô;
-- não há saudação a cada religada.
-
-O que ia para o Telegram vira **aviso do GALINT** (o 🔔 do app e do site) da pessoa ligada àquele chat. Para religar o Telegram: `GALINT_TELEGRAM_ATIVO=true` no `.env` e religar o GALINT.
+Os avisos saem só pelo 🔔 do app e do site (com push no celular). O canal de mensagens antigo saiu do sistema em 21/12/2026; como ele funcionava está em `docs/historico`.
 
 ## O que o responsável faz
 
@@ -77,7 +71,6 @@ O que ia para o Telegram vira **aviso do GALINT** (o 🔔 do app e do site) da p
 - `https://galint-almoxarifado.com.br/api/health` responde `"status": "ok"`.
 - `https://www.galint-almoxarifado.com.br` leva para `https://galint-almoxarifado.com.br`.
 - O login abre e entra pelo QR ou por matrícula e senha, no celular fora da Wi-Fi.
-- `https://galint-almoxarifado.com.br/telegram/webhook` responde 404.
 - **App (2.7.5 ou mais nova):** em ⚙ Servidor, escreva `galint-almoxarifado.com.br` em **Endereço** (a porta é ignorada), toque **Testar** e depois **Salvar**. Com o endereço publicado, o app funciona dentro e fora da rede.
 - **Saída do site:** pelo endereço publicado (https), o compartilhar do WhatsApp manda as fotos junto com o texto.
 

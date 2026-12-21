@@ -123,7 +123,7 @@ def build_enterprise_sections(*, is_admin: bool) -> list[dict[str, Any]]:
             "bi-terminal",
             "enterpriseOperacaoMenu",
             [
-                # Rede e Telegram saíram das configurações; Backup e ConversionEngine viraram abas da mesma página (01/12/2026).
+                # Rede saiu das configurações; Backup e ConversionEngine viraram abas da mesma página (01/12/2026).
                 _item("Backup e ConversionEngine", _optional_url("pages.config_backup"), "bi-database", "OPS-004", "Infra", "amber"),
             ],
         ),

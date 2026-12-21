@@ -19,7 +19,6 @@ import re
 from datetime import datetime, timedelta, timezone
 
 os.environ.setdefault("FLASK_ENV", "development")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 from galint_flask.utils.time_service import TimeService, get_local_tz

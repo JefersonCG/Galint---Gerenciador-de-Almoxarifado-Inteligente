@@ -17,7 +17,7 @@ from ..services.operation_visual_payload import operation_visual_payload_service
 from ..services.tool_custody_service import tool_custody_service
 from ..utils.time_service import TimeService
 from ..services.users import user_service
-from ..models import Item, RetiradaFerramenta, Usuario
+from ..models import Item, Usuario
 from ..extensions import db
 
 blueprint = Blueprint("ferramentas", __name__, url_prefix="/ferramentas")
@@ -433,7 +433,6 @@ def retirar_multipla():
                 quantidade=quantidade,
                 local_servico=local_servico,
                 observacao=observacao,
-                notify_telegram=False,
             )
             retirada_ids_ok.append(int(retirada_id))
             resultados.append({
@@ -459,19 +458,6 @@ def retirar_multipla():
         message = f"Retirada registrada para {total_ok} ferramenta(s)."
     else:
         message = f"Retirada parcial: {total_ok}/{total} registrada(s)."
-
-    # Notificação consolidada (uma mensagem para o lote)
-    if retirada_ids_ok:
-        try:
-            retiradas_ok = (
-                db.session.query(RetiradaFerramenta)
-                .filter(RetiradaFerramenta.id.in_(retirada_ids_ok))
-                .order_by(RetiradaFerramenta.id.asc())
-                .all()
-            )
-            ferramentas_service._notificar_retirada_multipla_telegram(retiradas_ok)  # type: ignore[attr-defined]
-        except Exception:
-            pass
 
     return jsonify({
         "success": success,

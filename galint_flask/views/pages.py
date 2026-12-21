@@ -532,7 +532,7 @@ def _build_system_settings_hub(*, is_admin: bool) -> dict[str, object]:
                 _system_setting_item("Checklist Final", "pages.backup_final_checklist", "bi-clipboard2-check", "Core"),
             ],
         ),
-        # 01/12/2026: Rede e Telegram saíram; Backup e ConversionEngine são abas da mesma página.
+        # 01/12/2026: Rede saiu; Backup e ConversionEngine são abas da mesma página.
         _system_setting_section(
             "Operações Técnicas",
             "bi-terminal",
@@ -1892,7 +1892,7 @@ _SOBRE_MODULOS = (
     ("Projeção de compras", "inventory.purchase_projection_page", "bi-graph-up-arrow", "Quanto dura o saldo e quanto comprar."),
     ("Financeiro", "inventory.valor_estoque", "bi-cash-stack", "Valor do estoque, consumo e última compra de cada item."),
     ("App GALINT", None, "bi-phone", "Retirada, devolução, conferência, voz e \"Será que temos!?\" pela foto."),
-    ("Avisos", None, "bi-bell", "O sino do site e do app. O Telegram está em espera."),
+    ("Avisos", None, "bi-bell", "O sino do site e do app."),
     ("Aparência", "config.aparencia", "bi-palette", "Cores do site; o app acompanha."),
 )
 

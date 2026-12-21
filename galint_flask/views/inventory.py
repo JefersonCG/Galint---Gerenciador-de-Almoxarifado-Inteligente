@@ -3,9 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, datetime
-import html
 import json
-from pathlib import Path
 import re
 from unicodedata import combining as unicodedata_combining, normalize as unicode_normalize
 
@@ -58,7 +56,6 @@ from ..services.inventory_engine import InventoryEngineError
 from ..services.stock_count_workbook_service import StockCountWorkbookService
 from ..services.price_suggestion_service import price_suggestion_service
 from ..services.potential_supplier_service import potential_supplier_service
-from ..services.telegram_service import TelegramService
 from ..services.tool_custody_service import tool_custody_service
 from ..services.inventory_category_summary import build_category_balance_summary, build_category_value_summary
 from ..utils.barcode_generator import generate_barcode, get_barcode_path
@@ -123,19 +120,6 @@ def _collect_operational_context(source) -> dict[str, str | None]:
         "ordem_servico": normalize_operational_text(getter("ordem_servico"), max_length=120),
         "centro_custo": normalize_operational_text(getter("centro_custo"), max_length=120),
     }
-
-
-@blueprint.after_request
-def flush_withdrawal_notifications(response):
-    """Finaliza e envia notificações agrupadas de saídas após cada requisição."""
-    try:
-        # Apenas processar em requisições POST bem-sucedidas (status 2xx ou 3xx redirect)
-        if request.method == 'POST' and 200 <= response.status_code < 400:
-            TelegramService.flush_pending_withdrawals()
-    except Exception:
-        # Não bloquear a resposta por erro nas notificações
-        pass
-    return response
 
 
 def _require_admin() -> None:
@@ -226,36 +210,6 @@ def _withdrawal_intention_metadata(entry: WithdrawalIntention) -> dict[str, obje
 
 def _withdrawal_intention_kind(entry: WithdrawalIntention) -> str:
     return str(_withdrawal_intention_metadata(entry).get("kind") or "withdrawal_intention").strip()
-
-
-def _is_purchase_suggestion(entry: WithdrawalIntention) -> bool:
-    return _withdrawal_intention_kind(entry) == "purchase_suggestion"
-
-
-def _purchase_suggestion_status(entry: WithdrawalIntention) -> str:
-    return str(_withdrawal_intention_metadata(entry).get("status") or "confirmed").strip() or "confirmed"
-
-
-def _serialize_purchase_suggestion(entry: WithdrawalIntention) -> dict[str, object]:
-    metadata = _withdrawal_intention_metadata(entry)
-    photo_path = str(metadata.get("photo_path") or entry.top_item_photo_path or "").strip() or None
-    return {
-        "id": int(entry.id),
-        "user_matricula": str(entry.user_matricula or "").strip() or None,
-        "user_name": str(entry.user_name or "").strip() or "Colaborador",
-        "search_query": str(entry.search_query or "").strip(),
-        "photo_path": photo_path,
-        "visual_text": str(metadata.get("visual_text") or "").strip(),
-        "barcode_data": str(metadata.get("barcode_data") or "").strip(),
-        "source": str(metadata.get("source") or "telegram_photo").strip(),
-        "status": _purchase_suggestion_status(entry),
-        "candidate_count": int(entry.candidate_count or 0),
-        "candidate_matches": metadata.get("candidate_matches") if isinstance(metadata.get("candidate_matches"), list) else [],
-        "answered_item": metadata.get("answered_item") if isinstance(metadata.get("answered_item"), dict) else None,
-        "answered_at": str(metadata.get("answered_at") or "").strip() or None,
-        "viewed_at": entry.viewed_at.isoformat() if entry.viewed_at else None,
-        "created_at": entry.created_at.isoformat() if entry.created_at else None,
-    }
 
 
 def _finance_unlock_session_key() -> str:
@@ -2442,12 +2396,7 @@ def list_withdrawal_intentions():
         if not include_viewed:
             query = query.filter(WithdrawalIntention.viewed_at.is_(None))
         rows = query.order_by(WithdrawalIntention.created_at.desc()).limit(max(limit * 4, 200)).all()
-        withdrawal_rows = [row for row in rows if not _is_purchase_suggestion(row)][:limit]
-        purchase_suggestion_rows = [
-            row
-            for row in rows
-            if _is_purchase_suggestion(row) and _purchase_suggestion_status(row) in {"confirmed", "answered"}
-        ][:limit]
+        withdrawal_rows = [row for row in rows if _withdrawal_intention_kind(row) == "withdrawal_intention"][:limit]
         unviewed_rows = (
             WithdrawalIntention.query.filter(
                 WithdrawalIntention.is_compatible.is_(True),
@@ -2457,12 +2406,7 @@ def list_withdrawal_intentions():
             .limit(1000)
             .all()
         )
-        pending_count = sum(1 for row in unviewed_rows if not _is_purchase_suggestion(row))
-        purchase_suggestions_pending_count = sum(
-            1
-            for row in unviewed_rows
-            if _is_purchase_suggestion(row) and _purchase_suggestion_status(row) in {"confirmed", "answered"}
-        )
+        pending_count = sum(1 for row in unviewed_rows if _withdrawal_intention_kind(row) == "withdrawal_intention")
     except Exception as exc:
         return _json_no_store({"success": False, "message": f"Falha ao carregar intenções ({exc})."}), 500
 
@@ -2470,10 +2414,8 @@ def list_withdrawal_intentions():
         {
             "success": True,
             "pending_count": pending_count,
-            "purchase_suggestions_pending_count": purchase_suggestions_pending_count,
-            "total_pending_count": pending_count + purchase_suggestions_pending_count,
+            "total_pending_count": pending_count,
             "items": [_serialize_withdrawal_intention(row) for row in withdrawal_rows],
-            "purchase_suggestions": [_serialize_purchase_suggestion(row) for row in purchase_suggestion_rows],
         }
     )
 
@@ -2499,135 +2441,6 @@ def mark_withdrawal_intentions_viewed():
         return _json_no_store({"success": False, "message": f"Falha ao atualizar intenções ({exc})."}), 500
 
     return _json_no_store({"success": True, "updated": int(updated or 0)})
-
-
-@blueprint.post("/intencoes-retirada/sugestoes-compra/<int:entry_id>/responder")
-@login_required
-def respond_purchase_suggestion(entry_id: int):
-    if not _can_manage_withdrawal_intentions(current_user):
-        abort(403)
-
-    payload = request.get_json(silent=True) or {}
-    item_code = str(payload.get("item_code") or "").strip()
-    if not item_code:
-        return _json_no_store({"success": False, "message": "Informe o código do item."}), 400
-
-    try:
-        _ensure_withdrawal_intentions_table()
-        entry = db.session.get(WithdrawalIntention, entry_id)
-        if not entry or not _is_purchase_suggestion(entry):
-            return _json_no_store({"success": False, "message": "Sugestão não encontrada."}), 404
-        metadata = _withdrawal_intention_metadata(entry)
-        chat_id = str(metadata.get("telegram_chat_id") or "").strip()
-        if not chat_id:
-            return _json_no_store({"success": False, "message": "Sugestão sem usuário Telegram vinculado."}), 400
-
-        item = Item.query.filter_by(codigo_item=item_code).first()
-        if not item:
-            return _json_no_store({"success": False, "message": "Item não encontrado no cadastro."}), 404
-
-        try:
-            saldo_atual = item.get_saldo_atual()
-        except Exception:
-            saldo_atual = "N/D"
-        unidade = str(getattr(item, "unidade", None) or "un").strip() or "un"
-        admin_name = str(getattr(current_user, "nome", "") or getattr(current_user, "id", "") or "Administração").strip()
-        message = (
-            "✅ <b>Conferimos sua sugestão de compra</b>\n\n"
-            "Pelo que foi enviado, este parece ser o item correto no estoque:\n\n"
-            f"<b>{html.escape(str(item.descricao or 'Item'))}</b>\n"
-            f"Código: <code>{html.escape(str(item.codigo_item or ''))}</code>\n"
-            f"Saldo atual: <b>{html.escape(str(saldo_atual))} {html.escape(unidade)}</b>\n\n"
-            "Se for esse mesmo, toque em <b>Fazer retirada</b> ou envie o código do item."
-        )
-        keyboard = {
-            "inline_keyboard": [
-                [{"text": "Fazer retirada", "callback_data": f"withdraw:{item.codigo_item}"}],
-                [{"text": "Ver detalhes", "callback_data": f"details:{item.codigo_item}"}],
-            ]
-        }
-        photo_to_send = None
-        stock_photo_path = str(getattr(item, "foto_path", "") or "").strip()
-        if stock_photo_path.startswith(("http://", "https://")):
-            photo_to_send = stock_photo_path
-        elif stock_photo_path:
-            safe_parts = [part for part in stock_photo_path.replace("\\", "/").split("/") if part and part not in {".", ".."}]
-            if safe_parts and safe_parts[0].lower() == "static":
-                safe_parts = safe_parts[1:]
-            local_photo = Path(current_app.static_folder or "") / Path(*safe_parts)
-            if local_photo.is_file():
-                photo_to_send = str(local_photo)
-
-        sent_with_photo = False
-        if photo_to_send:
-            send_result = TelegramService.send_photo(
-                chat_id,
-                photo_to_send,
-                caption=message,
-                parse_mode="HTML",
-                reply_markup=keyboard,
-            )
-            sent_with_photo = bool(send_result.get("success"))
-            if not sent_with_photo:
-                send_result = TelegramService.send_message(chat_id, message, parse_mode="HTML", reply_markup=keyboard)
-        else:
-            send_result = TelegramService.send_message(chat_id, message, parse_mode="HTML", reply_markup=keyboard)
-        if not send_result.get("success"):
-            return _json_no_store(
-                {"success": False, "message": f"Não foi possível enviar ao Telegram ({send_result.get('error')})."}
-            ), 502
-
-        metadata["status"] = "answered"
-        metadata["answered_at"] = TimeService.now_local().isoformat()
-        metadata["answered_by"] = admin_name
-        metadata["answered_item"] = {
-            "codigo": str(item.codigo_item or ""),
-            "descricao": str(item.descricao or ""),
-            "saldo": str(saldo_atual),
-            "unidade": unidade,
-            "foto_path": stock_photo_path or None,
-            "sent_with_photo": sent_with_photo,
-        }
-        entry.metadata_json = metadata
-        entry.top_item_code = str(item.codigo_item or "")[:80] or None
-        entry.top_item_description = str(item.descricao or "")[:240] or None
-        entry.top_item_stock_text = f"{saldo_atual} {unidade}"[:80]
-        entry.top_item_stock_status = "respondido"
-        db.session.commit()
-    except Exception as exc:
-        db.session.rollback()
-        return _json_no_store({"success": False, "message": f"Falha ao responder sugestão ({exc})."}), 500
-
-    return _json_no_store({"success": True, "entry": _serialize_purchase_suggestion(entry)})
-
-
-@blueprint.post("/intencoes-retirada/sugestoes-compra/<int:entry_id>/arquivar")
-@login_required
-def archive_purchase_suggestion(entry_id: int):
-    if not _can_manage_withdrawal_intentions(current_user):
-        abort(403)
-
-    try:
-        _ensure_withdrawal_intentions_table()
-        entry = db.session.get(WithdrawalIntention, entry_id)
-        if not entry or not _is_purchase_suggestion(entry):
-            return _json_no_store({"success": False, "message": "Sugestão não encontrada."}), 404
-
-        metadata = _withdrawal_intention_metadata(entry)
-        metadata["status"] = "archived"
-        metadata["archived_at"] = TimeService.now_local().isoformat()
-        metadata["archived_by"] = str(
-            getattr(current_user, "nome", "") or getattr(current_user, "id", "") or "Administração"
-        ).strip()
-        entry.metadata_json = metadata
-        entry.is_compatible = False
-        entry.viewed_at = entry.viewed_at or TimeService.now_local()
-        db.session.commit()
-    except Exception as exc:
-        db.session.rollback()
-        return _json_no_store({"success": False, "message": f"Falha ao arquivar sugestão ({exc})."}), 500
-
-    return _json_no_store({"success": True, "archived": True})
 
 
 def _serialize_barcode_studio_item(raw_item: dict | None) -> dict[str, object]:
@@ -4906,14 +4719,18 @@ def registrar_saida_lote(codigo: str):
             errors.append(f"{_nome_do_funcionario(matricula)}: {exc}")
 
     if saida_ids:
+        # Aviso no sino do site e do app: um só para o lote; com uma saída, o mesmo aviso da atribuição comum.
         try:
-            if tipo_custodia == "permanente":
-                TelegramService.notify_multiple_permanent_custody(saida_ids)
+            from ..services.notification_router import NotificationRouterService
+
+            if len(saida_ids) > 1:
+                NotificationRouterService.route_multiple_withdrawal(saida_ids)
+            elif tipo_custodia == "permanente":
+                NotificationRouterService.route_permanent_custody(saida_ids[0])
             else:
-                for saida_id in saida_ids:
-                    TelegramService.notify_withdrawal(saida_id, force_single=True)
+                NotificationRouterService.route_withdrawal(saida_ids[0], force_single=True)
         except Exception:
-            pass
+            current_app.logger.exception("Aviso da atribuição em lote não saiu")
 
     success_count = len(saida_ids)
     failed_count = len(errors)
@@ -4947,23 +4764,6 @@ def registrar_saida_lote(codigo: str):
         "errors": errors,
         "saida_ids": saida_ids,
     })
-
-
-@blueprint.post('/<codigo>/notify')
-@login_required
-def notify_item(codigo: str):
-    _require_admin()
-    try:
-        from ..services.telegram_service import TelegramService
-
-        res = TelegramService.notify_item_now(codigo)
-        if res.get('success'):
-            flash('Notificação enviada para administradores vinculados.', 'success')
-        else:
-            flash(f"Falha ao enviar notificação: {res.get('error')}", 'warning')
-    except Exception as exc:
-        flash(f'Erro ao notificar: {exc}', 'danger')
-    return redirect(url_for('inventory.list_items'))
 
 
 @blueprint.post('/categoria/<path:categoria>/excluir')

@@ -24,7 +24,7 @@ from pathlib import Path
 from flask import current_app
 
 from ..extensions import db
-from ..models import DevicePushToken, DeviceSession, TelegramUser, Usuario
+from ..models import DevicePushToken, DeviceSession, Usuario
 from ..utils.time_service import TimeService
 from .colaborador_extrato import gerar_pdf, montar_extrato
 
@@ -136,7 +136,6 @@ def excluir_colaborador(
         synchronize_session=False,
     )
     DevicePushToken.query.filter_by(matricula=matricula).update({"ativo": False}, synchronize_session=False)
-    TelegramUser.query.filter_by(matricula=matricula).update({"enabled": False}, synchronize_session=False)
     db.session.commit()
 
     try:

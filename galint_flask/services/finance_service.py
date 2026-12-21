@@ -2364,7 +2364,6 @@ class FinanceService:
         usuario_matricula: str | None = None,
     ) -> dict[str, Any]:
         from .inventory_engine import inventory_engine
-        from .operation_log_service import operation_log_service
 
         item_row = (
             DocumentoEntradaEstoqueItem.query
@@ -2523,7 +2522,6 @@ class FinanceService:
             item_row.erro_processamento = None
             db.session.commit()
 
-            telegram_result = operation_log_service.notify_telegram(result.operation_log_id)
             return {
                 "success": True,
                 "processed": True,
@@ -2531,7 +2529,6 @@ class FinanceService:
                 "documento_item_id": item_row.id_documento_item,
                 "stock_movement_id": result.movement_id,
                 "operation_log_id": result.operation_log_id,
-                "telegram": telegram_result,
             }
         except Exception as exc:
             db.session.rollback()

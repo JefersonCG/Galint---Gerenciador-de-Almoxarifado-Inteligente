@@ -1,6 +1,6 @@
 """Cartão em imagem da saída/retirada e da devolução, para o WhatsApp (02/12/2026).
 
-Pedido do usuário (print de um cartão de devolução do Telegram): "o sistema geraria uma imagem igual a essa? tanto para
+Pedido do usuário (print de um cartão de devolução do canal de mensagens antigo): "o sistema geraria uma imagem igual a essa? tanto para
 retirada e devolução? tipo gerar uma imagem, tipo png ou jpeg e compartilhar ela para o whatsapp? ... é gerar uma imagem
 e não texto como é feito!". E depois: "quando for 4 imagem? 10 imagens? como será? coloca até 4 imagem; acima de 4
 imagem deixa só o cartão, fica até mais leve".

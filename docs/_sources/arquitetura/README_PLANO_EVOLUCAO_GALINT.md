@@ -38,7 +38,7 @@ Antes de mexer, eu fixaria estas regras:
 
 1. nenhuma etapa entra em producao sem rollback definido
 2. toda mudanca estrutural precisa de validacao em base copia
-3. toda tela alterada precisa manter compatibilidade com permissao, mobile e Telegram quando houver integracao
+3. toda tela alterada precisa manter compatibilidade com permissao e mobile
 4. regra de negocio deve sair de view/template e ir para service sempre que possivel
 5. documentacao precisa ser atualizada junto com a entrega, nao depois
 6. migracoes devem ser idempotentes quando o historico do banco indicar legado heterogeneo
@@ -54,7 +54,7 @@ Este plano considera fatos ja observados no projeto:
 - ha telas novas visualmente mais maduras e telas antigas ainda em Bootstrap operacional
 - o backup atual e centrado em pg_dump e nao empacota automaticamente todos os artefatos de disco
 - parte do produto depende de arquivos fora do banco, como fotos, logos, barcodes, PDFs e arquivos em instance
-- o projeto tem integracoes relevantes com Telegram, mobile, relatorios e servicos de background
+- o projeto tem integracoes relevantes com mobile, relatorios e servicos de background
 
 ---
 
@@ -74,7 +74,6 @@ Criar uma linha de base tecnica para comparar antes e depois.
    - entradas por NF/cupom
    - fornecedores
    - usuarios
-   - Telegram
    - mobile
    - backup e restore
 2. Registrar os fluxos criticos por modulo:
@@ -122,7 +121,6 @@ Reduzir a chance de quebrar operacao enquanto o sistema evolui.
 3. Padronizar pontos de entrada da regra de negocio:
    - web
    - mobile
-   - Telegram
 4. Garantir que consultas de dashboard nao repliquem logica pesada de saldo em varios lugares.
 5. Separar claramente:
    - leitura agregada para dashboard
@@ -322,7 +320,6 @@ Eu nao trataria isso como exclusao simples. Eu criaria um fluxo de descomissiona
    - entradas
    - custodia de ferramentas
    - reparos
-   - Telegram
    - dispositivos e sessoes
    - logs e auditoria
 3. Classificar vinculos em tres grupos:

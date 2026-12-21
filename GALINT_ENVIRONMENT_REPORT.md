@@ -38,7 +38,6 @@ openpyxl           3.1.2
 pillow             12.1.0
 pip                25.3
 psycopg2-binary    2.9.11
-pyTelegramBotAPI   4.12.0
 python-barcode     0.15.1
 python-docx        0.8.11
 python-dotenv      1.0.1
@@ -71,7 +70,6 @@ Mako==1.3.5
 openpyxl==3.1.2
 requests==2.32.3
 APScheduler==3.10.4
-pyTelegramBotAPI==4.12.0
 gunicorn==20.1.0
 reportlab
 waitress==3.0.2
@@ -104,7 +102,6 @@ python-barcode==0.15.1
 ```json
 {
     "@babel/core":  "^7.20.0",
-    "@expo/ngrok":  "^4.1.0",
     "babel-preset-expo":  "^54.0.8"
 }
 ```n
@@ -152,7 +149,6 @@ ms-python.python@2026.0.0
 ms-python.vscode-pylance@2025.10.4
 ms-python.vscode-python-envs@1.16.0
 ms-vscode.powershell@2025.4.0
-philnash.ngrok-for-vscode@1.10.1
 sixth.sixth-ai@0.0.64
 wholroyd.jinja@0.0.8
 ```n
@@ -213,8 +209,6 @@ FLASK_APP=app.py
 FLASK_ENV=development
 SECRET_KEY=sua-chave-secreta
 
-# Telegram Bot (se usar)
-TELEGRAM_BOT_TOKEN=seu-token-aqui
 ```
 
 ### Arquivos de ConfiguraÃ§Ã£o

@@ -245,7 +245,7 @@ Esse metodo:
 7. grava ids de `StockMovement` e `OperationLog` na linha documental;
 8. sincroniza read model de embalagem;
 9. comita a transacao;
-10. notifica Telegram quando aplicavel.
+10. avisa no sino quando aplicavel.
 
 ### 3. Escrita no InventoryEngine
 
@@ -684,7 +684,7 @@ Use esta ordem em outro sistema:
 16. disparar notificacoes assíncronas
 ```
 
-Nao dispare Telegram, email ou webhooks antes do commit. Primeiro garanta o fato no banco; depois notifique.
+Nao dispare avisos, email ou webhooks antes do commit. Primeiro garanta o fato no banco; depois notifique.
 
 ---
 

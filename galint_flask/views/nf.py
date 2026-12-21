@@ -25,7 +25,6 @@ from ..models import (
     Item,
     NFeDistributionConfig,
     NFeDistributionDocument,
-    TelegramOutbox,
 )
 from ..services.category_catalog import DEFAULT_INVENTORY_CATEGORY_NAME, category_catalog_service
 from ..services.document_integrity_service import allow_document_quantity_update
@@ -845,7 +844,6 @@ def _purge_linked_entry(entrada_id: int | None) -> None:
     if entrada_id is None:
         return
     FinanceLedgerEntry.query.filter_by(entrada_id=entrada_id).delete(synchronize_session=False)
-    TelegramOutbox.query.filter_by(entrada_id=entrada_id).delete(synchronize_session=False)
     linked_entry = db.session.get(Entrada, entrada_id)
     if linked_entry is not None:
         db.session.delete(linked_entry)

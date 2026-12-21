@@ -28,8 +28,6 @@ if (-Not $activateScript) {
 & $activateScript
 
 Set-Location $scriptDir
-$env:GALINT_TELEGRAM_POLLING = 'true'
-$env:GALINT_TELEGRAM_KEEP_WEBHOOK = 'false'
 $env:GALINT_DISABLE_BACKGROUND_SERVICES = 'false'
 $env:FLASK_APP = 'app:app'
 python -m flask run --host=$BindAddress --port=$Port

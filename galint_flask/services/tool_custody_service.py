@@ -1448,13 +1448,6 @@ class ToolCustodyService:
             ledger_result.metadata["reference_id"] = str(evento.id_evento)
             inventory_service.finalize_ledger_mirror(ledger_result)
 
-        try:
-            from ..services.telegram_service import TelegramService
-
-            TelegramService.notify_tool_damage(evento.id_evento)
-        except Exception:
-            pass
-
     @staticmethod
     def register_repair(saida_id: int, observacao: str | None = None) -> None:
         """Registra envio para reparo."""
@@ -1489,13 +1482,6 @@ class ToolCustodyService:
         if ledger_result is not None:
             ledger_result.metadata["reference_id"] = str(evento.id_evento)
             inventory_service.finalize_ledger_mirror(ledger_result)
-
-        try:
-            from ..services.telegram_service import TelegramService
-
-            TelegramService.notify_tool_repair(evento.id_evento)
-        except Exception:
-            pass
 
     @staticmethod
     def get_statistics() -> dict[str, Any]:
@@ -1558,159 +1544,6 @@ class ToolCustodyService:
 
         saida.tipo_custodia = raw
         db.session.commit()
-
-    @staticmethod
-    def send_telegram_alert(saida_id: int) -> bool:
-        """Envia alerta via Telegram sobre ferramenta não devolvida."""
-        saida = db.session.query(Saida, Item, Usuario).join(
-            Item, Saida.codigo_item == Item.codigo_item
-        ).join(
-            Usuario, Saida.matricula == Usuario.matricula
-        ).filter(
-            Saida.id_saida == saida_id
-        ).first()
-        
-        if not saida:
-            raise ValueError("Registro não encontrado")
-        
-        saida_obj, item, usuario = saida
-        
-        # Verificar se já foi devolvida
-        devolucao = evento_que_fecha(saida_obj.matricula, saida_obj.codigo_item, saida_obj.data_saida, saida_id=saida_obj.id_saida)
-        
-        if devolucao:
-            raise ValueError("Ferramenta já foi devolvida")
-
-        # Compatibilidade (legado): tratar Entrada sem NF pós-saída como devolução já registrada.
-        entrada_legado = db.session.query(Entrada.id_entrada).filter(
-            Entrada.codigo_item == saida_obj.codigo_item,
-            Entrada.matricula == saida_obj.matricula,
-            Entrada.nota_fiscal.is_(None),
-            Entrada.data_entrada >= saida_obj.data_saida,
-        ).first()
-
-        if entrada_legado:
-            raise ValueError("Ferramenta já foi devolvida")
-        
-        try:
-            from ..services.telegram_service import TelegramService
-            from ..utils.time_service import TimeService
-            from ..models import TelegramUser
-            
-            days_late = (TimeService.now_db() - saida_obj.data_saida).days
-            data_retirada = TimeService.format_local(saida_obj.data_saida, "%d/%m/%Y")
-            
-            mensagem = (
-                f"⚠️ <b>ALERTA DE FERRAMENTA NÃO DEVOLVIDA</b>\n\n"
-                f"<b>Funcionário:</b> {usuario.nome}\n"
-                f"<b>Matrícula:</b> {usuario.matricula}\n"
-                f"<b>Ferramenta:</b> {item.descricao}\n"
-                f"<b>Marca:</b> {item.marca or 'N/D'}\n"
-                f"<b>Quantidade:</b> {saida_obj.quantidade}\n"
-                f"<b>Data da retirada:</b> {data_retirada}\n"
-                f"<b>Dias sem devolução:</b> {days_late}\n"
-                f"<b>Status:</b> ❌ NÃO DEVOLVIDA"
-            )
-            
-            # Buscar todos os usuários Telegram habilitados
-            telegram_users = db.session.query(TelegramUser).filter_by(enabled=True).all()
-            
-            # Enviar para todos os usuários habilitados
-            success_count = 0
-            for telegram_user in telegram_users:
-                result = TelegramService.send_message(
-                    chat_id=telegram_user.chat_id,
-                    text=mensagem,
-                    parse_mode="HTML"
-                )
-                if result.get("success", False):
-                    success_count += 1
-            
-            return success_count > 0
-        except Exception as e:
-            import logging
-            logging.error(f"Erro ao enviar alerta Telegram: {e}")
-            return False
-
-    @staticmethod
-    def send_grouped_alert_by_employee(matricula: str) -> bool:
-        """Envia alerta agrupado de todas as ferramentas atrasadas de um funcionário."""
-        from ..services.telegram_service import TelegramService
-        from ..utils.time_service import TimeService
-        
-        # Buscar funcionário
-        usuario = Usuario.query.get(matricula)
-        if not usuario:
-            raise ValueError("Funcionário não encontrado")
-        
-        # Buscar todas as ferramentas ativas (sem devolução)
-        active_tools = ToolCustodyService._get_active_tools_for_employee(matricula)
-        
-        # Filtrar apenas ferramentas temporárias atrasadas (> 30 dias)
-        overdue_tools = [
-            tool for tool in active_tools 
-            if tool.get('tipo_custodia') == 'temporaria' and tool.get('days_in_use', 0) > 30
-        ]
-        
-        if not overdue_tools:
-            raise ValueError("Nenhuma ferramenta atrasada encontrada para este funcionário")
-        
-        # Criar mensagem consolidada
-        if len(overdue_tools) == 1:
-            # Se tiver apenas 1, usar formato individual
-            tool = overdue_tools[0]
-            data_retirada = TimeService.format_local(tool['data_saida'], "%d/%m/%Y")
-            mensagem = (
-                f"⚠️ <b>ALERTA: Ferramenta não devolvida</b>\n\n"
-                f"👤 <b>{usuario.nome}</b>\n"
-                f"📋 Matrícula: {usuario.matricula}\n"
-                f"🏢 Setor: {usuario.setor or 'N/D'}\n\n"
-                f"🔧 <b>{tool['descricao']}</b>\n"
-                f"📦 Marca: {tool['marca']}\n"
-                f"📅 Desde: {data_retirada}\n"
-                f"⏰ <b>{tool['days_in_use']} dias sem devolução</b>"
-            )
-        else:
-            # Múltiplas ferramentas - formato agrupado
-            mensagem = (
-                f"⚠️ <b>ALERTA: Múltiplas ferramentas não devolvidas</b>\n\n"
-                f"👤 <b>{usuario.nome}</b>\n"
-                f"📋 Matrícula: {usuario.matricula}\n"
-                f"🏢 Setor: {usuario.setor or 'N/D'}\n"
-                f"📦 <b>{len(overdue_tools)} ferramentas pendentes:</b>\n\n"
-            )
-            
-            for i, tool in enumerate(overdue_tools, 1):
-                data_retirada = TimeService.format_local(tool['data_saida'], "%d/%m/%Y")
-                mensagem += (
-                    f"<b>{i}. {tool['descricao']}</b>\n"
-                    f"   • Marca: {tool['marca']}\n"
-                    f"   • Desde: {data_retirada}\n"
-                    f"   • ⏰ <b>{tool['days_in_use']} dias sem devolução</b>\n\n"
-                )
-        
-        try:
-            from ..models import TelegramUser
-            
-            # Buscar todos os usuários Telegram habilitados
-            telegram_users = db.session.query(TelegramUser).filter_by(enabled=True).all()
-            
-            # Enviar para todos os usuários habilitados
-            success_count = 0
-            for telegram_user in telegram_users:
-                result = TelegramService.send_message(
-                    chat_id=telegram_user.chat_id,
-                    text=mensagem,
-                    parse_mode="HTML"
-                )
-                if result.get("success", False):
-                    success_count += 1
-            
-            return success_count > 0
-        except Exception as e:
-            import logging
-            logging.error(f"Erro ao enviar alerta agrupado: {e}")
-            return False
 
 
 tool_custody_service = ToolCustodyService()

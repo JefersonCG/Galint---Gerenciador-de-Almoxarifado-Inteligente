@@ -97,7 +97,6 @@ feat(notify): registrar push e badge no app mobile
 3. badge de não lidas no menu mobile
 4. resumo de inbox no mobile
 5. payload visual genérico para notificações de item no backend
-6. padronização de notificadores Telegram antigos com media e payload visual
 
 ## Procedimento Para O Outro Programador
 
@@ -195,7 +194,6 @@ git submodule update --init --recursive
 1. route_item_created com payload visual
 2. operation_visual_payload com builder generico de item
 3. notification_router anexando visual em eventos de item criado
-4. telegram_service usando media_payload e outbox nos fluxos migrados
 
 ### Mobile
 

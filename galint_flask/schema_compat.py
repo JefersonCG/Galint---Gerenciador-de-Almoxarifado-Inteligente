@@ -95,22 +95,6 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
         ),
     ),
     SchemaCompatRule(
-        table_name="telegram_config",
-        required_columns=(
-            "low_stock_enabled",
-            "low_stock_weekly_count",
-            "low_stock_daily_count",
-        ),
-        ddl_statements=(
-            "ALTER TABLE telegram_config ADD COLUMN IF NOT EXISTS low_stock_enabled boolean NOT NULL DEFAULT false",
-            "ALTER TABLE telegram_config ADD COLUMN IF NOT EXISTS low_stock_weekly_count integer NOT NULL DEFAULT 3",
-            "ALTER TABLE telegram_config ADD COLUMN IF NOT EXISTS low_stock_daily_count integer NOT NULL DEFAULT 3",
-        ),
-        post_statements=(
-            "UPDATE telegram_config SET low_stock_enabled = COALESCE(low_stock_enabled, false), low_stock_weekly_count = COALESCE(low_stock_weekly_count, 3), low_stock_daily_count = COALESCE(low_stock_daily_count, 3)",
-        ),
-    ),
-    SchemaCompatRule(
         table_name="condominium_owners",
         required_columns=(
             "registry_data_json",

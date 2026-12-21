@@ -4,7 +4,6 @@ import argparse
 import os
 import sys
 
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

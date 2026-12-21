@@ -157,7 +157,7 @@ $script:form.Add_Paint({
     [Drawing.RectangleF]$statusRect = [Drawing.RectangleF]::new([single]14, [single]152, [single]452, [single]36)
     $graphics.DrawString($message, $statusFont, $statusBrush, $statusRect, $center)
     [Drawing.RectangleF]$footerRect = [Drawing.RectangleF]::new([single]0, [single]192, [single]480, [single]14)
-    $graphics.DrawString('Aplicação + Telegram  ·  PostgreSQL não é alterado', $footerFont, $footerBrush, $footerRect, $center)
+    $graphics.DrawString('Aplicação  ·  PostgreSQL não é alterado', $footerFont, $footerBrush, $footerRect, $center)
 
     $titleFont.Dispose()
     $bodyFont.Dispose()

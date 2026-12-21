@@ -271,7 +271,7 @@ Resposta:
 
 1. **Notificações**
    - Alertar supervisor quando prazo estiver próximo
-   - Notificar via Telegram quando reparo concluído
+   - Avisar no sino quando reparo concluído
 
 2. **Relatórios**
    - Relatório de custos mensais

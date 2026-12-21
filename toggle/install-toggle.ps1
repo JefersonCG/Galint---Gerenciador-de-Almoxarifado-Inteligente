@@ -24,7 +24,7 @@ if (-not $NoShortcut) {
     $shortcut.Arguments = "//NoLogo `"$scriptPath`""
     $shortcut.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $shortcut.IconLocation = "$iconPath,0"
-    $shortcut.Description = 'Inicia ou para a aplicação GALINT e o polling do Telegram'
+    $shortcut.Description = 'Inicia ou para a aplicação GALINT'
     $shortcut.Save()
     Write-Output "Atalho criado: $shortcutPath"
 }

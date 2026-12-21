@@ -11,7 +11,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, or_
 
 os.environ.setdefault("GALINT_DISABLE_BACKGROUND_SERVICES", "true")
-os.environ.setdefault("GALINT_TELEGRAM_POLLING", "false")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
