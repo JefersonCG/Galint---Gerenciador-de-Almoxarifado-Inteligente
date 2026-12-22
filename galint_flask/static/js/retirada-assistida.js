@@ -71,7 +71,9 @@
     }
 
     // ---------- servidor ----------
-    async function pedir(url, corpo) {
+    // `limiteMs` só na consulta: uma resposta presa (PC sem memória, 22/12/2026) parava a consulta e o painel ficava
+    // congelado. Gravar e registrar não têm limite: cortar no meio não desfaz o que o servidor já gravou.
+    async function pedir(url, corpo, limiteMs) {
         const opcoes = {
             method: corpo === undefined ? 'GET' : 'POST',
             credentials: 'same-origin',
@@ -82,7 +84,18 @@
             opcoes.headers['Content-Type'] = 'application/json';
             opcoes.body = JSON.stringify(corpo);
         }
-        const resposta = await fetch(url, opcoes);
+        let corte = null;
+        if (limiteMs && window.AbortController) {
+            const controle = new AbortController();
+            opcoes.signal = controle.signal;
+            corte = setTimeout(function () { controle.abort(); }, limiteMs);
+        }
+        let resposta;
+        try {
+            resposta = await fetch(url, opcoes);
+        } finally {
+            clearTimeout(corte);
+        }
         let json = null;
         try {
             json = await resposta.json();
@@ -100,7 +113,7 @@
     async function consultar() {
         let espera = INTERVALO;
         try {
-            const resposta = await pedir(cfg.estado + '?desde=' + versao);
+            const resposta = await pedir(cfg.estado + '?desde=' + versao, undefined, 12000);
             if (resposta.status === 401 || resposta.status === 403) {
                 parado = true;  // sessão terminou: a página mostra a entrada por conta própria
                 return;
@@ -220,6 +233,8 @@
     // seção de quem retira agora (ou numa seção nova).
     function secoes() {
         const estado = dados.estado || {};
+        const atual = estado.atual || {};
+        const retirante = atual.retirante || {};
         const lista = (estado.grupos || []).map((grupo) => ({
             id: String(grupo.id || (grupo.matricula + '::' + chaveLocal(grupo.local))),
             matricula: grupo.matricula,
@@ -229,8 +244,6 @@
         }));
         const digitando = estado.digitando;
         if (digitando && digitando.codigo) {
-            const atual = estado.atual || {};
-            const retirante = atual.retirante || {};
             const id = String(retirante.matricula || '') + '::' + chaveLocal(atual.local);
             let secao = lista.find((item) => item.id === id);
             if (!secao) {
@@ -238,6 +251,13 @@
                 lista.push(secao);
             }
             secao.linhas.push({ linha: digitando, digitando: true });
+        }
+        // 22/12/2026 ("quando mudo de colaborador o outro sai. era para entrar os 2 colaboradores"): quem retira agora
+        // e ainda não tem item ganha a própria seção. Sem ela, o nome do novo ia para o alto e os itens do anterior
+        // ficavam embaixo sem faixa, como se fossem do novo.
+        const matricula = String(retirante.matricula || '').trim();
+        if (matricula && !lista.some((secao) => String(secao.matricula || '').trim() === matricula)) {
+            lista.push({ id: matricula + '::' + chaveLocal(atual.local), matricula: retirante.matricula, nome: retirante.nome, local: atual.local, linhas: [] });
         }
         return lista;
     }
@@ -356,6 +376,11 @@
             const grade = document.createElement('div');
             grade.className = 'ra-grade';
             secao.linhas.forEach((entrada) => grade.appendChild(cartao(entrada, podeMexer)));
+            if (!secao.linhas.length && comFaixas) {
+                const espera = document.createElement('div');
+                espera.className = 'ra-card ra-espera';
+                grade.appendChild(espera);
+            }
             bloco.appendChild(grade);
             partes.corpo.appendChild(bloco);
         });

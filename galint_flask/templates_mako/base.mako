@@ -438,8 +438,8 @@
             podeRegistrar: ${'true' if getattr(current_user, 'is_admin', False) else 'false'},
         };
     </script>
-    <link rel="stylesheet" href="${url_for('static', filename='css/retirada-assistida.css')}?v=20261222">
-    <script src="${url_for('static', filename='js/retirada-assistida.js')}?v=20261222"></script>
+    <link rel="stylesheet" href="${url_for('static', filename='css/retirada-assistida.css')}?v=20261222b">
+    <script src="${url_for('static', filename='js/retirada-assistida.js')}?v=20261222b"></script>
     % endif
     <%block name="scripts"></%block>
 </body>

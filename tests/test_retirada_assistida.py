@@ -4,6 +4,7 @@ Pedido do usuário: o que se digita na Retirada do app aparece ao vivo no site, 
 começa ("retirada na web não vira assistida no apk"); o site pode mexer e registrar ("Sim, pelos dois"). Banco SQLite
 em memória: nada aqui toca a produção.
 """
+import re
 from datetime import datetime, timedelta
 
 import pytest
@@ -185,7 +186,8 @@ def test_as_duas_bases_do_site_ligam_o_painel_e_so_o_administrador_registra(admi
     mako = _render(admin)
     assert "window.galintAssistidaConfig" in mako and esperado in mako
     assert "estado: '/retirada_assistida.estado'," in mako
-    assert '<script src="/static?v=20261222"></script>' in mako  # o url_for de faz de conta não leva o arquivo
+    # o url_for de faz de conta não leva o arquivo; a versão do ?v= muda a cada troca do script
+    assert re.search(r'<script src="/static\?v=\d{8}\w*"></script>', mako)
 
     app, chamados = _ambiente()
     app.jinja_env.globals["endpoint_exists"] = lambda nome: True
