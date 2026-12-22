@@ -3728,6 +3728,16 @@ def mobile_qr_confirmar(current_user: Usuario):
     return jsonify({"success": True, "data": {"computador": registro.navegador or "Navegador"}}), 200
 
 
+# Unidade de devolução → sufixo curto da lista "Saíram hoje" (unidade e par sem sufixo: "usado 4 de 16").
+_UNIDADE_CURTA = {"metro": "m", "litro": "L", "quilo": "kg"}
+
+
+def _numero_curto(valor: float) -> str:
+    """12.0 → "12"; 2.5 → "2,5" (até 3 casas)."""
+    texto = f"{round(float(valor or 0.0), 3):.3f}".rstrip("0").rstrip(".")
+    return texto.replace(".", ",") or "0"
+
+
 @blueprint.get("/saidas/hoje")
 @token_required
 def mobile_saidas_de_hoje(current_user: Usuario):
@@ -3763,9 +3773,22 @@ def mobile_saidas_de_hoje(current_user: Usuario):
     # luminária do RAIMUNDO seguia acesa depois da devolução. Ferramenta: as unidades em uso vão da saída mais recente
     # para a mais antiga. `pendente_quantidade` (preenche a devolução de vários itens) = soma do que falta voltar das
     # saídas de hoje daquele item por aquela pessoa; `devolvida_as` = hora da devolução que fechou a saída.
+    #
+    # 22/12/2026, pedido do usuário (prints da Devolução do SAMUEL: ARRUELA 1/4 "16 unidades" depois de devolver as 16,
+    # e "Devolver 2 itens" com "5904" na arruela e "de 4" no parafuso de que já tinham voltado 12): "na pagina de
+    # seleção dos materiais que posso devolver a quantidade que foi usada após a devolução... Como está hoje, causa
+    # duvidas e duvidas gera erros". Material que já teve devolução fecha a linha: o que não voltou foi usado
+    # ("materiais não serão usados novamente"). `conta` traz retirado, devolvido e usado (app 2.11.6); para o app
+    # que já está nos celulares, `quantidade_texto` vira "usado 4 de 16" e `devolvida_as` "12", e a linha mostra
+    # "usado 4 de 16  ✓ devolvido 12" (voltando tudo, segue "16 unidades  ✓ devolvido 13:46"). Devolver o resto
+    # continua possível pela busca do item (não pela lista).
     pendencias: dict[tuple[str, str], Any] = {}
     linhas: list[dict[str, Any]] = []
-    for saida in consulta.limit(400).all():
+    saidas_de_hoje = consulta.limit(400).all()
+    from ..services.legacy_stock_normalizer import quantidades_base_das_saidas
+
+    em_base = quantidades_base_das_saidas(saidas_de_hoje)  # o texto "1 rolo", não "1 metro" (22/12/2026)
+    for saida in saidas_de_hoje:
         item = saida.item
         if item is None:
             continue
@@ -3790,18 +3813,37 @@ def mobile_saidas_de_hoje(current_user: Usuario):
         conta = pendencias[chave]
         restante: float | None = None
         devolvida_as = None
+        conta_linha: dict[str, Any] | None = None
         if conta is not None and ferramenta:
             restante = min(float(saida.quantidade or 1), conta["em_uso"])
             conta["em_uso"] = max(0.0, conta["em_uso"] - restante)
         elif conta is not None:
             desta = conta["por_saida"].get(int(saida.id_saida or 0)) or {}
             restante = float(desta.get("restante") or 0.0)
-            if restante <= 1e-9 and desta.get("devolvida_em"):
+            devolvido = float(desta.get("devolvido") or 0.0)
+            if devolvido > 1e-9:
+                retirado = float(desta.get("retirado") or 0.0)
+                conta_linha = {
+                    "retirado": round(retirado, 3),
+                    "devolvido": round(devolvido, 3),
+                    "usado": round(max(0.0, retirado - devolvido), 3),
+                    "unidade": _UNIDADE_CURTA.get(str(desta.get("unidade") or "unidade"), ""),
+                    "hora": desta["devolvida_em"].strftime("%H:%M") if desta.get("devolvida_em") else "",
+                }
+                restante = 0.0
+            elif restante <= 1e-9 and desta.get("devolvida_em"):
                 devolvida_as = desta["devolvida_em"].strftime("%H:%M")
+        quantidade_base = em_base.get(int(saida.id_saida or 0), float(saida.quantidade or 0))
         try:
-            quantidade_texto = EmbalagemService.formatar_quantidade(float(saida.quantidade or 0), item)
+            quantidade_texto = EmbalagemService.formatar_quantidade(quantidade_base, item)
         except Exception:
-            quantidade_texto = f"{float(saida.quantidade or 0):g} {item.unidade or ''}".strip()
+            quantidade_texto = f"{quantidade_base:g} {item.unidade or ''}".strip()
+        if conta_linha is not None and conta_linha["usado"] <= 1e-9:
+            devolvida_as = conta_linha["hora"] or None  # voltou tudo: "1 unidade  ✓ devolvido 09:32", como antes
+        elif conta_linha is not None:
+            sufixo = f" {conta_linha['unidade']}" if conta_linha["unidade"] else ""
+            quantidade_texto = f"usado {_numero_curto(conta_linha['usado'])} de {_numero_curto(conta_linha['retirado'])}{sufixo}"
+            devolvida_as = f"{_numero_curto(conta_linha['devolvido'])}{sufixo}"
         foto_path = stock_count_service.photo_static_path(item)
         linhas.append({
             "id": saida.id_saida,
@@ -3817,6 +3859,7 @@ def mobile_saidas_de_hoje(current_user: Usuario):
             "pendente": None if restante is None else restante > 1e-9,
             "pendente_saida": None if restante is None else round(restante, 3),
             "devolvida_as": devolvida_as,
+            "conta": conta_linha,
             "foto_url": operation_visual_payload_service._build_photo_url(foto_path) if foto_path else None,
             "_chave": chave,
         })

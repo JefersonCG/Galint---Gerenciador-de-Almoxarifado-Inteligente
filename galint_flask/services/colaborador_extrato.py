@@ -175,6 +175,10 @@ def montar_extrato(matricula: str) -> Extrato | None:
         .all()
     )
     saidas_de_ferramenta: list[tuple[str, datetime]] = []
+    # Quantidade na unidade base, a do preço (22/12/2026): 1 ROLO de fita digitado como "1" vale 20 M.
+    from .legacy_stock_normalizer import quantidades_base_das_saidas
+
+    em_base = quantidades_base_das_saidas([saida for saida, _item in saidas])
     for saida, item in saidas:
         ferramenta = _e_ferramenta(item)
         if ferramenta:
@@ -182,7 +186,8 @@ def montar_extrato(matricula: str) -> Extrato | None:
         movimentos.append(_movimento(
             saida.data_saida,
             "Retirada de ferramenta" if ferramenta else "Saída de material",
-            "saida", item, saida.codigo_item, saida.quantidade, saida.local_servico, saida.observacao,
+            "saida", item, saida.codigo_item, em_base.get(int(saida.id_saida or 0), saida.quantidade),
+            saida.local_servico, saida.observacao,
         ))
 
     eventos = (

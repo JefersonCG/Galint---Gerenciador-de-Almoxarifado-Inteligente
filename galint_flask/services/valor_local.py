@@ -12,8 +12,8 @@ serão usados novamente". Por isso:
 - ferramenta quebrada ou perdida conta no local da retirada dela, no dia da quebra/perda (o registro guarda "saida:ID"
   ou "retirada_ferramenta:ID"; o registro antigo, sem esse vínculo, não tem local e fica de fora).
 
-Preço: o mesmo do extrato do colaborador e da página de Ferramentas (colaborador_extrato.valor_unitario), na unidade base,
-porque a quantidade da saída é gravada na unidade base. Local: o texto digitado, juntando espaços e em maiúsculas (a mesma
+Preço: o mesmo do extrato do colaborador e da página de Ferramentas (colaborador_extrato.valor_unitario), na unidade base;
+a quantidade da saída também, pelo motor (legacy_stock_normalizer.quantidades_base_das_saidas, 22/12/2026). Local: o texto digitado, juntando espaços e em maiúsculas (a mesma
 chave do consumo por local do Financeiro); "JARDINS" e "JARDINS - PERGOLADO" são locais diferentes.
 """
 from __future__ import annotations
@@ -27,6 +27,7 @@ from ..extensions import db
 from ..models import InventarioEvento, Item, RetiradaFerramenta, Saida
 from ..utils.time_service import TimeService
 from .colaborador_extrato import valor_unitario
+from .legacy_stock_normalizer import quantidades_base_das_saidas
 from .tool_custody_service import vinculo_da_perda
 
 _RETIRANTE = re.compile(r"\(\s*Mat\.?\s*(\d+)\s*\)", re.IGNORECASE)
@@ -70,12 +71,14 @@ def valores_do_dia(dia: date | None = None, locais: Iterable[str] | None = None)
     # 1) Material que saiu no dia.
     do_dia: dict[int, Saida] = {}
     restante: dict[int, float] = {}
-    for saida in Saida.query.filter(Saida.data_saida >= inicio, Saida.data_saida < fim).all():
+    saidas = Saida.query.filter(Saida.data_saida >= inicio, Saida.data_saida < fim).all()
+    em_base = quantidades_base_das_saidas(saidas)  # 1 ROLO de fita = 20 M (o número da linha é o digitado)
+    for saida in saidas:
         chave = chave_local(saida.local_servico)
         if alvo is not None and chave not in alvo:
             continue
         item = item_de(saida.codigo_item)
-        quantidade = float(saida.quantidade or 0.0)
+        quantidade = em_base.get(int(saida.id_saida or 0), 0.0)
         if e_ferramenta(item) or quantidade <= 0:
             continue
         totais[chave] += quantidade * preco_unitario(item)

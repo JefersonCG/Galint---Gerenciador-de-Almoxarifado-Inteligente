@@ -51,6 +51,7 @@ from .admin_stock_audit_sqlite import log_admin_stock_adjustment
 from .legacy_stock_normalizer import (
     LINHA_ANTIGA,
     infer_packaging_measure,
+    quantidades_convertidas_pelo_motor,
     ignore_packaging_metadata_for_stock,
     is_packaging_unit_code,
     resolve_canonical_unit,
@@ -3623,6 +3624,20 @@ class InventoryService:
                 to_unit=target_unit,
             )
 
+        # 22/12/2026: a quantidade que o motor gravou para esta saída (unidade base), quando a linha tem a marca
+        # (desde 07/12). Erro que originou: a ARRUELA 1/4 do SAMUEL saiu com 16 unidades e a devolução no app
+        # ofereceu "5904": a linha de `saidas` guarda só o número digitado e o palpite abaixo lia 16 como 16 pacotes
+        # de 370. Das 157 saídas de item com embalagem desde 08/12, 145 têm a marca e quase todas foram digitadas
+        # na unidade base; o palpite fica para as antigas.
+        base_motor = self._as_positive_float(getattr(saida, "_galint_base_motor", None))
+        if base_motor > 0:
+            try:
+                fator_alvo = float(unit_conversion_engine.convert_item_to_base(item, 1.0, target_unit).quantity_base)
+            except UnitConversionError:
+                fator_alvo = 0.0
+            if fator_alvo > 0:
+                return base_motor / fator_alvo
+
         quantity_value = self._as_positive_float(saida.quantidade)
         if quantity_value <= 0:
             return 0.0
@@ -3659,6 +3674,25 @@ class InventoryService:
             return converted
         return quantity_value if default_unit == target_unit else 0.0
 
+    @staticmethod
+    def _anotar_base_do_motor(saidas: list[Saida]) -> None:
+        """Põe em cada saída (`_galint_base_motor`) a quantidade em unidade base que o motor gravou para ela.
+
+        Uma consulta por lote de itens (legacy_stock_normalizer.quantidades_convertidas_pelo_motor). Saída sem a marca
+        (anterior a 07/12/2026) fica sem o atributo e segue pelo palpite de `_resolve_saida_pending_quantity`.
+        """
+        if not saidas:
+            return
+        try:
+            por_item = quantidades_convertidas_pelo_motor([str(s.codigo_item or "") for s in saidas])
+        except Exception:  # noqa: BLE001 - sem o motor, vale o palpite antigo
+            logger.exception("Devolução: quantidade das saídas pelo motor")
+            return
+        for saida in saidas:
+            valor = por_item.get(str(saida.codigo_item or "").strip(), {}).get(("saidas", int(saida.id_saida or 0)))
+            if valor:
+                saida._galint_base_motor = float(valor)
+
     def _build_material_return_timeline(
         self,
         *,
@@ -3675,7 +3709,9 @@ class InventoryService:
         )
         if end_datetime is not None:
             saidas_query = saidas_query.filter(Saida.data_saida <= end_datetime)
-        for saida in saidas_query.all():
+        saidas = saidas_query.all()
+        self._anotar_base_do_motor(saidas)
+        for saida in saidas:
             timeline.append((saida.data_saida or datetime.min, 0, "saida", saida, int(saida.id_saida or 0)))
 
         eventos_query = (
@@ -3773,6 +3809,7 @@ class InventoryService:
                             "event_datetime": event_datetime,
                             "quantity": quantidade_saida,
                             "remaining": quantidade_saida,
+                            "devolvido": 0.0,
                             "ultima_devolucao": None,
                         }
                     )
@@ -3798,6 +3835,7 @@ class InventoryService:
                     continue
                 abatido = min(bucket_pending, remaining_return)
                 bucket["remaining"] = bucket_pending - abatido
+                bucket["devolvido"] = self._as_positive_float(bucket.get("devolvido")) + abatido
                 bucket["ultima_devolucao"] = (event_datetime, row)
                 remaining_return -= abatido
                 if remaining_return <= 1e-9:
@@ -3904,9 +3942,11 @@ class InventoryService:
         )
 
     def material_return_by_saida(self, *, codigo: str, matricula: str) -> dict[int, dict[str, Any]]:
-        """Por saída do colaborador neste material: quanto falta voltar e quando foi a última devolução que a abateu.
+        """Por saída do colaborador neste material: quanto saiu, quanto voltou, quanto falta voltar e quando foi a última
+        devolução que a abateu (na unidade padrão de devolução, `unidade`).
 
-        Usado pela lista "Saíram hoje" do app (cada linha opaca quando a sua saída já voltou).
+        Usado pela lista "Saíram hoje" do app (cada linha opaca quando a sua saída já voltou; desde 22/12/2026 com o
+        devolvido e o usado).
         """
         codigo_norm = (codigo or "").strip()
         matricula_norm = (matricula or "").strip()
@@ -3925,10 +3965,68 @@ class InventoryService:
             saida = bucket.get("saida")
             ultima = bucket.get("ultima_devolucao")
             resultado[int(getattr(saida, "id_saida", 0) or 0)] = {
+                "retirado": float(round(self._as_positive_float(bucket.get("quantity")), 3)),
+                "devolvido": float(round(self._as_positive_float(bucket.get("devolvido")), 3)),
                 "restante": float(round(self._as_positive_float(bucket.get("remaining")), 3)),
                 "devolvida_em": ultima[0] if ultima else None,
+                "unidade": default_unit,
             }
         return resultado
+
+    def conta_da_devolucao(self, *, evento: InventarioEvento) -> dict[str, Any] | None:
+        """Retirado, devolvido e usado da retirada de onde veio esta devolução de material (22/12/2026).
+
+        Pedido do usuário para o cartão da devolução: "todas as devoluções coloca o calculo da quantidade retirada e
+        devolvida. tipo: foi retirado 16 arruelas, usada 10 e devolvido 6 ao estoque". A conta é a mesma que barra a
+        devolução repetida (`_alocar_devolucoes_de_material`): refeita sem esta devolução, que então abate as retiradas
+        da mais recente para as anteriores. `devolvido` soma o que já tinha voltado delas e o que voltou agora; `usado`
+        é o resto. Tudo na unidade padrão de devolução do item (a base da saída). None quando não abate nenhuma
+        retirada (devolução de antes desta regra, ou sem saída do colaborador).
+        """
+        codigo = str(getattr(evento, "codigo_item", "") or "").strip()
+        matricula = str(getattr(evento, "matricula", "") or "").strip()
+        item = Item.query.get(codigo) if codigo else None
+        if item is None or not matricula or getattr(evento, "data_evento", None) is None:
+            return None
+        unidade = self._get_default_material_return_unit_code(item)
+        este = int(getattr(evento, "id_evento", 0) or 0)
+        timeline = [
+            linha
+            for linha in self._build_material_return_timeline(codigo=codigo, matricula=matricula, end_datetime=evento.data_evento)
+            if not (linha[2] == "devolucao_material" and linha[4] == este)
+        ]
+        retiradas = self._alocar_devolucoes_de_material(item=item, timeline=timeline, target_unit=unidade, default_unit=unidade)
+        origem = self._extract_material_return_unit_from_text(getattr(evento, "descricao", None)) or unidade
+        falta = self._convert_material_quantity_between_units(
+            item=item,
+            quantity=self._as_positive_float(getattr(evento, "quantidade", 0.0)),
+            from_unit=origem,
+            to_unit=unidade,
+        )
+        tocadas: list[tuple[dict[str, Any], float, float]] = []
+        for bucket in reversed(retiradas):
+            if falta <= 1e-9:
+                break
+            pendente = self._as_positive_float(bucket.get("remaining"))
+            if pendente <= 1e-9:
+                continue
+            abatido = min(pendente, falta)
+            tocadas.append((bucket, pendente, abatido))
+            falta -= abatido
+        if not tocadas:
+            return None
+        retirado = sum(self._as_positive_float(bucket.get("quantity")) for bucket, _p, _a in tocadas)
+        devolvido = sum(self._as_positive_float(bucket.get("quantity")) - pendente + abatido for bucket, pendente, abatido in tocadas)
+        saida = tocadas[0][0].get("saida")
+        return {
+            "unidade": unidade,
+            "retirado": float(round(retirado, 3)),
+            "devolvido": float(round(devolvido, 3)),
+            "usado": float(round(max(0.0, retirado - devolvido), 3)),
+            "agora": float(round(sum(abatido for _b, _p, abatido in tocadas), 3)),
+            "local": str(getattr(saida, "local_servico", "") or "").strip(),
+            "saida_id": int(getattr(saida, "id_saida", 0) or 0),
+        }
 
     def _get_latest_material_return_pending_withdrawal(
         self,
@@ -4205,6 +4303,7 @@ class InventoryService:
             .all()
         )
 
+        self._anotar_base_do_motor(registros)
         agrupados: dict[str, dict[str, Any]] = {}
         for saida in registros:
             codigo_item = (saida.codigo_item or "").strip()

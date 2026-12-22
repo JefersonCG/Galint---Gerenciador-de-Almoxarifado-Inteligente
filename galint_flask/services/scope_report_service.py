@@ -17,7 +17,7 @@ from sqlalchemy import func
 from ..extensions import db
 from ..models import DocumentoEntradaEstoqueItem, Entrada, FinanceLedgerEntry, InventarioEvento, Item, ItemPotentialSupplierQuote, Saida, StockBalance, StockMovement
 from ..utils.report_branding import get_company_header_lines
-from .legacy_stock_normalizer import ignore_packaging_metadata_for_stock, resolve_canonical_unit, resolve_packaging_factor
+from .legacy_stock_normalizer import ignore_packaging_metadata_for_stock, quantidades_base_das_saidas, resolve_canonical_unit, resolve_packaging_factor
 from .price_normalization import infer_document_quantity_unit_for_item, normalize_document_line, should_autofix_packaged_document_unit
 from ..utils.time_service import TimeService
 
@@ -997,6 +997,8 @@ class ScopeReportService:
             normalized = str(value or "").strip()
             return normalized or fallback
 
+        em_base: dict[int, float] = {}
+
         def add(target: dict[str, dict[str, Any]], key: str, saida: Saida, item_summary: dict[str, Any]) -> None:
             current = target.get(key)
             if current is None:
@@ -1012,16 +1014,19 @@ class ScopeReportService:
             current["eventos"] += 1
             current["itens"].add(str(saida.codigo_item or "").strip())
             current["categorias"].add(str(item_summary.get("categoria") or "Sem categoria"))
-            current["valor_aproximado"] += cls._safe_float(saida.quantidade) * cls._safe_float(item_summary.get("preco_unitario_base"))
+            quantidade = em_base.get(int(saida.id_saida or 0), cls._safe_float(saida.quantidade))
+            current["valor_aproximado"] += quantidade * cls._safe_float(item_summary.get("preco_unitario_base"))
             if saida.data_saida and (current["ultima_saida_dt"] is None or saida.data_saida > current["ultima_saida_dt"]):
                 current["ultima_saida_dt"] = saida.data_saida
 
-        for saida in (
+        saidas_do_escopo = (
             Saida.query
             .filter(Saida.codigo_item.in_(sorted(code_set)))
             .order_by(Saida.data_saida.desc())
             .all()
-        ):
+        )
+        em_base.update(quantidades_base_das_saidas(saidas_do_escopo))  # 1 ROLO digitado como "1" = 20 M (22/12/2026)
+        for saida in saidas_do_escopo:
             code = str(saida.codigo_item or "").strip()
             item_summary = item_data.get(code)
             if not item_summary:

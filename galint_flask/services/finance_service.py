@@ -4054,11 +4054,12 @@ class FinanceService:
 
         # Retirada típica de cada item (mediana das saídas do exercício), para a Conferência de valores.
         quantidades_por_item: dict[str, list[float]] = defaultdict(list)
+        # Na unidade base, pelo motor (22/12/2026): 1 ROLO digitado como "1" é 20 M.
+        from .legacy_stock_normalizer import quantidades_base_das_saidas
+
+        em_base = quantidades_base_das_saidas(list(saidas))
         for saida in saidas:
-            try:
-                quantidades_por_item[str(saida.codigo_item or "").strip()].append(abs(float(saida.quantidade or 0.0)))
-            except (TypeError, ValueError):
-                continue
+            quantidades_por_item[str(saida.codigo_item or "").strip()].append(em_base.get(int(saida.id_saida or 0), 0.0))
 
         total_consumido = 0.0
         for item in items:

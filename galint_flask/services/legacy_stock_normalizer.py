@@ -79,6 +79,37 @@ def quantidades_convertidas_pelo_motor(product_ids: list[str]) -> dict[str, dict
     return resultado
 
 
+def quantidades_base_das_saidas(saidas: list[Saida]) -> dict[int, float]:
+    """{id_saida: quantidade na unidade base} — a conta de valor e de devolução de cada saída (22/12/2026).
+
+    A linha de `saidas` guarda só o número digitado (1 ROLO = "1"); o motor grava a quantidade convertida e, desde
+    07/12/2026, marca o movimento com a linha de origem (quantidades_convertidas_pelo_motor). Com a marca, vale a do
+    motor; sem ela, o número da linha (como era). Pedido do usuário ao ver a devolução da ARRUELA 1/4 do SAMUEL com
+    "5904" e saber que a conta errada também passava pelos valores: "esses calculos tem que ser corrigidos. em todo o
+    sistema". Conferido no banco (só leitura): das 407 saídas marcadas até 22/12, 2 diferem do número digitado — a FITA
+    ISOLANTE de 1 ROLO (20 M) e a CAIXA DE CABO DE REDE de 1 ROLO (305 M), que entravam 20 e 305 vezes menores no
+    valor do dia, no extrato do colaborador e no relatório por escopo.
+    """
+    lista = [saida for saida in saidas if saida is not None]
+    if not lista:
+        return {}
+    try:
+        do_motor = quantidades_convertidas_pelo_motor([str(saida.codigo_item or "") for saida in lista])
+    except Exception:  # noqa: BLE001 - sem o motor, o número da linha
+        do_motor = {}
+    resultado: dict[int, float] = {}
+    for saida in lista:
+        ident = int(saida.id_saida or 0)
+        valor = do_motor.get(str(saida.codigo_item or "").strip(), {}).get(("saidas", ident))
+        if valor is None:
+            try:
+                valor = abs(float(saida.quantidade or 0.0))
+            except (TypeError, ValueError):
+                valor = 0.0
+        resultado[ident] = float(valor)
+    return resultado
+
+
 def _observacao_em_unidade_base(exit_row: Saida) -> bool:
     """Saída fracionada ou com a unidade base escrita na observação ("RETIRADA FRACIONADA: 2 M")."""
     observacao = (getattr(exit_row, "observacao", None) or "").strip()
