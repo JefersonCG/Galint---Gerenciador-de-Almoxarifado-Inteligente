@@ -168,10 +168,11 @@ def test_cada_secao_tem_a_sua_faixa_colorida(app):
 
 
 def test_sem_secoes_o_cartao_sai_igual_a_antes(app):
-    """Os cartões que já existiam (saída, devolução, lista) não mudam: uma seção sem título é o cartão de sempre."""
+    """Os cartões que já existiam (devolução, lista) não mudam: uma seção sem título é o cartão de sempre. A saída sem
+    seções tem desenho próprio desde 22/12/2026 (services/cartao_saida.py, com os valores e um quadro por local)."""
     grupos = [{"pessoa": "ANA", "itens": [{"codigo": "X", "descricao": "ESCADA", "quantidade": "1", "detalhe": "D"}]},
               {"pessoa": "BETO", "itens": [{"codigo": "Y", "descricao": "TRENA", "quantidade": "2"}]}]
-    for tipo in ("saida", "devolucao", "lista"):
+    for tipo in ("devolucao", "lista"):
         antes = cartao_movimento.desenhar({"tipo": tipo, "grupos": grupos, "quando": "18/12/2026"})
         uma_secao = cartao_movimento.desenhar({"tipo": tipo, "secoes": [{"grupos": grupos}], "quando": "18/12/2026"})
         assert antes == uma_secao, tipo

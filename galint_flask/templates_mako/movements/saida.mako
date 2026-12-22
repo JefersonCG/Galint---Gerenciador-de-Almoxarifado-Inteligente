@@ -3352,7 +3352,9 @@ ${parent.scripts()}
     // texto com as fotos de antes (compartilharComTexto).
     const URL_CARTAO = ${tojson(url_for('movements.cartao_saida') if endpoint_exists('movements.cartao_saida') else '')|n};
 
-    function dadosDoCartao(listaGrupos) {
+    // 22/12/2026, cartão com os valores: `quantidade_base` (a quantidade na unidade do preço; em embalagens o GALINT
+    // converte pelo cadastro) e `pendente` (compartilhado antes de registrar: o "EM MATERIAIS HOJE" soma esta lista).
+    function dadosDoCartao(listaGrupos, pendente) {
         const grupos = (listaGrupos || []).filter((grupo) => Array.isArray(grupo.itens) && grupo.itens.length > 0).map((grupo) => ({
             pessoa: grupo.usuario || '',
             local: grupo.local || '',
@@ -3360,13 +3362,14 @@ ${parent.scripts()}
                 codigo: String(item.codigo || ''),
                 descricao: item.descricao || item.codigo || 'Item',
                 quantidade: quantidadeParaMensagem(item),
+                quantidade_base: item.em_embalagens === true || !Number.isFinite(Number(item.quantidade)) ? null : Number(item.quantidade),
                 ferramenta: String(item.categoria || '').toLowerCase().indexOf('ferrament') >= 0,
             })),
         }));
-        return { tipo: 'saida', grupos: grupos, quando: dataHoraAgora(), registrado_por: REGISTRADO_POR };
+        return { tipo: 'saida', grupos: grupos, quando: dataHoraAgora(), registrado_por: REGISTRADO_POR, pendente: pendente === true };
     }
 
-    async function cartaoDaSaida(listaGrupos) {
+    async function cartaoDaSaida(listaGrupos, pendente) {
         if (!URL_CARTAO) {
             return null;
         }
@@ -3375,7 +3378,7 @@ ${parent.scripts()}
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(dadosDoCartao(listaGrupos)),
+                body: JSON.stringify(dadosDoCartao(listaGrupos, pendente)),
             });
             if (!resposta.ok || !String(resposta.headers.get('Content-Type') || '').startsWith('image/')) {
                 return null;
@@ -3390,8 +3393,8 @@ ${parent.scripts()}
     }
 
     // `cartaoPronto`: o cartão já pedido (janela "Saídas registradas"), para mandar na hora do clique.
-    async function compartilharSaida(listaGrupos, cartaoPronto) {
-        const cartao = cartaoPronto || await cartaoDaSaida(listaGrupos);
+    async function compartilharSaida(listaGrupos, cartaoPronto, pendente) {
+        const cartao = cartaoPronto || await cartaoDaSaida(listaGrupos, pendente);
         if (!cartao) {
             return compartilharComTexto(listaGrupos);
         }
@@ -3450,7 +3453,7 @@ ${parent.scripts()}
 
     document.getElementById('btn-compartilhar-saida')?.addEventListener('click', () => {
         if (items.length) {
-            compartilharSaida(groups);
+            compartilharSaida(groups, null, true); // ainda não registrada
         }
     });
 

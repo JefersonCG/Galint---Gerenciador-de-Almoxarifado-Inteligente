@@ -59,9 +59,9 @@ def app(tmp_path, monkeypatch):
         db.session.remove()
 
 
-def _saida(n_itens):
+def _saida(n_itens, tipo="saida"):
     itens = [{"codigo": "P1" if i == 0 else "", "descricao": f"ITEM {i}", "quantidade": f"{i + 1} unidades"} for i in range(n_itens)]
-    return {"tipo": "saida", "registrado_por": "JEFERSON", "quando": "02/12/2026 às 13:51",
+    return {"tipo": tipo, "registrado_por": "JEFERSON", "quando": "02/12/2026 às 13:51",
             "grupos": [{"pessoa": "NILTON", "local": "CHURRASQUEIRA 2", "itens": itens}]}
 
 
@@ -75,12 +75,15 @@ def _vermelhos(imagem, x0, x1, y0, y1):
 
 
 def test_every_item_has_its_photo_and_the_big_photo_goes_up_to_four(app):
-    """07/12/2026: "coloca as imagens de todos os itens, nessa imagem de retirada e devoluções"."""
-    com_foto = _imagem(_saida(1))
+    """07/12/2026: "coloca as imagens de todos os itens, nessa imagem de retirada e devoluções". A devolução segue o
+    desenho de antes; a saída (desenho de 22/12/2026) põe a foto no card do item, em grade."""
+    com_foto = _imagem(_saida(1, "devolucao"))
     assert com_foto.format is None and com_foto.width == cartao_movimento.LARGURA
     # a foto vermelha do item P1 está dentro do quadro da foto (à esquerda, logo abaixo do colaborador e do local)
     assert _vermelhos(com_foto, 60, 230, 300, 520) > 10
-    seis = _imagem(_saida(6))
+    saida = _imagem(_saida(1))
+    assert _vermelhos(saida, 0, saida.width, 0, saida.height) > 10
+    seis = _imagem(_saida(6, "devolucao"))
     assert _vermelhos(seis, 50, 50 + cartao_movimento.FOTO_LISTA, 300, 480) > 10  # 6 itens: a foto continua, menor
     assert cartao_movimento.MAX_FOTOS == 4 and cartao_movimento.FOTO_LISTA < cartao_movimento.FOTO
 
@@ -94,12 +97,17 @@ def test_collaborator_name_never_carries_the_registration_number():
 
 
 def test_title_color_by_kind(app):
+    from galint_flask.services import cartao_saida
+
     devolucao = _imagem({"tipo": "devolucao", "grupos": [{"pessoa": "NILTON", "itens": [{"descricao": "ESCADA", "quantidade": "1", "ferramenta": True}]}]})
     ferramenta = _imagem({"tipo": "saida", "grupos": [{"pessoa": "NILTON", "itens": [{"descricao": "ESCADA", "quantidade": "1", "ferramenta": True}]}]})
     saida = _imagem(_saida(1))
     assert devolucao.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
-    assert ferramenta.getpixel((5, 5)) == cartao_movimento.CORES["ferramenta"]
-    assert saida.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
+    # Saída (22/12/2026): cabeçalho branco com o título colorido (verde na saída, âmbar só com ferramentas).
+    titulo = (0, 0, saida.width, cartao_saida.px(90))
+    assert saida.getpixel((5, 5)) == cartao_saida.BRANCO and ferramenta.getpixel((5, 5)) == cartao_saida.BRANCO
+    assert saida.crop(titulo).getcolors(1 << 20) and any(cor == cartao_saida.TEAL for _, cor in saida.crop(titulo).getcolors(1 << 20))
+    assert any(cor == cartao_saida.AMBAR for _, cor in ferramenta.crop(titulo).getcolors(1 << 20))
     with pytest.raises(ValueError):
         cartao_movimento.desenhar({"tipo": "saida", "grupos": []})
 
@@ -134,9 +142,9 @@ def test_setor_do_colaborador_aparece_no_lugar_do_rotulo(app):
     assert setor == "ELETRICISTA"
     _, setor_sem = cartao_movimento._dados_pessoa({"pessoa": "FULANO DESCONHECIDO"})
     assert setor_sem == ""
-    card = _imagem({"tipo": "saida", "grupos": [{"pessoa": "RAIMUNDO", "matricula": "4050821808442",
+    card = _imagem({"tipo": "devolucao", "grupos": [{"pessoa": "RAIMUNDO", "matricula": "4050821808442",
                    "itens": [{"codigo": "P1", "descricao": "CONECTOR WAGO 413", "quantidade": "10 UNIDADES"}]}]})
-    assert card.width == cartao_movimento.LARGURA and card.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
+    assert card.width == cartao_movimento.LARGURA and card.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
 
 
 def test_lista_de_custodia_em_imagem(app):
@@ -232,6 +240,12 @@ def test_imagem_mostra_as_nfs_e_a_chave_de_acesso_do_item(app, monkeypatch):
         textos = _textos_desenhados(monkeypatch, {"tipo": tipo, "quando": "15/12/2026 às 16:18", "grupos": [
             {"pessoa": "JÚLIO CESAR", "local": "ELEVADOR BLOCO 9",
              "itens": [{"codigo": "P1", "descricao": "INTERFONE TDMI 300", "quantidade": "1 UNIDADE"}]}]})
+        if tipo == "saida":
+            # 22/12/2026, cartão com os valores: "não remova as nf e chave de acessos das imagens, ok?". No card do
+            # item a NF vai numa linha e a chave embaixo do rótulo, em grupos de 4.
+            assert "NF 127986, 621600" in textos, textos
+            assert "CHAVE DE ACESSO" in textos and any(texto.startswith("7606 3496") for texto in textos), textos
+            continue
         assert any("NFS: 127986, 621600" in texto for texto in textos), (tipo, textos)
         # a chave vai em grupos de 4, como no DANFE: corrida ela passava da largura da coluna
         assert any(texto.startswith("CHAVE DE ACESSO: 7606 3496") for texto in textos), (tipo, textos)
@@ -254,8 +268,8 @@ def test_muitos_colaboradores_viram_duas_colunas(app):
     """14/12/2026: "quando tem mais de 4 colaboradores e muitos itens, a imagem perde muita qualidade". Muitos
     colaboradores passam a 2 colunas: a imagem fica mais larga (não uma coluna só) e bem mais baixa, para o WhatsApp
     não precisar espremer. Com 1 colaborador segue em 1 coluna, igual a antes."""
-    def card(nc, ni):
-        return {"tipo": "saida", "quando": "14/12/2026", "grupos": [
+    def card(nc, ni):  # a devolução segue com este desenho (a saída tem o seu desde 22/12/2026)
+        return {"tipo": "devolucao", "quando": "14/12/2026", "grupos": [
             {"pessoa": f"PESSOA {c}", "itens": [{"descricao": f"ITEM {i}", "quantidade": f"{i + 1}"} for i in range(ni)]}
             for c in range(nc)]}
 
@@ -265,6 +279,6 @@ def test_muitos_colaboradores_viram_duas_colunas(app):
     assert muitos.width > cartao_movimento.LARGURA   # muitos colaboradores: 2 colunas (mais largo)
     assert muitos.height < poucos.height * 4         # 2 colunas deixam o cartão bem mais baixo que empilhar tudo
     # o cabeçalho (faixa colorida) ocupa a largura toda das duas colunas
-    assert muitos.getpixel((5, 5)) == cartao_movimento.CORES["saida"]
-    assert muitos.getpixel((muitos.width - 5, 5)) == cartao_movimento.CORES["saida"]
+    assert muitos.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
+    assert muitos.getpixel((muitos.width - 5, 5)) == cartao_movimento.CORES["devolucao"]
 

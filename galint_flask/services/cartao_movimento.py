@@ -205,6 +205,13 @@ def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
     if item is None:
         return {}
     extra: dict[str, Any] = {"marca": item.marca or "", "categoria": item.categoria or ""}
+    try:
+        # Preço na unidade base (22/12/2026, cartão da saída com os valores: services/cartao_saida.py).
+        from .valor_local import preco_unitario
+
+        extra["preco"] = preco_unitario(item)
+    except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o preço
+        logger.exception("Cartão: preço de %s", codigo)
     foto = str(item.foto_path or "").strip().lstrip("/")
     if foto.lower().startswith("static/"):
         foto = foto[len("static/"):]
@@ -243,6 +250,7 @@ def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
         if embalagem and fator > 1 and not ignore_packaging_metadata_for_stock(item):
             unidade = OperationVisualPayloadService._resolve_withdrawal_balance_unit(item)
             extra["embalagem"] = embalagem
+            extra["fator"] = fator
             extra["em_base"] = lambda n: OperationVisualPayloadService._format_value_with_unit(n * fator, unidade, item=item) or ""
     except Exception:  # noqa: BLE001
         logger.exception("Cartão: embalagem de %s", codigo)
@@ -425,10 +433,19 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     # recebeu o material. O saldo que chegar no pedido também é descartado, venha de onde vier.
     com_saldo = tipo == "devolucao"
     for item in todos:
+        # Só o servidor diz a foto, o preço e a embalagem (22/12/2026): um "foto" mandado no pedido abria qualquer
+        # arquivo do computador dentro do cartão quando o código não existia no cadastro.
+        for chave in ("foto", "preco", "fator", "embalagem", "em_base", "nfs", "chave_acesso"):
+            item.pop(chave, None)
         item.update({chave: valor for chave, valor in _dados_do_item(str(item.get("codigo") or "").strip(), com_saldo=com_saldo).items()
                      if valor not in (None, "")})
         if not com_saldo:
             item.pop("saldo", None)
+    if tipo == "saida" and not dados.get("secoes"):
+        # Saída com os valores em reais, um quadro por local e o gasto do local no dia (22/12/2026).
+        from . import cartao_saida
+
+        return cartao_saida.desenhar(dados, grupos)
     if tipo == "lista":
         # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída (ou a pedida), e cada item traz o
         # seu "detalhe".
