@@ -601,7 +601,6 @@
 
 <%block name="page_header">
     <h2><i class="bi bi-tools me-2"></i>Retirada de Ferramentas</h2>
-    <p>Registre retiradas com o novo padrão visual dark, preservando o fluxo especial de custódia temporária.</p>
     <div class="page-header-actions">
         <a class="btn-mirror-screen" data-mirror-screen="1" href="${url_for('movements.painel_espelho_page')}" target="_blank" rel="noopener">
             <span class="btn-mirror-screen-icon"><img src="${url_for('static', filename='img/galint-icon.png')}" alt="GALINT"></span>
@@ -679,7 +678,6 @@
                     <i class="bi bi-tools"></i>
                     <div>
                         <strong>Nenhuma ferramenta em foco</strong>
-                        <div class="operation-preview-note">Selecione ou adicione uma ferramenta para exibir foto, quantidade e contexto da retirada.</div>
                     </div>
                 </div>
             </div>
@@ -1062,7 +1060,7 @@ ${parent.scripts()}
                     '<span class="operation-preview-eyebrow"><i class="bi bi-display"></i> Painel operacional</span>' +
                     '<div class="operation-preview-placeholder">' +
                         '<i class="bi bi-tools"></i>' +
-                        '<div><strong>Nenhuma ferramenta em foco</strong><div class="operation-preview-note">Selecione ou adicione uma ferramenta para exibir foto, quantidade e contexto da retirada.</div></div>' +
+                        '<div><strong>Nenhuma ferramenta em foco</strong></div>' +
                     '</div>' +
                 '</div>';
             if (shouldPublish) {

@@ -14,7 +14,6 @@
 
 <%block name="page_header">
     <h2><i class="bi bi-box-arrow-right me-2"></i>Registro de Saída</h2>
-    <p>Adicione materiais comuns ou ferramentas à lista e registre a saída em lote, mantendo o fluxo centralizado de lançamentos.</p>
     <div class="page-header-actions">
         <a class="btn-mirror-screen" data-mirror-screen="1" href="${url_for('movements.painel_espelho_page')}" target="_blank" rel="noopener">
             <span class="btn-mirror-screen-icon"><img src="${url_for('static', filename='img/galint-icon.png')}" alt="GALINT"></span>
@@ -35,16 +34,11 @@
         <i class="bi bi-arrow-counterclockwise"></i>
         <div class="draft-restore-banner-text" id="draft-restore-banner-text">
             <strong>Lista recuperada</strong>
-            <span id="draft-restore-banner-detail">Retomamos a lista da sessão anterior.</span>
+            <span id="draft-restore-banner-detail"></span>
         </div>
         <button class="btn-draft-discard" type="button" id="btn-descartar-rascunho">
             <i class="bi bi-trash me-1"></i>Descartar lista recuperada
         </button>
-    </div>
-
-    <div class="alert-info-custom">
-        <i class="bi bi-info-circle me-2"></i>
-        <strong>Dica:</strong> Esta tela também aceita ferramentas disponíveis. Quando o item for ferramenta, a custódia é aberta automaticamente no registro da saída. A lista em preparação é salva neste computador e volta sozinha se a página fechar sem querer.
     </div>
 
     <div class="input-card">
@@ -71,7 +65,7 @@
             <div class="col-md-3">
                 <label class="form-label"><i class="bi bi-hash me-1"></i>Quantidade</label>
                 <input class="form-control" type="number" id="input-quantidade" value="1" min="1" step="1" inputmode="decimal">
-                <div class="form-text text-muted small" id="input-quantidade-helper">Somente números inteiros neste item.</div>
+                <div class="form-text text-muted small" id="input-quantidade-helper"></div>
             </div>
             <div class="col-md-3 d-flex align-items-end">
                 <button class="btn btn-add-item w-100" type="button" id="btn-adicionar">
@@ -93,7 +87,6 @@
                 <i class="bi bi-card-image"></i>
                 <div>
                     <strong>Nenhum item em foco</strong>
-                    <div class="operation-preview-note">Selecione ou adicione um item para ver foto, quantidade e contexto da saida.</div>
                 </div>
             </div>
         </div>
@@ -152,10 +145,6 @@
         <button class="btn btn-register" type="button" id="btn-registrar" disabled>
             <i class="bi bi-check-circle me-2"></i>Registrar Saída
         </button>
-        <div class="draft-autosave-status" id="draft-autosave-status">
-            <i class="bi bi-cloud-check"></i>
-            <span id="draft-autosave-status-text">Salvamento automático ativo: a lista é guardada neste computador a cada 60 segundos.</span>
-        </div>
     </div>
     </div>
 </div>
@@ -171,7 +160,7 @@
                 <label class="form-label" for="alterar-colaborador-busca">Busque por nome ou matrícula</label>
                 <input class="form-control" id="alterar-colaborador-busca" autocomplete="off" placeholder="Digite o nome ou matrícula">
                 <div class="alterar-colaborador-resultados mt-2" id="alterar-colaborador-resultados" role="listbox" aria-label="Colaboradores encontrados"></div>
-                <div class="form-text" id="alterar-colaborador-status">Selecione o colaborador para atualizar todos os itens deste grupo.</div>
+                <div class="form-text" id="alterar-colaborador-status"></div>
             </div>
         </div>
     </div>
@@ -367,8 +356,6 @@ ${parent.scripts()}
     const draftBanner = document.getElementById('draft-restore-banner');
     const draftBannerDetail = document.getElementById('draft-restore-banner-detail');
     const btnDescartarRascunho = document.getElementById('btn-descartar-rascunho');
-    const draftAutoSaveStatus = document.getElementById('draft-autosave-status');
-    const draftAutoSaveStatusText = document.getElementById('draft-autosave-status-text');
     let draftRestoreRunning = false;
     let draftPersistDisabled = false;
     let draftPersistTimer = null;
@@ -418,24 +405,8 @@ ${parent.scripts()}
         }
     }
 
-    function updateAutoSaveStatus(savedAt, mensagemAlternativa) {
-        if (!draftAutoSaveStatus || !draftAutoSaveStatusText) {
-            return;
-        }
-        if (mensagemAlternativa) {
-            draftAutoSaveStatus.classList.remove('is-saved');
-            draftAutoSaveStatusText.textContent = mensagemAlternativa;
-            return;
-        }
-        if (!savedAt) {
-            draftAutoSaveStatus.classList.remove('is-saved');
-            draftAutoSaveStatusText.textContent = 'Salvamento automático ativo: a lista é guardada neste computador a cada 60 segundos.';
-            return;
-        }
-        const hora = savedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        draftAutoSaveStatus.classList.add('is-saved');
-        draftAutoSaveStatusText.textContent = 'Lista salva automaticamente às ' + hora + '. Se a tela fechar, ela volta do jeito que está.';
-    }
+    // Verbosidade zero (22/12/2026): o aviso "Salvamento automático ativo..." saiu da tela; a lista segue guardada.
+    function updateAutoSaveStatus() {}
 
     function runDraftAutoSave() {
         if (draftPersistDisabled || draftRestoreRunning) {
@@ -522,16 +493,16 @@ ${parent.scripts()}
         const horaTexto = Number.isFinite(savedAtMs)
             ? new Date(savedAtMs).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
             : '';
-        const itemTexto = totalItens === 1 ? '1 item' : totalItens + ' itens';
-        const grupoTexto = totalGrupos === 1 ? '1 colaborador' : totalGrupos + ' colaboradores';
-        let detalhe = totalItens > 0
-            ? 'Retomamos ' + itemTexto + ' de ' + grupoTexto + ' da sessão anterior.'
-            : 'Retomamos os dados preenchidos na sessão anterior.';
-        if (horaTexto) {
-            detalhe += ' Salvo em ' + horaTexto + '.';
+        // Verbosidade zero (22/12/2026): só os números, sem frase explicativa.
+        const partes = [];
+        if (totalItens > 0) {
+            partes.push(totalItens === 1 ? '1 ITEM' : totalItens + ' ITENS');
+            partes.push(totalGrupos === 1 ? '1 COLABORADOR' : totalGrupos + ' COLABORADORES');
         }
-        detalhe += ' Confira os saldos e registre normalmente.';
-        draftBannerDetail.textContent = detalhe;
+        if (horaTexto) {
+            partes.push(horaTexto);
+        }
+        draftBannerDetail.textContent = partes.join(' · ');
         draftBanner.style.display = 'flex';
     }
 
@@ -766,11 +737,7 @@ ${parent.scripts()}
             inputQuantidade.step = '0.01';
             inputQuantidade.placeholder = 'Ex.: 2,5';
             if (inputQuantidadeHelper) {
-                let helperText = 'Saída fracionada disponível: informe em ' + getFractionUnitLabel(fractionUnitCode) + '.';
-                if (fractionUnitCode === 'metro') {
-                    helperText += ' Para rolos, centímetros continuam disponíveis no modal.';
-                }
-                inputQuantidadeHelper.textContent = helperText;
+                inputQuantidadeHelper.textContent = getFractionUnitLabel(fractionUnitCode).toUpperCase();
             }
             return;
         }
@@ -779,7 +746,7 @@ ${parent.scripts()}
         inputQuantidade.step = '1';
         inputQuantidade.placeholder = '';
         if (inputQuantidadeHelper) {
-            inputQuantidadeHelper.textContent = 'Somente números inteiros neste item.';
+            inputQuantidadeHelper.textContent = '';
         }
     }
 
@@ -1489,7 +1456,7 @@ ${parent.scripts()}
                     '<span class="operation-preview-eyebrow"><i class="bi bi-display"></i> Painel operacional</span>' +
                     '<div class="operation-preview-placeholder">' +
                         '<i class="bi bi-card-image"></i>' +
-                        '<div><strong>Nenhum item em foco</strong><div class="operation-preview-note">Selecione ou adicione um item para ver foto, quantidade e contexto da saida.</div></div>' +
+                        '<div><strong>Nenhum item em foco</strong></div>' +
                     '</div>' +
                 '</div>';
             if (shouldPublish) {
@@ -2861,7 +2828,7 @@ ${parent.scripts()}
         }
         groupIdBeingEdited = groupId;
         inputAlterarColaborador.value = '';
-        statusAlterarColaborador.textContent = 'Selecione o colaborador para atualizar todos os itens deste grupo.';
+        statusAlterarColaborador.textContent = '';
         renderCollaboratorChoices('');
         modalAlterarColaborador.show();
         window.setTimeout(() => inputAlterarColaborador.focus(), 150);

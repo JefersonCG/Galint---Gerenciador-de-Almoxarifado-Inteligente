@@ -83,13 +83,6 @@
         outline-offset: 3px;
     }
 
-    .saida-mode-description {
-        margin: 0.45rem 0 0;
-        color: var(--skin-muted, #475569);
-        text-align: center;
-        font-size: 0.88rem;
-    }
-
     .saida-form-panel {
         position: relative;
         min-height: 320px;
@@ -181,7 +174,6 @@
                     <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>Devoluções
                 </button>
             </div>
-            <p class="saida-mode-description" id="saida-mode-description" aria-live="polite"></p>
         </section>
 
         <%doc>
@@ -213,15 +205,10 @@
         const track = document.getElementById('saida-mode-track');
         const panel = document.getElementById('saida-form-panel');
         const loading = document.getElementById('saida-form-loading');
-        const description = document.getElementById('saida-mode-description');
         const buttons = Array.from(track.querySelectorAll('[data-mode]'));
         const frames = Array.from(panel.querySelectorAll('iframe[data-mode]'));
-        const labels = {
-            materiais: 'Materiais comuns e ferramentas disponíveis, em uma lista de retirada.',
-            ferramentas: 'Retirada especial de ferramentas com controle de custódia.',
-            fracionados: 'Retirada de itens fracionados com informação de peso ou volume.',
-            devolucoes: 'Registro de materiais e itens devolvidos ao estoque.'
-        };
+        // Verbosidade zero (22/12/2026): as abas não levam mais frase explicativa embaixo; só a lista das que existem.
+        const labels = { materiais: true, ferramentas: true, fracionados: true, devolucoes: true };
         let activeMode = null;
         const frameStylesBeforeModal = new WeakMap();
         const enderecoDaEntrada = panel.dataset.entrada || '/auth/login';
@@ -445,7 +432,6 @@
             frames.forEach(function (item) {
                 item.hidden = item !== frame;
             });
-            description.textContent = labels[mode];
 
             const loaded = frame.dataset.loaded === 'true';
             panel.setAttribute('aria-busy', String(!loaded));

@@ -466,7 +466,6 @@
 
 <%block name="page_header">
     <h2><i class="bi bi-droplet-half me-2"></i>Registro de Saída Fracionada</h2>
-    <p>Insira a quantidade pesada com o novo container dark, mantendo o fluxo específico para itens líquidos e fracionados.</p>
     <div class="page-header-actions">
         <a class="btn-mirror-screen" data-mirror-screen="1" href="${url_for('movements.painel_espelho_page')}" target="_blank" rel="noopener">
             <span class="btn-mirror-screen-icon"><img src="${url_for('static', filename='img/galint-icon.png')}" alt="GALINT"></span>
@@ -482,11 +481,6 @@
 <%block name="content">
 <div class="saida-container">
     <div class="saida-shell">
-
-    <div class="info-strip" role="alert">
-        <i class="bi bi-info-circle me-2"></i>
-        <strong>Dica:</strong> Use esta tela quando a retirada depender da pesagem real, em kg ou litro.
-    </div>
 
     <div class="input-card">
         <div class="row g-3">
@@ -544,7 +538,6 @@
                 <i class="bi bi-droplet-half"></i>
                 <div>
                     <strong>Nenhum item fracionado em foco</strong>
-                    <div class="operation-preview-note">Selecione um item para exibir foto, saldo total e contexto da retirada fracionada.</div>
                 </div>
             </div>
         </div>
@@ -1144,7 +1137,7 @@ ${parent.scripts()}
                     '<span class="operation-preview-eyebrow"><i class="bi bi-display"></i> Painel operacional</span>' +
                     '<div class="operation-preview-placeholder">' +
                         '<i class="bi bi-droplet-half"></i>' +
-                        '<div><strong>Nenhum item fracionado em foco</strong><div class="operation-preview-note">Selecione um item para exibir foto, saldo total e contexto da retirada fracionada.</div></div>' +
+                        '<div><strong>Nenhum item fracionado em foco</strong></div>' +
                     '</div>' +
                 '</div>';
             if (shouldPublish) {

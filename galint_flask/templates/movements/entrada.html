@@ -772,18 +772,12 @@
 <div class="container-fluid return-page-shell" style="max-width: 900px;">
     <div class="page-header">
         <h2><i class="bi bi-arrow-return-left me-2"></i>Registro de Devolução</h2>
-        <p>Adicione itens à lista e registre a devolução de uma só vez</p>
         <div class="page-header-actions">
             <a class="btn-mirror-screen" data-mirror-screen="1" href="{{ url_for('movements.painel_espelho_page') }}" target="_blank" rel="noopener">
                 <span class="btn-mirror-screen-icon"><img src="{{ url_for('static', filename='img/galint-icon.png') }}" alt="GALINT"></span>
                 <span class="btn-mirror-screen-label">Painel de Visualização</span>
             </a>
         </div>
-    </div>
-    
-    <div class="alert-info-custom">
-        <i class="bi bi-info-circle me-2"></i>
-        <strong>Dica:</strong> Leia o item, confira quem foi o último a retirar e informe apenas quem está devolvendo agora.
     </div>
     
     <div class="input-card" id="form-devolucao" autocomplete="off">
@@ -856,7 +850,6 @@
                 <i class="bi bi-card-image"></i>
                 <div>
                     <strong>Nenhum item em foco</strong>
-                    <div class="operation-preview-note">Selecione ou adicione um item para ver foto e contexto da devolução.</div>
                 </div>
             </div>
         </div>
@@ -1618,7 +1611,7 @@
                     '<span class="operation-preview-eyebrow"><i class="bi bi-display"></i> Painel operacional</span>' +
                     '<div class="operation-preview-placeholder">' +
                         '<i class="bi bi-card-image"></i>' +
-                        '<div><strong>Nenhum item em foco</strong><div class="operation-preview-note">Selecione ou adicione um item para ver foto e contexto da devolução.</div></div>' +
+                        '<div><strong>Nenhum item em foco</strong></div>' +
                     '</div>' +
                 '</div>';
             if (shouldPublish) {
