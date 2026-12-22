@@ -291,9 +291,10 @@ def custodia_imagem():
 def custodia_diaria_imagem():
     """Custódia diária em imagem para o WhatsApp, do botão do painel "Ferramentas em Custódia" do Dashboard (18/12/2026,
     pedido do usuário: "um botão de compartilhamento das ferramentas em custódia diária. tantos a devolvidas como as não
-    devolvidas (em atraso) em uma imagem igual aos de retiradas"). NÃO DEVOLVIDAS e DEVOLVIDAS HOJE no desenho das
-    retiradas. Vai como imagem (não download): a página guarda o arquivo e o entrega ao compartilhar. Sem valores, então
-    não é só de admin."""
+    devolvidas (em atraso) em uma imagem igual aos de retiradas"). NÃO DEVOLVIDAS e DEVOLVIDAS HOJE no cartão padrão das
+    retiradas, com os valores desde 22/12/2026 ("aplique a mesma coisa na imagem das ferramentas de custódia diária"),
+    como o cartão da retirada que qualquer um compartilha pelo app. Vai como imagem (não download): a página guarda o
+    arquivo e o entrega ao compartilhar."""
     from ..services import cartao_movimento, custodia_ferramentas
 
     agora = TimeService.now_db()

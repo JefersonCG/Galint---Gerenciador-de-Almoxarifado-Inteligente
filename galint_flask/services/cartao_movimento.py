@@ -515,6 +515,12 @@ def desenhar(dados: dict[str, Any]) -> bytes:
         from . import cartao_padrao
 
         return cartao_padrao.desenhar(dados, grupos, tipo)
+    if tipo == "lista" and dados.get("padrao") and dados.get("secoes"):
+        # Custódia diária no mesmo padrão (22/12/2026, "aplique a mesma coisa na imagem das ferramentas de custódia
+        # diária"): um quadro por seção, com os avatares e os valores.
+        from . import cartao_padrao
+
+        return cartao_padrao.desenhar_secoes(dados, secoes)
     if tipo == "lista":
         # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída (ou a pedida), e cada item traz o
         # seu "detalhe".

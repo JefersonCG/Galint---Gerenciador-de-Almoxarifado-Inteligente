@@ -771,7 +771,8 @@ def dados_imagem_diaria(
     Custódia" do Dashboard: "preciso que coloque um botão de compartilhamento das ferramentas em custódia diária. tantos
     a devolvidas como as não devolvidas (em atraso) em uma imagem igual aos de retiradas".
 
-    Duas seções no desenho das retiradas (cartao_movimento, tipo "lista"), um bloco por colaborador em cada uma:
+    Duas seções no cartão padrão das retiradas (cartao_padrao.desenhar_secoes, desde 22/12/2026 com os valores), um
+    bloco por colaborador em cada uma:
     - NÃO DEVOLVIDAS: toda diária ainda em posse (as mesmas do painel), com há quanto tempo; "EM ATRASO" onde o painel
       mostra pendência (mais de ATRASO_DIAS dias, a regra da ficha), para a imagem não contradizer o painel;
     - DEVOLVIDAS HOJE: as diárias que voltaram hoje (também as que voltaram para reparo).
@@ -801,6 +802,7 @@ def dados_imagem_diaria(
             "codigo": c.codigo,
             "descricao": c.descricao,
             "quantidade": quantidade,
+            "quantidade_base": float(c.quantidade or 1),  # a conta do valor ("2 × R$ 33,22"); o texto diz o tempo
             "ferramenta": True,
             "detalhe": " · ".join(parte for parte in detalhe if parte),
         }
@@ -843,8 +845,11 @@ def dados_imagem_diaria(
         secoes.append({"titulo": "NÃO DEVOLVIDAS", "cor": "atraso", "grupos": nao_devolvidas})
     if devolvidas:
         secoes.append({"titulo": "DEVOLVIDAS HOJE", "cor": "devolucao", "grupos": devolvidas})
+    # 22/12/2026, "aplique a mesma coisa na imagem das ferramentas de custódia diária": o cartão padrão da retirada e da
+    # devolução (cartao_padrao.desenhar_secoes), com avatares, fotos, NFs, chave e o valor de cada ferramenta.
     return {
         "tipo": "lista",
+        "padrao": True,
         "titulo": "CUSTÓDIA DIÁRIA",
         "cor": "ferramenta",
         "secoes": secoes,

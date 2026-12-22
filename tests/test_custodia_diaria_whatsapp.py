@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 from flask import Flask
 from flask_login import LoginManager
-from PIL import Image
+from PIL import Image, ImageDraw
 from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.exc import CompileError
 from sqlalchemy.ext.compiler import compiles
@@ -79,7 +79,7 @@ def _custodias():
 def test_nao_devolvidas_e_devolvidas_hoje_em_duas_secoes():
     dados = cf.dados_imagem_diaria(_custodias(), agora=AGORA, registrado_por="JEFERSON DOS SANTOS")
 
-    assert (dados["tipo"], dados["titulo"], dados["cor"]) == ("lista", "CUSTÓDIA DIÁRIA", "ferramenta")
+    assert (dados["tipo"], dados["titulo"], dados["cor"], dados["padrao"]) == ("lista", "CUSTÓDIA DIÁRIA", "ferramenta", True)
     assert [(s["titulo"], s["cor"]) for s in dados["secoes"]] == [("NÃO DEVOLVIDAS", "atraso"), ("DEVOLVIDAS HOJE", "devolucao")]
     assert (dados["quando"], dados["registrado_por"]) == ("18/12/2026 ÀS 17:00", "JEFERSON DOS SANTOS")
 
@@ -93,6 +93,7 @@ def test_nao_devolvidas_e_devolvidas_hoje_em_duas_secoes():
     assert abertas["BETO"][0]["quantidade"] == "HOJE"
     assert abertas["BETO"][0]["detalhe"] == "RETIRADA ÀS 15:44"  # "Não informado" não aparece
     assert abertas["CARLA"][0]["quantidade"] == "2 UN · 3 DIAS"
+    assert abertas["CARLA"][0]["quantidade_base"] == 2.0  # a conta do valor (22/12/2026)
     assert abertas["DANI"][0]["quantidade"] == "DESDE ONTEM"
     assert all(i["ferramenta"] is True and i["codigo"].startswith("C") for itens in abertas.values() for i in itens)
 
@@ -158,13 +159,41 @@ def _linhas_da_cor(imagem: Image.Image, cor) -> list[int]:
 
 
 def test_cada_secao_tem_a_sua_faixa_colorida(app):
+    """22/12/2026, "aplique a mesma coisa na imagem das ferramentas de custódia diária": o cartão padrão, com o
+    cabeçalho branco e o título na cor de ferramenta; cada seção num quadro com a faixa na cor dela."""
+    from galint_flask.services import cartao_padrao
+
     imagem = _png(cartao_movimento.desenhar(cf.dados_imagem_diaria(_custodias(), agora=AGORA)))
-    topo = 118 + 26
-    vermelhas = _linhas_da_cor(imagem, cartao_movimento.CORES["atraso"])
-    verdes = _linhas_da_cor(imagem, cartao_movimento.CORES["devolucao"])
-    assert imagem.getpixel((5, 5)) == cartao_movimento.CORES["ferramenta"]  # o título na cor de ferramenta
-    assert vermelhas and vermelhas[0] <= topo + 14 and len(vermelhas) >= cartao_movimento.BANDA - 30
-    assert verdes and verdes[0] > vermelhas[-1] and len(verdes) >= cartao_movimento.BANDA - 30
+    x = cartao_padrao.MARGEM + 40  # dentro da faixa, depois do canto arredondado e antes do texto
+    vermelhas = [y for y in range(imagem.height) if imagem.getpixel((x, y)) == cartao_movimento.CORES["atraso"]]
+    verdes = [y for y in range(imagem.height) if imagem.getpixel((x, y)) == cartao_movimento.CORES["devolucao"]]
+    assert imagem.getpixel((5, 5)) == cartao_padrao.BRANCO
+    assert any(c == cartao_padrao.AMBAR for _, c in imagem.crop((0, 0, imagem.width, 110)).getcolors(1 << 20))
+    assert len(vermelhas) >= 60 and len(verdes) >= 60 and verdes[0] > vermelhas[-1]
+
+
+def test_custodia_diaria_com_os_valores_nfs_e_o_total(app, monkeypatch):
+    from galint_flask.models import Item
+    from galint_flask.services import stock_count_service
+
+    for indice, (codigo, preco) in enumerate((("C1", 100.0), ("C4", 25.5), ("C6", 300.0)), start=1):
+        db.session.add(Item(codigo_item=codigo, descricao=f"FERRAMENTA {indice}", setor="ALMOX", categoria="Ferramentas",
+                            unidade="Unidade", preco_compra_unitario=preco))
+    db.session.commit()
+    monkeypatch.setattr(stock_count_service, "ultimas_entradas", lambda codigo, **k: [
+        {"numero": "28498", "chave_acesso": "33251207463954000104550010000284981123456789"}])
+    vistos: list[str] = []
+    original = ImageDraw.ImageDraw.text
+    monkeypatch.setattr(ImageDraw.ImageDraw, "text", lambda self, xy, text, *a, **k: vistos.append(str(text)) or original(self, xy, text, *a, **k))
+    cartao_movimento.desenhar(cf.dados_imagem_diaria(_custodias(), agora=AGORA, registrado_por="JEFERSON"))
+    assert "CUSTÓDIA DIÁRIA" in vistos and "NÃO DEVOLVIDAS" in vistos and "DEVOLVIDAS HOJE" in vistos
+    assert "R$ 100,00" in vistos and "1 × R$ 100,00" in vistos  # ARCO DE SERRA da ANA
+    assert "R$ 51,00" in vistos and "2 × R$ 25,50" in vistos  # 2 ENXADAS da CARLA
+    assert "R$ 151,00" in vistos and "EM FERRAMENTAS" in vistos  # o valor da seção NÃO DEVOLVIDAS
+    assert "87 DIAS · EM ATRASO" in vistos and "RETIRADA EM 22/09/2026 ÀS 09:00 · BLOCO 1" in vistos
+    assert "NFS: 28498" in vistos and any(t.startswith("CHAVE DE ACESSO: 3325 1207") for t in vistos)
+    assert "DEVOLVIDAS HOJE R$ 300,00" in vistos  # a outra seção em pílula; o total é o das não devolvidas
+    assert "4 COLABORADORES · 7 FERRAMENTAS" in vistos and "POR JEFERSON" in vistos
 
 
 def test_sem_secoes_o_cartao_sai_igual_a_antes(app):

@@ -245,6 +245,7 @@ def _preparar_item(item: dict[str, Any], tipo: str, matricula: str, ate: datetim
         "preco": preco,
         "ferramenta": ferramenta,
         "custodia": base._maiusculo(item.get("custodia")),
+        "detalhe": base._maiusculo(item.get("detalhe")),
         "meta": meta,
         "nfs": nfs,
         "chave": base._chave_legivel(item.get("chave_acesso")),
@@ -503,6 +504,10 @@ def _desenhar_item(tela: Image.Image, item: dict[str, Any], x0: int, y0: int, la
         for linha in _linhas(draw, item["qtd"], f["qtd"], util(), 2):
             draw.text((tx, y + 2), linha, font=f["qtd"], fill=cor_qtd)
             y += _alt(f["qtd"], 1.25)
+    if item["detalhe"]:
+        for linha in _linhas(draw, item["detalhe"], f["extra"], util(), 2):
+            draw.text((tx, y + 2), linha, font=f["extra"], fill=CINZA)
+            y += _alt(f["extra"], 1.3)
     if item["partes"]:
         y = max(y + 6, y0 + alt_valor + 8)
         y = _desenhar_chips(tela, item["partes"], tx, y, cheio, f) + 4
@@ -525,7 +530,11 @@ def _desenhar_item(tela: Image.Image, item: dict[str, Any], x0: int, y0: int, la
 # ---------------------------------------------------------------- quadro do local
 
 
-def _desenhar_quadro(secao: dict[str, Any], largura: int, grande: bool, cor, cor_qtd, hoje: float | None) -> Image.Image:
+def _desenhar_quadro(secao: dict[str, Any], largura: int, grande: bool, cor, cor_qtd, hoje: float | None,
+                     rotulo_valor: str = "EM MATERIAIS HOJE", cor_ferramenta=AMBAR) -> Image.Image:
+    """Um quadro: a faixa colorida (rótulo pequeno, o título e o valor à direita) e as pessoas com os itens. Na
+    retirada e na devolução a faixa é "NO LOCAL <local>" e "R$ X EM MATERIAIS HOJE"; na custódia diária, o título da
+    seção ("NÃO DEVOLVIDAS") e "R$ X EM FERRAMENTAS"."""
     lado = FOTO if grande else FOTO_LISTA
     estimativa = 260 + sum(AVATAR + 80 + len(p["itens"]) * (lado + 520) for p in secao["pessoas"])
     tela = Image.new("RGB", (largura, estimativa), BRANCO)
@@ -540,23 +549,25 @@ def _desenhar_quadro(secao: dict[str, Any], largura: int, grande: bool, cor, cor
         f_hoje = _fonte(40, "black")
         f_hoje_rotulo = _fonte(19, "bold")
         tem_hoje = hoje is not None
+        rotulo_pequeno = secao.get("rotulo", "NO LOCAL")
         largura_direita = max(int(draw.textlength(_reais(hoje), font=f_hoje)),
-                              int(draw.textlength("EM MATERIAIS HOJE", font=f_hoje_rotulo))) if tem_hoje else 0
+                              int(draw.textlength(rotulo_valor, font=f_hoje_rotulo))) if tem_hoje else 0
         linhas_local = _linhas(draw, secao["local"], f_local, util - (largura_direita + 24 if tem_hoje else 0), 2)
-        alt_esquerda = _alt(f_no_local) + len(linhas_local) * _alt(f_local, 1.1)
+        alt_esquerda = (_alt(f_no_local) if rotulo_pequeno else 0) + len(linhas_local) * _alt(f_local, 1.1)
         alt_direita = (_alt(f_hoje) + _alt(f_hoje_rotulo)) if tem_hoje else 0
         alt_faixa = 2 * 20 + max(alt_esquerda, alt_direita)
         draw.rectangle((0, 0, largura, alt_faixa), fill=cor)
         ty = (alt_faixa - alt_esquerda) // 2
-        draw.text((PAD, ty), "NO LOCAL", font=f_no_local, fill=(226, 240, 238))
-        ty += _alt(f_no_local)
+        if rotulo_pequeno:
+            draw.text((PAD, ty), rotulo_pequeno, font=f_no_local, fill=(226, 240, 238))
+            ty += _alt(f_no_local)
         for linha in linhas_local:
             draw.text((PAD, ty), linha, font=f_local, fill=BRANCO)
             ty += _alt(f_local, 1.1)
         if tem_hoje:
             ty = (alt_faixa - alt_direita) // 2
             draw.text((largura - PAD, ty), _reais(hoje), font=f_hoje, fill=AMARELO_VIVO, anchor="ra")
-            draw.text((largura - PAD, ty + _alt(f_hoje)), "EM MATERIAIS HOJE", font=f_hoje_rotulo, fill=(236, 244, 243), anchor="ra")
+            draw.text((largura - PAD, ty + _alt(f_hoje)), rotulo_valor, font=f_hoje_rotulo, fill=(236, 244, 243), anchor="ra")
         y = alt_faixa
     y += 22
 
@@ -593,7 +604,7 @@ def _desenhar_quadro(secao: dict[str, Any], largura: int, grande: bool, cor, cor
         for indice_item, item in enumerate(pessoa["itens"]):
             if indice_item:
                 draw.line((PAD + lado + 22, y - 10, largura - PAD, y - 10), fill=LINHA, width=2)
-            y = _desenhar_item(tela, item, PAD, y, util, grande, AMBAR if item["ferramenta"] else cor_qtd) + 22
+            y = _desenhar_item(tela, item, PAD, y, util, grande, cor_ferramenta if item["ferramenta"] else cor_qtd) + 22
             draw = ImageDraw.Draw(tela)
     altura = y + 4
     quadro = Image.new("RGB", (largura, altura), FUNDO)
@@ -602,6 +613,13 @@ def _desenhar_quadro(secao: dict[str, Any], largura: int, grande: bool, cor, cor
 
 
 # ---------------------------------------------------------------- cartão inteiro
+
+
+Pilula = tuple[str, tuple[int, int, int], tuple[int, int, int]]  # (texto, fundo, tinta)
+
+
+def _tom_claro(cor, quanto: float = 0.88) -> tuple[int, int, int]:
+    return tuple(int(c * (1 - quanto) + 255 * quanto) for c in cor)  # type: ignore[return-value]
 
 
 def desenhar(dados: dict[str, Any], grupos: list[dict[str, Any]], tipo: str) -> bytes:
@@ -634,6 +652,81 @@ def desenhar(dados: dict[str, Any], grupos: list[dict[str, Any]], tipo: str) -> 
 
     quadros = [_desenhar_quadro(secao, COLUNA, grande, cor, cor, hoje.get(secao["chave"]) if secao["chave"] else None)
                for secao in secoes]
+
+    pessoas = {id(pessoa["grupo"]) for secao in secoes for pessoa in secao["pessoas"] if pessoa["nome"]}
+    partes = [_plural(len(pessoas), "COLABORADOR", "COLABORADORES")] if pessoas else []
+    partes.append(_plural(len(ferramentas), "FERRAMENTA", "FERRAMENTAS") if so_ferramentas else _plural(len(itens), "ITEM", "ITENS"))
+    pilulas: list[Pilula] = []
+    if devolucao:
+        # O total é o que foi retirado; ao lado, quanto voltou e quanto foi usado.
+        devolvido = round(sum(item["devolvido"] for item in itens), 2)
+        usado = round(sum(item["usado"] for item in itens), 2)
+        if devolvido > 0:
+            pilulas.append((f"DEVOLVIDO {_reais(devolvido)}", CHIP_DEVOLVIDO[0], VERDE))
+        if usado > 0:
+            pilulas.append((f"USADO {_reais(usado)}", CHIP_USADO[0], (146, 64, 14)))
+        rotulo_total, valor_total, cor_total = "RETIRADO", _reais(total_materiais + total_ferramentas), AMARELO
+    else:
+        if ferramentas and not so_ferramentas:
+            texto = _plural(len(ferramentas), "FERRAMENTA", "FERRAMENTAS") + (f" · {_reais(total_ferramentas)}" if total_ferramentas else "")
+            pilulas.append((texto, (255, 251, 235), AMBAR))
+        rotulo_total = "EM FERRAMENTAS" if so_ferramentas else "TOTAL EM MATERIAIS"
+        valor_total = _reais(total_ferramentas if so_ferramentas else total_materiais)
+        cor_total = LARANJA if so_ferramentas else AMARELO
+    return _montar(dados, quando, titulo, cor, quadros, " · ".join(partes), pilulas, rotulo_total, valor_total, cor_total)
+
+
+def desenhar_secoes(dados: dict[str, Any], secoes_pedido: list[dict[str, Any]]) -> bytes:
+    """Cartão em seções no padrão único: a custódia diária (22/12/2026).
+
+    Pedido do usuário, depois de aprovar o cartão padrão da retirada e da devolução: "quero que aplique a mesma coisa
+    na imagem das ferramentas de custódia diária". Cada seção (NÃO DEVOLVIDAS, DEVOLVIDAS HOJE) é um quadro com a faixa
+    na cor dela, o título e "R$ X EM FERRAMENTAS"; dentro, cada colaborador com o avatar grande, o setor e o valor
+    dele, e cada ferramenta com a foto, há quanto tempo (ou a hora em que voltou), a retirada e o local, código e
+    marca, NFs, chave de acesso e o valor em etiqueta laranja com a conta. Rodapé: colaboradores e ferramentas, a
+    primeira seção como total e as outras em pílulas.
+
+    `secoes_pedido`: [{"titulo", "cor", "grupos"}] com os grupos já preparados por cartao_movimento.
+    """
+    quando = base._maiusculo(dados.get("quando")) or TimeService.now_local().strftime("%d/%m/%Y ÀS %H:%M")
+    ate = _momento(quando) + timedelta(minutes=2)
+    titulo = base._maiusculo(dados.get("titulo")) or "FERRAMENTAS"
+    cor = base._cor(dados.get("cor"), AMBAR)
+    secoes: list[dict[str, Any]] = []
+    for secao in secoes_pedido:
+        pessoas = []
+        for grupo in secao.get("grupos") or []:
+            itens = [_preparar_item(item, "lista", str(grupo.get("matricula") or ""), ate) for item in grupo["itens"]]
+            valor = round(sum(item["total"] or 0.0 for item in itens), 2)
+            pessoas.append({"grupo": grupo, "nome": grupo.get("pessoa") or "", "rosto": grupo.get("rosto"),
+                            "setor": grupo.get("setor") or "", "itens": itens, "valor": valor, "cor_valor": LARANJA})
+        if not pessoas:
+            continue
+        itens = [item for pessoa in pessoas for item in pessoa["itens"]]
+        secoes.append({
+            "chave": "", "rotulo": "", "local": base._maiusculo(secao.get("titulo")) or titulo,
+            "cor": base._cor(secao.get("cor"), cor), "pessoas": pessoas, "itens": itens,
+            "valor": round(sum(item["total"] or 0.0 for item in itens), 2),
+        })
+    if not secoes:
+        raise ValueError("Nada para desenhar.")
+    itens = [item for secao in secoes for item in secao["itens"]]
+    grande = len(itens) <= MAX_FOTOS
+    quadros = [_desenhar_quadro(secao, COLUNA, grande, secao["cor"], secao["cor"], secao["valor"] or None,
+                                rotulo_valor="EM FERRAMENTAS", cor_ferramenta=secao["cor"]) for secao in secoes]
+    pessoas = {str(pessoa["grupo"].get("matricula") or pessoa["nome"]) for secao in secoes for pessoa in secao["pessoas"]}
+    contagem = " · ".join((_plural(len(pessoas), "COLABORADOR", "COLABORADORES"),
+                           _plural(len(itens), "FERRAMENTA", "FERRAMENTAS")))
+    pilulas: list[Pilula] = [(f"{secao['local']} {_reais(secao['valor'])}", _tom_claro(secao["cor"]), secao["cor"])
+                             for secao in secoes[1:]]
+    return _montar(dados, quando, titulo, cor, quadros, contagem, pilulas, secoes[0]["local"],
+                   _reais(secoes[0]["valor"]), LARANJA)
+
+
+def _montar(dados: dict[str, Any], quando: str, titulo: str, cor, quadros: list[Image.Image], contagem: str,
+            pilulas: list[Pilula], rotulo_total: str, valor_total: str, cor_total) -> bytes:
+    """O cartão inteiro: cabeçalho branco com o título na `cor`, os quadros (em 2 colunas quando são muitos e altos) e o
+    rodapé com a contagem, as pílulas e o total em etiqueta."""
     duas = len(quadros) >= 2 and sum(q.height + 24 for q in quadros) > LIMITE_2_COLUNAS
     largura_canvas = (2 * COLUNA + GAP_COLUNAS + 2 * MARGEM) if duas else LARGURA
     util = largura_canvas - 2 * MARGEM
@@ -655,32 +748,11 @@ def desenhar(dados: dict[str, Any], grupos: list[dict[str, Any]], tipo: str) -> 
     else:
         alt_cabeca = 2 * 30 + max(_alt(f_titulo), len(linhas_quando) * _alt(f_quando, 1.35))
 
-    # Rodapé: contagem (e a pílula das ferramentas ou do usado) à esquerda; o total à direita.
+    # Rodapé: contagem (e as pílulas) à esquerda; o total à direita.
     f_contagem = _fonte(24, "bold")
     f_pilula = _fonte(21, "bold")
     f_total_rotulo = _fonte(22, "bold")
     f_total = _fonte(54, "black")
-    pessoas = {id(pessoa["grupo"]) for secao in secoes for pessoa in secao["pessoas"] if pessoa["nome"]}
-    partes = [_plural(len(pessoas), "COLABORADOR", "COLABORADORES")] if pessoas else []
-    partes.append(_plural(len(ferramentas), "FERRAMENTA", "FERRAMENTAS") if so_ferramentas else _plural(len(itens), "ITEM", "ITENS"))
-    contagem = " · ".join(partes)
-    pilulas: list[tuple[str, tuple[int, int, int], tuple[int, int, int]]] = []
-    if devolucao:
-        # O total é o que foi retirado; ao lado, quanto voltou e quanto foi usado.
-        devolvido = round(sum(item["devolvido"] for item in itens), 2)
-        usado = round(sum(item["usado"] for item in itens), 2)
-        if devolvido > 0:
-            pilulas.append((f"DEVOLVIDO {_reais(devolvido)}", CHIP_DEVOLVIDO[0], VERDE))
-        if usado > 0:
-            pilulas.append((f"USADO {_reais(usado)}", CHIP_USADO[0], (146, 64, 14)))
-        rotulo_total, valor_total, cor_total = "RETIRADO", _reais(total_materiais + total_ferramentas), AMARELO
-    else:
-        if ferramentas and not so_ferramentas:
-            texto = _plural(len(ferramentas), "FERRAMENTA", "FERRAMENTAS") + (f" · {_reais(total_ferramentas)}" if total_ferramentas else "")
-            pilulas.append((texto, (255, 251, 235), AMBAR))
-        rotulo_total = "EM FERRAMENTAS" if so_ferramentas else "TOTAL EM MATERIAIS"
-        valor_total = _reais(total_ferramentas if so_ferramentas else total_materiais)
-        cor_total = LARANJA if so_ferramentas else AMARELO
     largura_et_total, alt_et_total = _medidas_etiqueta(valor_total, f_total, (16, 8))
     largura_pilulas = sum(int(rascunho.textlength(p[0], font=f_pilula)) + 24 for p in pilulas) + 12 * max(0, len(pilulas) - 1)
     largura_esq = max(int(rascunho.textlength(contagem, font=f_contagem)), largura_pilulas)
