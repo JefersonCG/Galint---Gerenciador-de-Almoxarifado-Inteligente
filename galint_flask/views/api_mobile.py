@@ -5179,3 +5179,61 @@ def mobile_cartao_imagem(nome: str):
     if arquivo is None:
         return jsonify({"success": False, "message": "Cartão não encontrado."}), 404
     return send_file(arquivo, mimetype="image/png", max_age=3600)
+
+
+# ---------- Retirada assistida (22/12/2026, services/retirada_assistida.py) ----------
+# O app grava a lista da Retirada a cada mudança e pergunta a cada 1,5 s se o site mexeu nela; o site usa as rotas
+# irmãs em /assistida (views/retirada_assistida.py). Respostas sem cache: a versão muda a cada segundo.
+
+
+def _assistida_resposta(dados: dict[str, Any], status: int = 200):
+    resposta = jsonify(dados)
+    resposta.status_code = status
+    resposta.headers["Cache-Control"] = "no-store"
+    return resposta
+
+
+@blueprint.get("/assistida")
+@token_required
+def assistida_estado(current_user: Usuario):
+    from ..services import retirada_assistida
+
+    desde_raw = request.args.get("desde")
+    desde = int(desde_raw) if desde_raw and desde_raw.isdigit() else None
+    return _assistida_resposta(retirada_assistida.ler(current_user.matricula, desde))
+
+
+@blueprint.post("/assistida")
+@token_required
+def assistida_gravar(current_user: Usuario):
+    from ..services import retirada_assistida
+
+    corpo = request.get_json(silent=True) or {}
+    try:
+        dados = retirada_assistida.gravar(current_user.matricula, origem="app", autor=corpo.get("autor"),
+                                          estado=corpo.get("estado"), base=corpo.get("base"), motivo=corpo.get("motivo"))
+    except retirada_assistida.Recusada as erro:
+        return _assistida_resposta({"success": False, "message": erro.mensagem, "registro": erro.registro}, erro.status)
+    return _assistida_resposta(dados)
+
+
+@blueprint.post("/assistida/travar")
+@token_required
+def assistida_travar(current_user: Usuario):
+    from ..services import retirada_assistida
+
+    corpo = request.get_json(silent=True) or {}
+    try:
+        dados = retirada_assistida.travar(current_user.matricula, origem="app", autor=corpo.get("autor"))
+    except retirada_assistida.Recusada as erro:
+        return _assistida_resposta({"success": False, "message": erro.mensagem, "registro": erro.registro}, erro.status)
+    return _assistida_resposta(dados)
+
+
+@blueprint.post("/assistida/soltar")
+@token_required
+def assistida_soltar(current_user: Usuario):
+    from ..services import retirada_assistida
+
+    corpo = request.get_json(silent=True) or {}
+    return _assistida_resposta(retirada_assistida.soltar(current_user.matricula, autor=corpo.get("autor")))

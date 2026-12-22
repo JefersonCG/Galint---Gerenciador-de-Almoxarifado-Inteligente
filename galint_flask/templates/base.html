@@ -707,6 +707,21 @@
     </script>
     <script src="{{ url_for('static', filename='js/session-activity.js') }}"></script>
     {% endif %}
+    {# Retirada assistida (22/12/2026): o painel ao vivo do que se digita na Retirada do app, em toda página. #}
+    {% if current_user.is_authenticated and endpoint_exists('retirada_assistida.estado') %}
+    <script>
+        window.galintAssistidaConfig = {
+            estado: '{{ url_for("retirada_assistida.estado") }}',
+            gravar: '{{ url_for("retirada_assistida.gravar") }}',
+            travar: '{{ url_for("retirada_assistida.travar") }}',
+            soltar: '{{ url_for("retirada_assistida.soltar") }}',
+            saidaMultipla: '{{ url_for("movements.registrar_saida_multipla") }}',
+            podeRegistrar: {{ 'true' if current_user.is_admin else 'false' }},
+        };
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/retirada-assistida.css', v='20261222') }}">
+    <script src="{{ url_for('static', filename='js/retirada-assistida.js', v='20261222') }}"></script>
+    {% endif %}
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const toggle = document.getElementById('sidebar-toggle');

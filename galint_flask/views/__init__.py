@@ -24,6 +24,7 @@ from . import (
     qrcode,
     reparo,
     reports,
+    retirada_assistida,
     tool_custody,
     users,
 )
@@ -52,6 +53,7 @@ BLUEPRINTS = (
     ferramentas.blueprint,
     reports.bp,
     reparo.blueprint,
+    retirada_assistida.blueprint,
     tool_custody.bp,
     config.bp,
 )

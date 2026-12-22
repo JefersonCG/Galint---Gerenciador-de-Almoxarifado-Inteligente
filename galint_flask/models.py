@@ -1518,6 +1518,31 @@ class QrLogin(db.Model):
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
+class RetiradaAssistida(db.Model):
+    """Retirada assistida (22/12/2026, services/retirada_assistida.py). Pedido do usuário: "quando eu for digitando no
+    apk as informações irem entrando aqui em saida de material? em tempo real?" e "a tela do web escurecer abrir um modal
+    ... mostrando o que estou retirando o nome do colaborador e tudo ... os valores dos materiais".
+
+    Uma linha por login (quem opera o app e o site): a lista que o app está montando, em JSON, com uma versão que sobe a
+    cada mudança. Só o app começa uma assistida ("retirada na web não vira assistida no apk"); o site mostra, mexe e
+    registra. `trava_*` impede que app e site registrem a mesma lista ao mesmo tempo."""
+
+    __tablename__ = "retirada_assistida"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    matricula: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    versao: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    estado: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON: {tipo, grupos, atual, digitando}
+    ativa: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    origem: Mapped[str | None] = mapped_column(String(8), nullable=True)  # app | site: quem gravou esta versão
+    autor: Mapped[str | None] = mapped_column(String(40), nullable=True)  # a tela que gravou (não aplica o próprio eco)
+    motivo: Mapped[str | None] = mapped_column(String(16), nullable=True)  # registrada | vazia
+    trava_origem: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    trava_autor: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    trava_ate: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=TimeService.now_db)
+
+
 class NotificationRouterConfig(db.Model):
     __tablename__ = "notification_router_config"
 

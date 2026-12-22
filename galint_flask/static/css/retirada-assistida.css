@@ -1,0 +1,95 @@
+/* Retirada assistida: painel ao vivo do site (22/12/2026, static/js/retirada-assistida.js).
+   Visual aprovado pelo usuário na imagem de teste ("a imagem ficou boa!"): página escurecida, painel quase sem borda,
+   foto grande de cada item com o valor escrito em cima. Sem rolagem interna: as fotos diminuem até tudo caber. */
+.ra-fundo {
+    position: fixed; inset: 0; z-index: 3000;
+    background: rgba(2, 6, 23, 0.74);
+    backdrop-filter: blur(3px);
+    display: flex;
+}
+.ra-fundo[hidden] { display: none; }
+.ra-painel {
+    --ra-foto: 230px;
+    position: relative; margin: 18px; flex: 1; min-width: 0;
+    background: #f1f5f9; border-radius: 20px; overflow: hidden;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+    display: flex; flex-direction: column;
+    font-family: inherit; color: #0f172a;
+}
+.ra-topo { display: flex; align-items: center; gap: 20px; padding: 16px 24px; background: #fff; border-bottom: 1px solid #e2e8f0; }
+.ra-avatar {
+    width: 74px; height: 74px; border-radius: 50%; flex: none;
+    background: #e0f2f1 center / cover no-repeat; box-shadow: 0 0 0 4px #ccfbf1;
+    display: grid; place-items: center; font-size: 28px; font-weight: 900; color: #115e59;
+}
+.ra-quem { flex: 1; min-width: 0; }
+.ra-nome { font-size: 32px; font-weight: 900; letter-spacing: 0.5px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-linha2 { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 15px; font-weight: 800; color: #64748b; flex-wrap: wrap; }
+.ra-local { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: #f0fdfa; color: #115e59; border: 1px solid #99f6e4; }
+.ra-local[hidden] { display: none; }
+.ra-local b { padding: 1px 8px; border-radius: 7px; background: #facc15; color: #0f172a; font-weight: 900; }
+.ra-vivo { display: inline-flex; align-items: center; gap: 9px; padding: 9px 16px; border-radius: 12px; background: #fef2f2; color: #b91c1c; font-size: 15px; font-weight: 800; letter-spacing: 1px; white-space: nowrap; }
+.ra-ponto { width: 11px; height: 11px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 5px rgba(239, 68, 68, 0.22); animation: ra-pulso 1.4s ease-in-out infinite; }
+@keyframes ra-pulso { 50% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0.08); } }
+.ra-tipo { padding: 10px 20px; border-radius: 12px; background: #0f766e; color: #fff; font-size: 20px; font-weight: 800; letter-spacing: 1.5px; white-space: nowrap; }
+.ra-tipo.ra-devolucao { background: #15803d; }
+.ra-fechar { width: 46px; height: 46px; border-radius: 12px; border: 0; background: #f1f5f9; color: #475569; font-size: 24px; font-weight: 700; display: grid; place-items: center; cursor: pointer; flex: none; }
+.ra-fechar:hover { background: #e2e8f0; }
+
+.ra-corpo { flex: 1; min-height: 0; overflow: hidden; padding: 16px 24px; display: flex; flex-direction: column; gap: 14px; }
+.ra-secao { display: flex; flex-direction: column; gap: 10px; }
+.ra-faixa { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 14px; background: #fff; box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06); }
+.ra-faixa .ra-mini { width: 40px; height: 40px; border-radius: 50%; flex: none; background: #e0f2f1 center / cover no-repeat; display: grid; place-items: center; font-weight: 900; color: #115e59; }
+.ra-faixa .ra-fnome { font-size: 18px; font-weight: 900; }
+.ra-faixa .ra-fsetor { font-size: 12.5px; font-weight: 800; color: #64748b; }
+.ra-faixa .ra-local { font-size: 13.5px; font-weight: 800; }
+.ra-faixa .ra-fsub { margin-left: auto; padding: 2px 10px; border-radius: 9px; background: #facc15; color: #0f172a; font-size: 20px; font-weight: 900; white-space: nowrap; }
+
+.ra-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--ra-foto) * 1.32), 1fr)); gap: 14px; }
+.ra-card { position: relative; background: #fff; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08); }
+.ra-foto { position: relative; height: var(--ra-foto); margin: 9px 9px 0; border-radius: 12px; background: #fff center / contain no-repeat; }
+.ra-foto.ra-sem-foto { background: #f8fafc; display: grid; place-items: center; color: #cbd5e1; font-size: calc(var(--ra-foto) * 0.32); }
+.ra-valor { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 12px 9px; border-radius: 0 0 12px 12px; background: linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.86) 55%); color: #fff; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+/* 22/12/2026, pedido do usuário: "os valores coloca em uma cor que fique bem visivel": etiqueta amarela, número escuro. */
+.ra-valor .ra-total { padding: 1px 10px; border-radius: 9px; background: #facc15; color: #0f172a; font-size: 28px; font-weight: 900; white-space: nowrap; }
+.ra-card.ra-ferramenta .ra-valor .ra-total { background: #fb923c; }
+.ra-valor .ra-conta { font-size: 13.5px; font-weight: 700; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ra-info { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px 11px; }
+.ra-desc { font-size: 14.5px; font-weight: 800; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ra-qtd { flex: none; padding: 5px 11px; border-radius: 10px; background: #ecfeff; color: #155e75; font-size: 14.5px; font-weight: 800; white-space: nowrap; }
+.ra-card.ra-ferramenta .ra-qtd { background: #fffbeb; color: #b45309; }
+.ra-tag { position: absolute; top: 9px; left: 9px; z-index: 2; padding: 5px 11px; border-radius: 12px 0 10px 0; color: #fff; font-size: 12.5px; font-weight: 800; letter-spacing: 1px; }
+.ra-tag.ra-tag-digitando { background: #0f766e; }
+.ra-tag.ra-tag-ferramenta { background: #b45309; }
+.ra-card.ra-digitando { box-shadow: 0 0 0 3px #0f766e, 0 10px 26px rgba(15, 118, 110, 0.3); }
+.ra-card.ra-com-erro { box-shadow: 0 0 0 3px #dc2626, 0 10px 26px rgba(220, 38, 38, 0.25); }
+.ra-erro { padding: 0 12px 10px; color: #b91c1c; font-size: 12.5px; font-weight: 800; }
+.ra-acoes { position: absolute; top: 15px; right: 15px; z-index: 3; display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s; }
+.ra-card:hover .ra-acoes, .ra-card:focus-within .ra-acoes { opacity: 1; }
+.ra-acoes button { width: 34px; height: 34px; border-radius: 10px; border: 0; background: rgba(15, 23, 42, 0.78); color: #fff; font-size: 18px; font-weight: 900; line-height: 1; cursor: pointer; }
+.ra-acoes button:hover { background: #0f766e; }
+.ra-acoes button.ra-tirar:hover { background: #dc2626; }
+
+.ra-rodape { display: flex; align-items: center; gap: 20px; padding: 14px 24px; background: #fff; border-top: 1px solid #e2e8f0; }
+.ra-contagem { font-size: 18px; font-weight: 800; color: #64748b; letter-spacing: 0.5px; }
+.ra-ferr { padding: 5px 11px; border-radius: 9px; background: #fffbeb; color: #b45309; font-size: 15px; font-weight: 800; }
+.ra-ferr[hidden] { display: none; }
+.ra-espaco { flex: 1; }
+.ra-rotulo { font-size: 17px; font-weight: 800; color: #64748b; letter-spacing: 1px; }
+.ra-soma { padding: 2px 14px; border-radius: 12px; background: #facc15; color: #0f172a; font-size: 38px; font-weight: 900; letter-spacing: 0.5px; }
+.ra-registrar { border: 0; border-radius: 14px; padding: 15px 28px; background: #2563eb; color: #fff; font-size: 19px; font-weight: 800; letter-spacing: 1px; box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35); cursor: pointer; }
+.ra-registrar:disabled { opacity: 0.55; cursor: default; }
+.ra-registrar[hidden] { display: none; }
+
+.ra-aviso { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(241, 245, 249, 0.86); }
+.ra-aviso[hidden] { display: none; }
+.ra-aviso span { padding: 26px 44px; border-radius: 18px; background: #0f766e; color: #fff; font-size: 34px; font-weight: 900; letter-spacing: 1px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); }
+.ra-aviso.ra-aviso-erro span { background: #b91c1c; font-size: 24px; }
+.ra-aviso.ra-aviso-espera span { background: #1e293b; }
+
+.ra-painel.ra-compacto .ra-valor .ra-total { font-size: 19px; }
+.ra-painel.ra-compacto .ra-valor .ra-conta { font-size: 11px; }
+.ra-painel.ra-compacto .ra-desc { font-size: 12px; }
+.ra-painel.ra-compacto .ra-qtd { font-size: 12px; padding: 3px 8px; }
+.ra-painel.ra-compacto .ra-info { padding: 6px 9px 8px; }
+.ra-painel.ra-compacto .ra-tag { font-size: 10.5px; padding: 3px 8px; }
