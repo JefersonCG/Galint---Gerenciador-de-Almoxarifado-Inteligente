@@ -75,17 +75,18 @@ def _vermelhos(imagem, x0, x1, y0, y1):
 
 
 def test_every_item_has_its_photo_and_the_big_photo_goes_up_to_four(app):
-    """07/12/2026: "coloca as imagens de todos os itens, nessa imagem de retirada e devoluções". A devolução segue o
-    desenho de antes; a saída (desenho de 22/12/2026) põe a foto no card do item, em grade."""
-    com_foto = _imagem(_saida(1, "devolucao"))
-    assert com_foto.format is None and com_foto.width == cartao_movimento.LARGURA
-    # a foto vermelha do item P1 está dentro do quadro da foto (à esquerda, logo abaixo do colaborador e do local)
-    assert _vermelhos(com_foto, 60, 230, 300, 520) > 10
-    saida = _imagem(_saida(1))
-    assert _vermelhos(saida, 0, saida.width, 0, saida.height) > 10
-    seis = _imagem(_saida(6, "devolucao"))
-    assert _vermelhos(seis, 50, 50 + cartao_movimento.FOTO_LISTA, 300, 480) > 10  # 6 itens: a foto continua, menor
-    assert cartao_movimento.MAX_FOTOS == 4 and cartao_movimento.FOTO_LISTA < cartao_movimento.FOTO
+    """07/12/2026: "coloca as imagens de todos os itens, nessa imagem de retirada e devoluções". Desde 22/12/2026 a
+    saída e a devolução são o mesmo cartão (services/cartao_padrao.py): a foto à esquerda de cada item, menor com
+    mais de 4 itens."""
+    from galint_flask.services import cartao_padrao
+
+    for tipo in ("saida", "devolucao"):
+        um = _imagem(_saida(1, tipo))
+        assert um.width == cartao_padrao.LARGURA, tipo
+        assert _vermelhos(um, 0, 300, 0, um.height) > 10, tipo  # a foto vermelha do item P1, à esquerda
+        seis = _imagem(_saida(6, tipo))
+        assert _vermelhos(seis, 0, 300, 0, seis.height) > 10, tipo  # 6 itens: a foto continua, menor
+    assert cartao_padrao.MAX_FOTOS == 4 and cartao_padrao.FOTO_LISTA < cartao_padrao.FOTO
 
 
 def test_collaborator_name_never_carries_the_registration_number():
@@ -97,17 +98,16 @@ def test_collaborator_name_never_carries_the_registration_number():
 
 
 def test_title_color_by_kind(app):
-    from galint_flask.services import cartao_saida
+    from galint_flask.services import cartao_padrao
 
     devolucao = _imagem({"tipo": "devolucao", "grupos": [{"pessoa": "NILTON", "itens": [{"descricao": "ESCADA", "quantidade": "1", "ferramenta": True}]}]})
     ferramenta = _imagem({"tipo": "saida", "grupos": [{"pessoa": "NILTON", "itens": [{"descricao": "ESCADA", "quantidade": "1", "ferramenta": True}]}]})
     saida = _imagem(_saida(1))
-    assert devolucao.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
-    # Saída (22/12/2026): cabeçalho branco com o título colorido (verde na saída, âmbar só com ferramentas).
-    titulo = (0, 0, saida.width, cartao_saida.px(90))
-    assert saida.getpixel((5, 5)) == cartao_saida.BRANCO and ferramenta.getpixel((5, 5)) == cartao_saida.BRANCO
-    assert saida.crop(titulo).getcolors(1 << 20) and any(cor == cartao_saida.TEAL for _, cor in saida.crop(titulo).getcolors(1 << 20))
-    assert any(cor == cartao_saida.AMBAR for _, cor in ferramenta.crop(titulo).getcolors(1 << 20))
+    # 22/12/2026, padrão único: cabeçalho branco com o título colorido (verde-azulado na saída, âmbar só com
+    # ferramentas, verde na devolução).
+    for imagem, cor in ((saida, cartao_padrao.TEAL), (ferramenta, cartao_padrao.AMBAR), (devolucao, cartao_padrao.VERDE)):
+        assert imagem.getpixel((5, 5)) == cartao_padrao.BRANCO
+        assert any(c == cor for _, c in imagem.crop((0, 0, imagem.width, 110)).getcolors(1 << 20)), cor
     with pytest.raises(ValueError):
         cartao_movimento.desenhar({"tipo": "saida", "grupos": []})
 
@@ -133,7 +133,7 @@ def _verdes(imagem, x0, x1, y0, y1):
                if imagem.getpixel((x, y))[1] > 180 and imagem.getpixel((x, y))[0] < 80)
 
 
-def test_setor_do_colaborador_aparece_no_lugar_do_rotulo(app):
+def test_setor_do_colaborador_aparece_no_lugar_do_rotulo(app, monkeypatch):
     """09/12/2026: "nas imagens colocar o setor de atuação do colaborador, em letras bem destacadas e negrito ...
     ELETRICISTA RAIMUNDO". O setor vem do cadastro, em maiúsculas; sem cadastro, fica "COLABORADOR"."""
     db.session.add(Usuario(matricula="4050821808442", nome="RAIMUNDO", setor="eletricista"))
@@ -142,9 +142,9 @@ def test_setor_do_colaborador_aparece_no_lugar_do_rotulo(app):
     assert setor == "ELETRICISTA"
     _, setor_sem = cartao_movimento._dados_pessoa({"pessoa": "FULANO DESCONHECIDO"})
     assert setor_sem == ""
-    card = _imagem({"tipo": "devolucao", "grupos": [{"pessoa": "RAIMUNDO", "matricula": "4050821808442",
-                   "itens": [{"codigo": "P1", "descricao": "CONECTOR WAGO 413", "quantidade": "10 UNIDADES"}]}]})
-    assert card.width == cartao_movimento.LARGURA and card.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
+    textos = _textos_desenhados(monkeypatch, {"tipo": "devolucao", "grupos": [{"pessoa": "RAIMUNDO", "matricula": "4050821808442",
+                                "itens": [{"codigo": "P1", "descricao": "CONECTOR WAGO 413", "quantidade": "10 UNIDADES"}]}]})
+    assert "ELETRICISTA" in textos and "RAIMUNDO" in textos
 
 
 def test_lista_de_custodia_em_imagem(app):
@@ -195,11 +195,13 @@ def _textos_desenhados(monkeypatch, dados) -> list[str]:
     return vistos
 
 
-def test_saida_nao_mostra_o_saldo_do_estoque(app, monkeypatch):
+def test_nenhum_cartao_mostra_o_saldo_do_estoque(app, monkeypatch):
     """15/12/2026: "nas imagens de saída de material não coloca o saldo do estoque. remove, ninguém precisa saber".
+    22/12/2026, na devolução também: "em devolução, não tem que aparecer o valor total em estoque e sim o valor
+    retirado".
 
     O cartão vai para o WhatsApp de quem recebeu o material. Antes saía "SALDO ATUAL: 38 METROS" embaixo de cada
-    item. Na devolução o saldo continua. O saldo que chegar no pedido também é descartado na saída.
+    item. O saldo que chegar no pedido também é descartado.
     """
     from galint_flask.services.balance_provider import BalanceProvider
 
@@ -218,8 +220,8 @@ def test_saida_nao_mostra_o_saldo_do_estoque(app, monkeypatch):
     assert consultas == []  # nem consulta o saldo: uma consulta a menos por item
 
     devolucao = _textos_desenhados(monkeypatch, card("devolucao"))
-    assert any("SALDO" in texto for texto in devolucao), devolucao
-    assert consultas == [["P1"]]
+    assert not any("SALDO" in texto for texto in devolucao), devolucao
+    assert consultas == []
 
 
 def test_imagem_mostra_as_nfs_e_a_chave_de_acesso_do_item(app, monkeypatch):
@@ -240,12 +242,7 @@ def test_imagem_mostra_as_nfs_e_a_chave_de_acesso_do_item(app, monkeypatch):
         textos = _textos_desenhados(monkeypatch, {"tipo": tipo, "quando": "15/12/2026 às 16:18", "grupos": [
             {"pessoa": "JÚLIO CESAR", "local": "ELEVADOR BLOCO 9",
              "itens": [{"codigo": "P1", "descricao": "INTERFONE TDMI 300", "quantidade": "1 UNIDADE"}]}]})
-        if tipo == "saida":
-            # 22/12/2026, cartão com os valores: "não remova as nf e chave de acessos das imagens, ok?". No card do
-            # item a NF vai numa linha e a chave embaixo do rótulo, em grupos de 4.
-            assert "NF 127986, 621600" in textos, textos
-            assert "CHAVE DE ACESSO" in textos and any(texto.startswith("7606 3496") for texto in textos), textos
-            continue
+        # 22/12/2026, padrão único com os valores: "não remova as nf e chave de acessos das imagens, ok?".
         assert any("NFS: 127986, 621600" in texto for texto in textos), (tipo, textos)
         # a chave vai em grupos de 4, como no DANFE: corrida ela passava da largura da coluna
         assert any(texto.startswith("CHAVE DE ACESSO: 7606 3496") for texto in textos), (tipo, textos)
@@ -268,17 +265,19 @@ def test_muitos_colaboradores_viram_duas_colunas(app):
     """14/12/2026: "quando tem mais de 4 colaboradores e muitos itens, a imagem perde muita qualidade". Muitos
     colaboradores passam a 2 colunas: a imagem fica mais larga (não uma coluna só) e bem mais baixa, para o WhatsApp
     não precisar espremer. Com 1 colaborador segue em 1 coluna, igual a antes."""
-    def card(nc, ni):  # a devolução segue com este desenho (a saída tem o seu desde 22/12/2026)
-        return {"tipo": "devolucao", "quando": "14/12/2026", "grupos": [
-            {"pessoa": f"PESSOA {c}", "itens": [{"descricao": f"ITEM {i}", "quantidade": f"{i + 1}"} for i in range(ni)]}
+    from galint_flask.services import cartao_padrao
+
+    def card(nc, ni):  # padrão único (22/12/2026): um quadro por local; muitos e altos vão para 2 colunas
+        return {"tipo": "saida", "quando": "14/12/2026", "grupos": [
+            {"pessoa": f"PESSOA {c}", "local": f"LOCAL {c}",
+             "itens": [{"descricao": f"ITEM {i}", "quantidade": f"{i + 1}"} for i in range(ni)]}
             for c in range(nc)]}
 
     poucos = Image.open(BytesIO(cartao_movimento.desenhar(card(1, 3)))).convert("RGB")
     muitos = Image.open(BytesIO(cartao_movimento.desenhar(card(6, 3)))).convert("RGB")
-    assert poucos.width == cartao_movimento.LARGURA  # 1 colaborador: 1 coluna, como antes
-    assert muitos.width > cartao_movimento.LARGURA   # muitos colaboradores: 2 colunas (mais largo)
-    assert muitos.height < poucos.height * 4         # 2 colunas deixam o cartão bem mais baixo que empilhar tudo
-    # o cabeçalho (faixa colorida) ocupa a largura toda das duas colunas
-    assert muitos.getpixel((5, 5)) == cartao_movimento.CORES["devolucao"]
-    assert muitos.getpixel((muitos.width - 5, 5)) == cartao_movimento.CORES["devolucao"]
+    assert poucos.width == cartao_padrao.LARGURA  # 1 colaborador: 1 coluna, como antes
+    assert muitos.width > cartao_padrao.LARGURA   # muitos colaboradores: 2 colunas (mais largo)
+    assert muitos.height < poucos.height * 4      # 2 colunas deixam o cartão bem mais baixo que empilhar tudo
+    # o cabeçalho branco ocupa a largura toda das duas colunas
+    assert muitos.getpixel((5, 5)) == cartao_padrao.BRANCO and muitos.getpixel((muitos.width - 5, 5)) == cartao_padrao.BRANCO
 

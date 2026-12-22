@@ -33,6 +33,7 @@ import os
 import re
 import time
 import uuid
+from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -98,8 +99,14 @@ def _so_o_nome(pessoa: Any) -> str:
 _MATRICULA = re.compile(r"(\d{7,})\s*\)?\s*$")
 
 
-def _usuario_do_grupo(grupo: dict[str, Any]) -> Usuario | None:
-    """Quem é a pessoa do grupo: matrícula (do grupo ou do fim do texto) ou o nome exato do cadastro (um só ativo)."""
+def _usuario_do_grupo(grupo: dict[str, Any], dia: date | None = None) -> Usuario | None:
+    """Quem é a pessoa do grupo: matrícula (do grupo ou do fim do texto) ou o nome exato do cadastro (um só ativo).
+
+    22/12/2026 ("os avatares tem que aparecerem nas imagens, não esqueça"): o cartão da saída do JÚLIO CESAR saiu com
+    a inicial no lugar do avatar. Há dois JÚLIO CESAR ativos (KLES e LBM) e o app manda só o nome; com dois iguais, a
+    pessoa não era achada. Agora, entre os do mesmo nome, vale quem movimentou os itens do cartão (saída ou devolução),
+    no dia do cartão de preferência, o movimento mais recente.
+    """
     from sqlalchemy import func
 
     texto = _maiusculo(grupo.get("pessoa"))
@@ -114,10 +121,46 @@ def _usuario_do_grupo(grupo: dict[str, Any]) -> Usuario | None:
     achados = Usuario.query.filter(func.upper(func.trim(Usuario.nome)) == nome).all()
     ativos = [u for u in achados if getattr(u, "excluido_em", None) is None]
     lista = ativos or achados
-    return lista[0] if len(lista) == 1 else None
+    if len(lista) == 1:
+        return lista[0]
+    if len(lista) > 1:
+        codigos = {str(item.get("codigo") or "").strip() for item in grupo.get("itens") or [] if isinstance(item, dict)}
+        return _quem_movimentou(lista, {codigo for codigo in codigos if codigo}, dia)
+    return None
 
 
-def _dados_pessoa(grupo: dict[str, Any]) -> tuple[Path | None, str]:
+def _quem_movimentou(candidatos: list[Usuario], codigos: set[str], dia: date | None) -> Usuario | None:
+    """Entre pessoas de mesmo nome, a que teve o movimento mais recente (saída ou devolução) de algum destes itens."""
+    if not codigos:
+        return None
+    from ..models import InventarioEvento, Saida
+
+    por_matricula = {str(u.matricula): u for u in candidatos}
+    fim = datetime.combine(dia, datetime.max.time()) if dia else None
+    for inicio in ((datetime.combine(dia, datetime.min.time()) if dia else None), None):
+        consulta_saidas = Saida.query.filter(Saida.matricula.in_(list(por_matricula)), Saida.codigo_item.in_(list(codigos)))
+        consulta_eventos = InventarioEvento.query.filter(
+            InventarioEvento.matricula.in_(list(por_matricula)), InventarioEvento.codigo_item.in_(list(codigos)),
+            InventarioEvento.tipo.in_(("devolucao_material", "devolucao_ferramenta")),
+        )
+        if fim is not None:
+            consulta_saidas = consulta_saidas.filter(Saida.data_saida <= fim)
+            consulta_eventos = consulta_eventos.filter(InventarioEvento.data_evento <= fim)
+        if inicio is not None:
+            consulta_saidas = consulta_saidas.filter(Saida.data_saida >= inicio)
+            consulta_eventos = consulta_eventos.filter(InventarioEvento.data_evento >= inicio)
+        saida = consulta_saidas.order_by(Saida.data_saida.desc(), Saida.id_saida.desc()).first()
+        evento = consulta_eventos.order_by(InventarioEvento.data_evento.desc(), InventarioEvento.id_evento.desc()).first()
+        movimentos = [(m.data_saida, m.matricula) for m in (saida,) if m is not None and m.data_saida]
+        movimentos += [(m.data_evento, m.matricula) for m in (evento,) if m is not None and m.data_evento]
+        if movimentos:
+            return por_matricula.get(str(max(movimentos)[1]))
+        if dia is None:
+            break
+    return None
+
+
+def _dados_pessoa(grupo: dict[str, Any], dia: date | None = None) -> tuple[Path | None, str]:
     """Rosto (foto ou avatar, o mesmo círculo do site) e setor da pessoa do grupo, lendo o cadastro uma vez só.
 
     09/12/2026, pedido do usuário: "nas imagens colocar o setor de atuação do colaborador, em letras bem destacadas e
@@ -125,12 +168,14 @@ def _dados_pessoa(grupo: dict[str, Any]) -> tuple[Path | None, str]:
     o cartão mostra o rótulo "COLABORADOR" como antes.
     """
     try:
-        usuario = _usuario_do_grupo(grupo)
+        usuario = _usuario_do_grupo(grupo, dia)
     except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o cadastro
         logger.exception("Cartão: pessoa de %s", grupo.get("pessoa"))
         return None, ""
-    if usuario is None:
-        return None, ""
+    return _rosto_e_setor(usuario, grupo) if usuario is not None else (None, "")
+
+
+def _rosto_e_setor(usuario: Usuario, grupo: dict[str, Any]) -> tuple[Path | None, str]:
     setor = _maiusculo(getattr(usuario, "setor", "") or "")
     rosto: Path | None = None
     try:
@@ -206,7 +251,7 @@ def _dados_do_item(codigo: str, *, com_saldo: bool = True) -> dict[str, Any]:
         return {}
     extra: dict[str, Any] = {"marca": item.marca or "", "categoria": item.categoria or ""}
     try:
-        # Preço na unidade base (22/12/2026, cartão da saída com os valores: services/cartao_saida.py).
+        # Preço na unidade base (22/12/2026, cartão com os valores: services/cartao_padrao.py).
         from .valor_local import preco_unitario
 
         extra["preco"] = preco_unitario(item)
@@ -391,15 +436,36 @@ def _cor(valor: Any, padrao: tuple[int, int, int]) -> tuple[int, int, int]:
     return padrao
 
 
-def _grupos_do_pedido(grupos_raw: Any) -> list[dict[str, Any]]:
+def _grupos_do_pedido(grupos_raw: Any, dia: date | None = None) -> list[dict[str, Any]]:
+    """Os grupos do pedido com a pessoa achada no cadastro: matrícula, rosto (foto ou avatar) e setor."""
     grupos = []
     for grupo in grupos_raw or []:
+        if not isinstance(grupo, dict):
+            continue
         itens = [dict(item) for item in (grupo.get("itens") or []) if isinstance(item, dict)]
-        if itens:
-            rosto, setor = _dados_pessoa(grupo) if (grupo.get("pessoa") or grupo.get("matricula")) else (None, "")
-            grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")), "local": _maiusculo(grupo.get("local")),
-                           "itens": itens, "rosto": rosto, "setor": setor})
+        if not itens:
+            continue
+        usuario = None
+        if grupo.get("pessoa") or grupo.get("matricula"):
+            try:
+                usuario = _usuario_do_grupo(grupo, dia)
+            except Exception:  # noqa: BLE001 - o cartão sai mesmo sem o cadastro
+                logger.exception("Cartão: pessoa de %s", grupo.get("pessoa"))
+        rosto, setor = _rosto_e_setor(usuario, grupo) if usuario is not None else (None, "")
+        grupos.append({"pessoa": _so_o_nome(grupo.get("pessoa")) or _maiusculo(getattr(usuario, "nome", "")),
+                       "matricula": str(getattr(usuario, "matricula", "") or "").strip(),
+                       "local": _maiusculo(grupo.get("local")), "itens": itens, "rosto": rosto, "setor": setor})
     return grupos
+
+
+def _dia_do_pedido(dados: dict[str, Any]) -> date | None:
+    achado = re.search(r"(\d{2})/(\d{2})/(\d{4})", str(dados.get("quando") or ""))
+    if not achado:
+        return None
+    try:
+        return date(int(achado.group(3)), int(achado.group(2)), int(achado.group(1)))
+    except ValueError:
+        return None
 
 
 BANDA = 66  # faixa com o título de cada seção (18/12/2026, custódia diária: NÃO DEVOLVIDAS / DEVOLVIDAS HOJE)
@@ -412,14 +478,15 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     # como as não devolvidas (em atraso) em uma imagem igual aos de retiradas"): cada seção tem a sua faixa colorida com
     # o título e os seus colaboradores. Sem `secoes`, o cartão é uma seção só, sem faixa, e sai igual a antes.
     secoes: list[dict[str, Any]] = []
+    dia = _dia_do_pedido(dados)
     if dados.get("secoes"):
         for secao in dados.get("secoes") or []:
             if isinstance(secao, dict):
-                grupos_secao = _grupos_do_pedido(secao.get("grupos"))
+                grupos_secao = _grupos_do_pedido(secao.get("grupos"), dia)
                 if grupos_secao:
                     secoes.append({"titulo": _maiusculo(secao.get("titulo")), "cor": secao.get("cor"), "grupos": grupos_secao})
     else:
-        grupos_unicos = _grupos_do_pedido(dados.get("grupos"))
+        grupos_unicos = _grupos_do_pedido(dados.get("grupos"), dia)
         if grupos_unicos:
             secoes.append({"titulo": "", "cor": None, "grupos": grupos_unicos})
     grupos = [grupo for secao in secoes for grupo in secao["grupos"]]
@@ -431,7 +498,9 @@ def desenhar(dados: dict[str, Any]) -> bytes:
     # Saída e retirada não mostram o saldo do estoque (15/12/2026, ordem do usuário: "nas imagens de saída de
     # material não coloca o saldo do estoque, ninguém precisa saber"). O cartão vai para o WhatsApp de quem
     # recebeu o material. O saldo que chegar no pedido também é descartado, venha de onde vier.
-    com_saldo = tipo == "devolucao"
+    # 22/12/2026, a devolução também não ("em devolução, não tem que aparecer o valor total em estoque e sim o valor
+    # retirado"): o padrão único (cartao_padrao) mostra retirado, devolvido e usado. Só o desenho antigo em seções o lê.
+    com_saldo = tipo == "devolucao" and bool(dados.get("secoes"))
     for item in todos:
         # Só o servidor diz a foto, o preço e a embalagem (22/12/2026): um "foto" mandado no pedido abria qualquer
         # arquivo do computador dentro do cartão quando o código não existia no cadastro.
@@ -441,11 +510,11 @@ def desenhar(dados: dict[str, Any]) -> bytes:
                      if valor not in (None, "")})
         if not com_saldo:
             item.pop("saldo", None)
-    if tipo == "saida" and not dados.get("secoes"):
-        # Saída com os valores em reais, um quadro por local e o gasto do local no dia (22/12/2026).
-        from . import cartao_saida
+    if tipo in ("saida", "devolucao") and not dados.get("secoes"):
+        # Retirada e devolução num padrão só, com os valores (22/12/2026): services/cartao_padrao.py.
+        from . import cartao_padrao
 
-        return cartao_saida.desenhar(dados, grupos)
+        return cartao_padrao.desenhar(dados, grupos, tipo)
     if tipo == "lista":
         # Lista de custódia em imagem (09/12/2026): título próprio, cor da saída (ou a pedida), e cada item traz o
         # seu "detalhe".

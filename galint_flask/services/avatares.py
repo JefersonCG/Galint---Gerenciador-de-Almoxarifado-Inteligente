@@ -116,10 +116,16 @@ def valido(caminho: str | None) -> bool:
 def automatico(setor: Any = None, cargo: Any = None, admin: Any = False) -> str | None:
     """O avatar padrão do setor (depois o do cargo; administrador sem nenhum dos dois: ALMOXARIFADO)."""
     padroes = [a for a in listar() if not a["acrescentado"]]
+    # 22/12/2026 ("os avatares tem que aparecerem nas imagens, não esqueça"): o setor com a empresa depois do traço
+    # ("TERCERIZADOS - KLES") também vale pelo que vem antes dele ("TERCERIZADOS"); antes ficava sem avatar.
+    chaves: list[str] = []
     for texto in (setor, cargo):
         chave = normalizar(texto)
-        if not chave:
-            continue
+        if chave:
+            chaves.append(chave)
+            if " - " in chave:
+                chaves.append(chave.split(" - ", 1)[0].strip())
+    for chave in chaves:
         for avatar in padroes:
             if chave in {normalizar(s) for s in avatar["setores"]}:
                 return avatar["caminho"]
