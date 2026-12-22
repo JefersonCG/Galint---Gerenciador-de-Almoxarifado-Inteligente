@@ -84,6 +84,48 @@ function juntarNaFila(lista, linha, retirante, local) {
 // Códigos com que o item pode chegar (base do celular: codigo_barras/id; API: codigo).
 const codigosDoItem = (item) => [item?.codigo_barras, item?.id, item?.codigo].filter(Boolean).map((c) => String(c).trim());
 
+// Retirada assistida (2.11.5, 22/12/2026). Pedido do usuário: "quando eu for digitando no apk as informações irem
+// entrando aqui em saida de material? em tempo real?". A fila, quem retira, o local e o item aberto vão para o GALINT
+// (ApiService.assistidaGravar) e aparecem no painel do site, com os valores. O site pode mexer (−, +, tirar) e
+// registrar ("Sim, pelos dois"); a retirada começada no site não vem para o app ("retirada na web não vira assistida
+// no apk"). Cada linha leva a quantidade na unidade base e a unidade fracionada já resolvidas, para o site dar a
+// saída igual ao app.
+function linhaParaOSite(l) {
+    return {
+        id: l.id,
+        codigo: l.codigo,
+        descricao: l.descricao,
+        categoria: l.categoria || '',
+        unidade: l.unidade || '',
+        embalagem: l.embalagem || '',
+        fator: Number(l.fator) || 0,
+        modo: l.modo || 'base',
+        quantidade: Number(l.quantidade) || 0,
+        quantidade_base: Number(baseQty(l)) || 0,
+        unidade_fracionada: precisaFracionado(l) ? unidadeFracionada(l) : null,
+        tipo_custodia: l.tipo_custodia || null,
+        foto_url: l.foto_url || null,
+        ...(l.erro ? { erro: l.erro } : {}),
+    };
+}
+
+// `escolhe`: admin/gerente escolhe quem retira (a escolha já é começar); para os demais, quem retira é sempre ele
+// mesmo, e só vai junto quando há outra coisa (abrir a tela não abre o painel no site).
+function estadoParaOSite({ grupos, retirante, local, digitando, escolhe }) {
+    const temOutro = grupos.length > 0 || Boolean(local) || Boolean(digitando);
+    const quem = retirante?.matricula && (escolhe || temOutro)
+        ? { matricula: retirante.matricula, nome: retirante.nome || '', cargo: retirante.cargo || null }
+        : null;
+    return {
+        tipo: 'retirada',
+        grupos: grupos.map((g) => ({
+            id: g.id, matricula: g.matricula, nome: g.nome, cargo: g.cargo || null, local: g.local, itens: g.itens.map(linhaParaOSite),
+        })),
+        atual: { retirante: quem, local: local || '' },
+        digitando: digitando ? linhaParaOSite(digitando) : null,
+    };
+}
+
 export default function FilaSaidaScreen({ navigation, route }) {
     const user = route.params?.user || null;
     const scannedItem = route.params?.scannedItem || null;
@@ -129,6 +171,16 @@ export default function FilaSaidaScreen({ navigation, route }) {
 
     const localNorm = local.trim().toUpperCase();
     const estado = useRef({ pronto: false, grupos: [], atual: null });
+
+    // Retirada assistida (2.11.5): versão conhecida no GALINT, o último estado enviado e a fila de envios (um por vez,
+    // na ordem). `momento` é o que a tela mostra agora, para aplicar o que vem do site sem esperar outro desenho.
+    const autorAssistida = useRef(`app-${newId()}`).current;
+    const assistida = useRef({ versao: 0, conhecida: false, ativa: false, enviado: '', fila: Promise.resolve() });
+    const momento = useRef({ grupos: [], retirante: null, local: '', digitando: null, texto: '' });
+    const enviandoRef = useRef(false);
+    const travaSiteRef = useRef(false);
+    const [travaSite, setTravaSite] = useState(false); // o computador está registrando esta lista
+    const [focada, setFocada] = useState(true);
 
     useLayoutEffect(() => {
         navigation.setOptions({ title: 'Retirada' });
@@ -445,6 +497,106 @@ export default function FilaSaidaScreen({ navigation, route }) {
     const totalLinhas = grupos.reduce((total, grupo) => total + grupo.itens.length, 0);
     const doAtual = retirante ? (grupos.find((grupo) => grupo.id === `${retirante.matricula}::${localNorm}`)?.itens.length || 0) : 0;
 
+    // O que veio do GALINT: o site mexeu na fila (aplica aqui) ou registrou a saída (limpa a tela e avisa).
+    const receberAssistida = useCallback((r) => {
+        const a = assistida.current;
+        if (!r || typeof r.versao !== 'number') return;
+        a.conhecida = true;
+        if ('ativa' in r) {
+            travaSiteRef.current = Boolean(r.ativa) && r.trava === 'site';
+            setTravaSite(travaSiteRef.current);
+        }
+        if (r.versao <= a.versao) return;
+        a.versao = r.versao;
+        a.ativa = Boolean(r.ativa);
+        if (r.origem !== 'site') return; // o próprio app (o eco do que mandou)
+        const m = momento.current;
+        const doCelular = new Map(m.grupos.flatMap((g) => g.itens.map((l) => [l.id, l])));
+        const novos = (Array.isArray(r.estado?.grupos) ? r.estado.grupos : [])
+            .map((g) => ({
+                id: g.id,
+                matricula: g.matricula,
+                nome: g.nome,
+                cargo: g.cargo || null,
+                local: g.local,
+                itens: (Array.isArray(g.itens) ? g.itens : []).map((l) => ({
+                    ...(doCelular.get(l.id) || {}),
+                    ...l,
+                    quantidade: Number(l.quantidade) || 0,
+                    tipo_custodia: l.tipo_custodia || undefined,
+                    erro: l.erro || undefined,
+                })),
+            }))
+            .filter((g) => g.itens.length);
+        const registrada = r.motivo === 'registrada';
+        const depois = { grupos: novos, retirante: m.retirante, local: m.local, digitando: m.digitando, escolhe: canChoose };
+        if (registrada && !novos.length) {
+            // Tudo saiu no computador: a tela fica limpa, como depois de dar saída aqui.
+            setLocal('');
+            setCodigoBusca('');
+            setSugestoes([]);
+            setItemAtual(null);
+            setQuantidade('1');
+            setModo('base');
+            setCustodia('temporaria');
+            depois.local = '';
+            depois.digitando = null;
+            if (canChoose) {
+                setRetirante(null);
+                setBusca('');
+                setMostrarLista(false);
+                depois.retirante = null;
+            }
+        }
+        setGrupos(novos);
+        a.enviado = JSON.stringify(estadoParaOSite(depois)); // não devolve ao site o que veio dele
+        if (registrada) {
+            const antes = m.grupos.reduce((total, g) => total + g.itens.length, 0);
+            const ficaram = novos.reduce((total, g) => total + g.itens.length, 0);
+            const saiu = Math.max(0, antes - ficaram);
+            setDone({
+                title: ficaram ? 'Parte saiu no computador' : 'Saída registrada no computador',
+                itemName: saiu ? `${saiu} ${saiu === 1 ? 'item' : 'itens'}` : '',
+                summary: ficaram ? `${ficaram} ${ficaram === 1 ? 'ficou' : 'ficaram'} na fila` : '',
+                onFinish: () => {
+                    setDone(null);
+                    if (!ficaram) navigation.goBack();
+                },
+            });
+        }
+    }, [canChoose, navigation]);
+
+    // Manda o estado ao GALINT, um envio por vez. Recusa (o site mudou, está registrando) traz o estado de lá.
+    const enviarAssistida = useCallback((estadoSite, motivo) => {
+        const a = assistida.current;
+        const texto = JSON.stringify(estadoSite);
+        a.fila = a.fila.then(async () => {
+            if (ApiService.assistidaDesligada) return null;
+            if (!motivo && texto === a.enviado) return null;
+            if (!a.conhecida) {
+                const lido = await ApiService.assistidaLer(0);
+                if (typeof lido?.versao === 'number') {
+                    a.versao = Math.max(a.versao, lido.versao);
+                    a.ativa = Boolean(lido.ativa);
+                    a.conhecida = true;
+                }
+            }
+            const r = await ApiService.assistidaGravar({ autor: autorAssistida, base: a.versao, estado: estadoSite, motivo: motivo || null });
+            if (r && typeof r.versao === 'number' && r.success !== false) {
+                a.versao = Math.max(a.versao, r.versao);
+                a.ativa = Boolean(r.ativa);
+                a.enviado = texto;
+                travaSiteRef.current = Boolean(r.ativa) && r.trava === 'site';
+                setTravaSite(travaSiteRef.current);
+            } else if (r?.registro) {
+                if (r.status !== 409) a.enviado = texto; // travado ou grande demais: não insiste no mesmo estado
+                receberAssistida(r.registro);
+            }
+            return r;
+        }).catch(() => null);
+        return a.fila;
+    }, [autorAssistida, receberAssistida]);
+
     // 2.8.1 (pedido do usuário em 02/12/2026: "retirada de materiais para mais de 1 colaborador, igual ao webflask.
     // criar uma fila de colaboradores que retiraram e ainda não dei saída"): `lista` são os colaboradores que saem
     // agora; `todos` é a fila inteira. Quem não está em `lista` continua na fila (antes a fila toda era trocada pelo
@@ -452,6 +604,22 @@ export default function FilaSaidaScreen({ navigation, route }) {
     const darSaida = useCallback(async (lista, todos = lista) => {
         InactivityService.recordActivity();
         setEnviando(true);
+        enviandoRef.current = true;
+        // Retirada assistida: os envios pendentes primeiro e a trava (o computador não registra a mesma lista junto).
+        await assistida.current.fila;
+        const trava = ApiService.assistidaDesligada ? null : await ApiService.assistidaTravar(autorAssistida);
+        if (trava?.status === 423) {
+            setEnviando(false);
+            enviandoRef.current = false;
+            travaSiteRef.current = true;
+            setTravaSite(true);
+            Alert.alert('Retirada', trava.message || 'A SAÍDA ESTÁ SENDO REGISTRADA NO COMPUTADOR.');
+            return;
+        }
+        const assistidaViva = Boolean(trava?.ativa) && trava?.success !== false;
+        if (assistidaViva && typeof trava.versao === 'number') {
+            assistida.current.versao = Math.max(assistida.current.versao, trava.versao);
+        }
         const idsEnviados = new Set(lista.map((grupo) => grupo.id));
         const outros = todos.filter((grupo) => !idsEnviados.has(grupo.id));
         const restantes = [];
@@ -496,8 +664,23 @@ export default function FilaSaidaScreen({ navigation, route }) {
         const filaNova = [...outros, ...restantes];
         setGrupos(filaNova);
         const limpar = saiu.length > 0;
+        if (assistidaViva) {
+            // O painel do site mostra "SAÍDA REGISTRADA NO APP" e fica com o que sobrou; nada saiu: só solta a trava.
+            if (limpar) {
+                enviarAssistida(estadoParaOSite({
+                    grupos: filaNova,
+                    retirante: canChoose ? null : retirante,
+                    local: '',
+                    digitando: null,
+                    escolhe: canChoose,
+                }), 'registrada');
+            } else {
+                ApiService.assistidaSoltar(autorAssistida);
+            }
+        }
         await gravarFila(user, filaNova, limpar ? { retirante: null, local: '' } : { retirante: canChoose ? retirante : null, local: localNorm });
         setEnviando(false);
+        enviandoRef.current = false;
         SyncService.syncNow();
         if (limpar) {
             // 2.5.2 (pedido do usuário em 26/11/2026): formulário limpo depois de registrar a saída.
@@ -525,7 +708,8 @@ export default function FilaSaidaScreen({ navigation, route }) {
             grupos: saiu.map(({ grupo, linhas }) => ({
                 retiradoPor: grupo.nome,
                 local: grupo.local,
-                items: linhas.map((l) => ({ codigo: l.codigo, descricao: l.descricao, quantidade: qtyText(l), ferramenta: Boolean(l.tipo_custodia) })),
+                // quantidade_base (22/12/2026): o cartão da saída escreve o valor de cada item (unidade do preço).
+                items: linhas.map((l) => ({ codigo: l.codigo, descricao: l.descricao, quantidade: qtyText(l), quantidade_base: baseQty(l), ferramenta: Boolean(l.tipo_custodia) })),
             })),
             registradoPor: user?.nome,
         });
@@ -547,12 +731,12 @@ export default function FilaSaidaScreen({ navigation, route }) {
                 if (!falhas.length && !filaNova.length) navigation.goBack();
             },
         });
-    }, [canChoose, localNorm, navigation, retirante, user]);
+    }, [autorAssistida, canChoose, enviarAssistida, localNorm, navigation, retirante, user]);
 
     // Um item só sai direto; vários perguntam uma vez. `lista` = quem sai agora; `todos` = a fila inteira.
     const confirmarSaida = useCallback((lista = grupos, todos = grupos) => {
         const total = lista.reduce((soma, grupo) => soma + grupo.itens.length, 0);
-        if (!total || enviando) return;
+        if (!total || enviando || travaSiteRef.current) return;
         Keyboard.dismiss();
         if (total === 1) {
             darSaida(lista, todos);
@@ -612,6 +796,58 @@ export default function FilaSaidaScreen({ navigation, route }) {
 
     const fotoAtual = atual ? resolvePhotoUri(atual) : null;
     const avisoAtual = previa && qtdNum > 0 ? avisoSaldo(previa.codigo, previa.saldo, previa.unidade, baseQty(previa)) : '';
+
+    // Retirada assistida: o item aberto vai como "digitando"; o envio sai 300 ms depois da última mudança.
+    const digitandoAgora = atual?.codigo
+        ? { ...atual, id: 'digitando', modo: atual.fator > 0 ? modo : 'base', quantidade: qtdNum, tipo_custodia: ferramentaAtual ? custodia : undefined }
+        : null;
+    const textoAssistida = JSON.stringify(estadoParaOSite({ grupos, retirante, local: localNorm, digitando: digitandoAgora, escolhe: canChoose }));
+    momento.current = { grupos, retirante, local: localNorm, digitando: digitandoAgora, texto: textoAssistida };
+    const bloqueado = enviando || travaSite;
+
+    useEffect(() => {
+        if (!pronto || enviando || ApiService.assistidaDesligada || textoAssistida === assistida.current.enviado) return undefined;
+        const timer = setTimeout(() => enviarAssistida(JSON.parse(textoAssistida)), 300);
+        return () => clearTimeout(timer);
+    }, [enviando, enviarAssistida, pronto, textoAssistida]);
+
+    useEffect(() => {
+        const entrou = navigation.addListener('focus', () => {
+            // A Devolução pode ter usado o painel enquanto esta tela estava escondida: a fila vai de novo.
+            assistida.current.enviado = '';
+            setFocada(true);
+        });
+        const saiu = navigation.addListener('blur', () => setFocada(false));
+        return () => {
+            entrou();
+            saiu();
+        };
+    }, [navigation]);
+
+    // Consulta a cada 1,5 s com a tela à vista: o que o site mexeu ou registrou. Com o computador registrando, pede o
+    // estado inteiro (a trava vence em 1 minuto sem mudar a versão).
+    useEffect(() => {
+        if (!pronto || !focada) return undefined;
+        let vivo = true;
+        let timer = null;
+        const rodar = async () => {
+            if (!vivo) return;
+            if (!ApiService.assistidaDesligada && !enviandoRef.current) {
+                const r = await ApiService.assistidaLer(travaSiteRef.current ? 0 : assistida.current.versao);
+                if (vivo && !enviandoRef.current && r && typeof r.versao === 'number' && r.mudou !== false) receberAssistida(r);
+                // O último envio não chegou (sem rede): manda de novo.
+                if (vivo && !enviandoRef.current && momento.current.texto !== assistida.current.enviado) {
+                    enviarAssistida(JSON.parse(momento.current.texto));
+                }
+            }
+            if (vivo) timer = setTimeout(rodar, 1500);
+        };
+        timer = setTimeout(rodar, 1500);
+        return () => {
+            vivo = false;
+            clearTimeout(timer);
+        };
+    }, [enviarAssistida, focada, pronto, receberAssistida]);
 
     return (
         <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -741,13 +977,13 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             </View>
                         ) : (
                             <View style={styles.acoes}>
-                                <TouchableOpacity style={styles.maisUm} onPress={maisUmItem} disabled={enviando} activeOpacity={0.85}>
+                                <TouchableOpacity style={styles.maisUm} onPress={maisUmItem} disabled={bloqueado} activeOpacity={0.85}>
                                     <Text style={styles.maisUmTexto}>➕ Mais um</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity style={styles.maisUm} onPress={porNaFila} disabled={enviando} activeOpacity={0.85}>
+                                <TouchableOpacity style={styles.maisUm} onPress={porNaFila} disabled={bloqueado} activeOpacity={0.85}>
                                     <Text style={styles.maisUmTexto}>⏳ Na fila</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity style={[styles.saidaAgora, enviando && styles.buttonOff]} onPress={darSaidaAgora} disabled={enviando} activeOpacity={0.85}>
+                                <TouchableOpacity style={[styles.saidaAgora, bloqueado && styles.buttonOff]} onPress={darSaidaAgora} disabled={bloqueado} activeOpacity={0.85}>
                                     {enviando ? (
                                         <ActivityIndicator color={heroPalette.bg} />
                                     ) : (
@@ -827,7 +1063,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
                                         </TouchableOpacity>
                                     ) : null}
                                     {grupos.length > 1 ? (
-                                        <TouchableOpacity style={[styles.trocar, styles.saidaGrupo]} onPress={() => confirmarSaida([grupo], grupos)} disabled={enviando} activeOpacity={0.85}>
+                                        <TouchableOpacity style={[styles.trocar, styles.saidaGrupo]} onPress={() => confirmarSaida([grupo], grupos)} disabled={bloqueado} activeOpacity={0.85}>
                                             <Text style={styles.saidaGrupoTexto}>Dar saída</Text>
                                         </TouchableOpacity>
                                     ) : null}
@@ -866,14 +1102,14 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             </View>
                         ))}
 
-                        <TouchableOpacity style={[styles.button, styles.buttonSaida, enviando && styles.buttonOff]} onPress={() => confirmarSaida()} disabled={enviando} activeOpacity={0.85}>
+                        <TouchableOpacity style={[styles.button, styles.buttonSaida, bloqueado && styles.buttonOff]} onPress={() => confirmarSaida()} disabled={bloqueado} activeOpacity={0.85}>
                             {enviando ? (
                                 <ActivityIndicator color={heroPalette.bg} />
                             ) : (
                                 <Text style={styles.buttonText}>{grupos.length > 1 ? 'Dar saída em tudo' : 'Dar saída'} · {totalLinhas} {totalLinhas === 1 ? 'item' : 'itens'}</Text>
                             )}
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.limpar} onPress={limpar} disabled={enviando} activeOpacity={0.8}>
+                        <TouchableOpacity style={styles.limpar} onPress={limpar} disabled={bloqueado} activeOpacity={0.8}>
                             <Text style={styles.limparTexto}>Limpar fila</Text>
                         </TouchableOpacity>
                     </>

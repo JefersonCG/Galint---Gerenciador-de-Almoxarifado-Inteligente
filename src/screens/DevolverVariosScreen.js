@@ -17,6 +17,7 @@ import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { faltaNaQuantidade, parseQuantidade, quantidadeBase, quantidadeTexto, tipoSemServidor } from '../utils/devolucaoConta';
 import { agruparSelecionadas, quantidadeInicial, somar, unidadeDoCampo } from '../utils/devolucaoVarios';
 import { returnManyMessage } from '../utils/shareWhatsApp';
+import { estadoDevolucao, linhaDevolucao, useAssistidaDevolucao } from '../services/assistidaDevolucao';
 
 export default function DevolverVariosScreen({ navigation, route }) {
     const user = route.params?.user || null;
@@ -79,6 +80,24 @@ export default function DevolverVariosScreen({ navigation, route }) {
     };
     const devolvedor = (linha) => (podeEscolher && linha.matricula ? { matricula: linha.matricula, nome: linha.nome || linha.matricula } : eu);
 
+    // 2.11.5: a devolução aparece ao vivo no painel do site, uma faixa por quem devolve (services/assistidaDevolucao.js).
+    const noPainel = new Map();
+    linhas.forEach((linha) => {
+        const quem = devolvedor(linha);
+        if (!quem.matricula) return;
+        const { tipo, valor, falta, quantidadeDireta } = conta(linha);
+        if (!noPainel.has(quem.matricula)) noPainel.set(quem.matricula, { ...quem, itens: [] });
+        noPainel.get(quem.matricula).itens.push(linhaDevolucao({
+            id: linha.chave,
+            codigo: linha.codigo,
+            descricao: linha.descricao,
+            unidade: tipo.unidade,
+            quantidade: linha.tipo && !falta ? quantidadeBase(tipo, valor, quantidadeDireta) : 0,
+            foto_url: linha.foto_url,
+        }));
+    });
+    const devolucaoNoPainel = useAssistidaDevolucao(estadoDevolucao([...noPainel.values()]));
+
     const enviar = async (lista) => {
         setEnviando(true);
         InactivityService.recordActivity();
@@ -112,6 +131,7 @@ export default function DevolverVariosScreen({ navigation, route }) {
             Alert.alert('Devolução', `${feitos.length} devolvido(s) e ${falhas.length} com falha.\n\n${falhas.slice(0, 4).join('\n')}`);
         }
         if (!feitos.length) return;
+        if (!falhas.length) devolucaoNoPainel();
 
         const porPessoa = new Map();
         feitos.forEach(({ linha, quem, texto }) => {

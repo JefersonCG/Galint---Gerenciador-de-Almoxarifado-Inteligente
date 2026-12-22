@@ -1164,6 +1164,48 @@ class ApiService {
         return resposta;
     }
 
+    // ---------- Retirada assistida (2.11.5, 22/12/2026) ----------
+    // Pedido do usuário: "quando eu for digitando no apk as informações irem entrando aqui em saida de material? em
+    // tempo real?". O que se digita na Retirada vai para o GALINT e aparece no painel do site, que pode mexer e
+    // registrar ("Sim, pelos dois"). Nada aqui mostra alerta: sem rede, a Retirada segue igual. 404 = servidor ainda
+    // sem a função (não religado): para de tentar até o app abrir de novo. Sem troca de servidor por pedido (a
+    // consulta é a cada 1,5 s; quem troca é a Retirada de verdade).
+    async assistidaPedido(metodo, caminho, corpo = undefined) {
+        if (this.assistidaDesligada) return { success: false, desligada: true };
+        try {
+            if (!this.client || !this.baseURL) return { success: false };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false };
+            const config = { headers: { Authorization: `Bearer ${token}` }, timeout: 8000, __trocouServidor: true };
+            const response = metodo === 'get'
+                ? await this.client.get(caminho, config)
+                : await this.client.post(caminho, corpo ?? {}, config);
+            return response.data || { success: false };
+        } catch (error) {
+            const status = error?.response?.status;
+            if (status === 404) this.assistidaDesligada = true;
+            const dados = error?.response?.data;
+            return { ...(dados && typeof dados === 'object' ? dados : {}), success: false, status };
+        }
+    }
+
+    assistidaLer(desde) {
+        return this.assistidaPedido('get', `/api/mobile/assistida?desde=${Math.max(0, Number(desde) || 0)}`);
+    }
+
+    // { autor, base (a versão em que a mudança foi feita), estado, motivo ('registrada' depois de dar saída) }
+    assistidaGravar(corpo) {
+        return this.assistidaPedido('post', '/api/mobile/assistida', corpo);
+    }
+
+    assistidaTravar(autor) {
+        return this.assistidaPedido('post', '/api/mobile/assistida/travar', { autor });
+    }
+
+    assistidaSoltar(autor) {
+        return this.assistidaPedido('post', '/api/mobile/assistida/soltar', { autor });
+    }
+
     nfChave(chave) {
         return this.nfPedido('post', '/api/mobile/nf/chave', { chave });
     }

@@ -32,6 +32,7 @@ import {
     tipoSemServidor,
 } from '../utils/devolucaoConta';
 import DoneModal from '../components/DoneModal';
+import { estadoDevolucao, linhaDevolucao, useAssistidaDevolucao } from '../services/assistidaDevolucao';
 import { acharPessoa } from '../utils/buscaFalada';
 
 const FRACOES = [0.25, 0.5, 0.75, 1];
@@ -102,6 +103,23 @@ export default function DevolverScreen({ navigation, route }) {
     const [photoFailed, setPhotoFailed] = useState(false);
     const [done, setDone] = useState(null); // janela de conclusão (DoneModal)
     const photoUri = photoFailed ? null : resolvePhotoUri(item);
+
+    // 2.11.5: a devolução aparece ao vivo no painel do site (services/assistidaDevolucao.js).
+    const codigoDoItem = String(item?.id || item?.codigo_barras || '').trim();
+    const devolucaoNoPainel = useAssistidaDevolucao(devolvedorSelecionado?.matricula && codigoDoItem ? estadoDevolucao([{
+        matricula: String(devolvedorSelecionado.matricula).trim(),
+        nome: devolvedorSelecionado.nome,
+        cargo: devolvedorSelecionado.cargo,
+        itens: [linhaDevolucao({
+            id: 'devolucao',
+            codigo: codigoDoItem,
+            descricao: item?.descricao || item?.nome,
+            categoria: item?.categoria,
+            unidade: tipo.unidade || item?.unidade,
+            quantidade: falta ? 0 : quantidadeBase(tipo, quantidadeNum, comEmbalagem && quantidadeDireta),
+            foto_url: item?.foto_url,
+        })],
+    }]) : null);
 
     const saldoAtual = useMemo(() => {
         const q = Number(item?.quantidade ?? 0);
@@ -256,6 +274,7 @@ export default function DevolverScreen({ navigation, route }) {
                 Alert.alert('Erro', result.message);
                 return;
             }
+            devolucaoNoPainel();
 
 
             const novoSaldoRaw = result.data?.item?.saldo;

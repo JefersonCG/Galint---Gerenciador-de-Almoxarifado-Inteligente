@@ -40,6 +40,8 @@ const itemDoCartao = (entry) => ({
     codigo: String(entry?.codigo || '').trim(),
     descricao: entry?.descricao || 'Item',
     quantidade: String(entry?.quantidade ?? '').trim(),
+    // 22/12/2026: a quantidade na unidade do preço, para o cartão da saída escrever o valor (sem ela, o GALINT lê do texto).
+    quantidade_base: Number.isFinite(Number(entry?.quantidade_base)) && entry?.quantidade_base !== null && entry?.quantidade_base !== '' ? Number(entry.quantidade_base) : null,
     ferramenta: Boolean(entry?.ferramenta),
     custodia: entry?.custodia || null,
 });
