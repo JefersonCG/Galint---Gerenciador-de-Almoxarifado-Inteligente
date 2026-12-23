@@ -86,3 +86,21 @@ html body .modal .modal-content .list-group-item {
 html body .modal .modal-content .list-group-item:hover { background-color: #f5f8fb !important; transform: none !important; }
 html body .modal .modal-content table { --bs-table-bg: transparent; --bs-table-color: #1f2937; color: #1f2937; }
 html body .modal .modal-content :is(.nav-tabs, .nav-pills) .nav-link:not(.active) { color: var(--gmc-suave, #6b7280) !important; }
+
+/* 23/12/2026, print do usuário no Relatório de Escopo: "preciso que toggle tenha uma cor, pois quando seleciono não
+   parece que está deslizando". As regras acima deixam branco tudo o que está dentro de um botão (button:not(.btn) *),
+   inclusive o trilho do toggle: ligado e desligado ficavam iguais. Desligado = cinza; ligado = o verde do Gerar XLS.
+   O :is(.modal, #gmc-forca) dá a estas regras o peso de um id, para vencerem as de cima. */
+html body :is(.modal, #gmc-forca) .modal-content .scope-report-switch-toggle {
+    background-color: #cbd5e1 !important;
+    border: 1px solid #b6c2d1 !important;
+}
+html body :is(.modal, #gmc-forca) .modal-content .scope-report-switch-option.is-selected .scope-report-switch-toggle {
+    background-color: #198754 !important;
+    border-color: #146c43 !important;
+    box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.2) !important;
+}
+html body :is(.modal, #gmc-forca) .modal-content .scope-report-switch-option.is-selected {
+    background-color: #eef8f2 !important;
+    border-color: #198754 !important;
+}
