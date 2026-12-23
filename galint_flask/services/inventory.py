@@ -2907,6 +2907,14 @@ class InventoryService:
             adjustment_payload=adjustment_payload,
         )
         audit_context_norm.update(target_context)
+        if target_balance is not None:
+            # Trava do saldo pela NF (23/12/2026, "depois que salva é só retirada e devolução que muda alguma coisa"):
+            # item que entrou por documento só aceita o saldo que tem ou o que bate com a NF. Antes de qualquer
+            # gravação, para a recusa não deixar a troca de código feita pela metade.
+            from .trava_saldo_nf import conferir as conferir_saldo_pela_nf
+
+            saldo_antes = float(self.get_admin_balance_snapshot(codigo_atual_norm).get("saldo_exibido") or 0.0)
+            conferir_saldo_pela_nf(codigo_atual_norm, float(target_balance), saldo_antes)
 
         code_audit_context = dict(audit_context_norm)
         code_audit_context["codigo_item_anterior"] = codigo_atual_norm

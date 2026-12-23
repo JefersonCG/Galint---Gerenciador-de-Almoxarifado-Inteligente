@@ -61,7 +61,10 @@ def test_ferramenta_sem_embalagem_nao_tem_conteudo_no_nome():
     assert infer_packaging_measure(cacamba) is None
     assert resolve_canonical_unit(cacamba) == "un" and resolve_packaging_factor(cacamba) == 0
     massa = _item(descricao="MASSA ADESIVA 400G", categoria="Material Construção", unidade="Unidade")
-    assert infer_packaging_measure(massa) == (0.4, "kg")  # material continua baixando em fração
+    # Até 23/12/2026 o material sem embalagem baixava em fração pelo nome (0,4 kg). Ordem do usuário nesse dia: "quando
+    # coloco 18Kg ou 18L é só referencia. não é pra multiplicar nada por conta da descrição do produto".
+    assert infer_packaging_measure(massa) is None
+    assert resolve_canonical_unit(massa) == "un" and resolve_packaging_factor(massa) == 0
 
 
 @compiles(JSONB, "sqlite")

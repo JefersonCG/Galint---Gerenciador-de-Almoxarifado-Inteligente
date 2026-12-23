@@ -296,8 +296,18 @@ def _resolve_grandeza_reference_unit(*, item: Item, package_type: str, lookup_te
 
 
 def infer_packaging_measure(item: Item) -> tuple[float, str] | None:
+    """Conteúdo de UMA embalagem do item: (quantidade, unidade base), pelos campos do cadastro.
+
+    23/12/2026, ordem do usuário: "quando coloco 18Kg ou 18L é só referencia. não é pra multiplicar nada por conta da
+    descrição do produto." Erro que originou: o TECHPLUS TOP 1000 18KG (cadastro em Unidade, sem embalagem) ganhou
+    grandeza 18 pelo nome ao salvar e a NF de 5 unidades entrou como 90 kg. Desde então: item sem embalagem não tem
+    conteúdo (cada unidade é uma unidade), e a medida escrita na descrição não é lida como tamanho de embalagem.
+    """
     tipo_emb = (getattr(item, "tipo_embalagem_novo", None) or "").strip().lower()
     unidade_raw = (getattr(item, "unidade", None) or "").strip().lower()
+    if not tipo_emb:
+        sem_embalagem = _normalize_simple_unit(unidade_raw)
+        return (1.0, sem_embalagem) if sem_embalagem and sem_embalagem != "un" else None
     lookup_text = _build_packaging_lookup_text(item)
 
     litros_por = _as_positive_float(getattr(item, "litros_por_embalagem", None))
@@ -324,14 +334,9 @@ def infer_packaging_measure(item: Item) -> tuple[float, str] | None:
             if factor > 0:
                 return factor, normalized
 
-    parsed_measure = _extract_measure_from_text(lookup_text)
-    # 07/12/2026: ferramenta sem embalagem não tem conteúdo. A "CAÇAMBA P/ TINTA 10L" (cadastro em Unidade) virava
-    # 10 litros por caçamba e a devolução de 1 caçamba entrou como 10 no razão.
-    if parsed_measure is not None and (tipo_emb or not _is_tool(item)):
-        if _accept_text_measure(unit=parsed_measure[1], package_type=tipo_emb, lookup_text=lookup_text):
-            return parsed_measure
-        if not tipo_emb and _accept_untyped_text_measure(unit=parsed_measure[1], lookup_text=lookup_text):
-            return parsed_measure
+    gravada = _conversao_gravada(item, tipo_emb)
+    if gravada is not None and not _as_positive_float(getattr(item, "unidades_por_embalagem", None)):
+        return gravada
 
     unidades_por = _as_positive_float(getattr(item, "unidades_por_embalagem", None))
     mapped_unit = _normalize_simple_unit(unidade_raw)
@@ -472,8 +477,36 @@ def has_active_unit_config(item: Item) -> bool:
     )
 
 
+def _conversao_gravada(item: Item, tipo_emb: str) -> tuple[float, str] | None:
+    """(quantas unidades base cabem na embalagem, unidade base) pela conversão gravada (Unidades Dinâmicas) ativa.
+
+    23/12/2026: o tamanho deixou de ser lido do nome; os rolos que só tinham o tamanho no nome (FITA ZEBRADA 70X200m,
+    FITA CREPE ...X50M) seguem pela conversão rolo → metro que o cadastro já gravou.
+    """
+    if not tipo_emb:
+        return None
+    for conversao in _read_field(item, "product_unit_conversions", []) or []:
+        if not _read_field(conversao, "active", False):
+            continue
+        if (_read_field(conversao, "from_unit", None) or "").strip().lower() != tipo_emb:
+            continue
+        fator = _as_positive_float(_read_field(conversao, "factor", None))
+        destino = _normalize_simple_unit(_read_field(conversao, "to_unit", None))
+        if fator > 0 and destino:
+            return fator, destino
+    return None
+
+
+def _fator_das_conversoes_gravadas(item: Item, tipo_emb: str) -> float:
+    gravada = _conversao_gravada(item, tipo_emb)
+    return gravada[0] if gravada else 0.0
+
+
 def resolve_packaging_factor(item: Item) -> float:
     tipo_emb = (_read_field(item, "tipo_embalagem_novo", None) or "").strip().lower()
+    if not tipo_emb:
+        # Sem embalagem, nada multiplica (23/12/2026): grandeza, litros ou medida no nome são só referência.
+        return 0.0
     unidades_por = _as_positive_float(_read_field(item, "unidades_por_embalagem", None))
     litros_por = _as_positive_float(_read_field(item, "litros_por_embalagem", None))
     grandeza_ref = _as_positive_float(_read_field(item, "grandeza_referencia", None))
@@ -502,6 +535,9 @@ def resolve_packaging_factor(item: Item) -> float:
         return litros_por
     if grandeza_ref > 0:
         return grandeza_ref
+    gravado = _fator_das_conversoes_gravadas(item, tipo_emb)
+    if gravado > 0:
+        return gravado
     inferred_measure = infer_packaging_measure(item)
     if inferred_measure is not None and inferred_measure[0] > 0:
         return inferred_measure[0]
@@ -551,12 +587,19 @@ def resolve_canonical_unit(item: Item) -> str:
         if unit_code_raw and not is_packaging_unit_code(unit_code_raw):
             return unit_code_raw
 
+    tipo_emb = (_read_field(item, "tipo_embalagem_novo", None) or "").strip().lower()
+    unidade_raw = (_read_field(item, "unidade", None) or "").strip().lower()
+    if not tipo_emb:
+        # Sem embalagem, a unidade é a do cadastro (23/12/2026): a grandeza 18 do TECHPLUS fazia dele um item em kg.
+        mapped_sem_embalagem = _normalize_simple_unit(unidade_raw)
+        if mapped_sem_embalagem:
+            return mapped_sem_embalagem
+        return unidade_raw if unidade_raw and not is_packaging_unit_code(unidade_raw) else "un"
+
     inferred_measure = infer_packaging_measure(item)
     if inferred_measure is not None:
         return inferred_measure[1]
 
-    tipo_emb = (_read_field(item, "tipo_embalagem_novo", None) or "").strip().lower()
-    unidade_raw = (_read_field(item, "unidade", None) or "").strip().lower()
     litros_por = _as_positive_float(_read_field(item, "litros_por_embalagem", None))
     grandeza_ref = _as_positive_float(_read_field(item, "grandeza_referencia", None))
     unidades_por = _as_positive_float(_read_field(item, "unidades_por_embalagem", None))
