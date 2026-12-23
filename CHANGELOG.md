@@ -2,6 +2,22 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.12.0] - 2026-12-23 (código 63)
+
+### Novo
+- **Devolução pelo nome do colaborador.** Pedido do usuário: "quando digitarmos o nome do colaborador vai aparecer a
+  lista de todos os itens que ele retirou, de todos do dia e dos dias anteriores, com a opção de selecionar para entrar
+  na lista de devolução, e assim dá uma devolução unica do colaborador". Na Devolução, o nome digitado (3 letras ou
+  mais; cada palavra é o começo de uma palavra do nome, `utils/pessoaDigitada.js`) abre as saídas dele separadas por
+  dia (HOJE, ONTEM, 21/12/2026...), de 60 em 60 com MAIS ANTIGAS, já com a seleção ligada; "Devolver N itens" leva à
+  devolução de vários itens, numa confirmação e numa imagem só. Dois nomes que combinam (duas GLÁUCIAs) aparecem como
+  botões. Quem não é administrador/gerente só acha a si mesmo. Rota `/api/mobile/saidas/colaborador/<matrícula>`
+  (vale ao religar o GALINT; antes disso a Devolução segue com a lista de hoje).
+
+### Corrigido
+- **Quantidade da devolução de vários itens.** O campo vem com o que falta devolver só das saídas MARCADAS
+  (`pendente_saida`); antes vinha a soma de todas as saídas daquele item na lista.
+
 ## [2.9.9] - 2026-12-09 (código 55)
 
 ### Novo

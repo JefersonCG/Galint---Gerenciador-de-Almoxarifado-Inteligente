@@ -22,6 +22,7 @@ import { contarFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
 import { pessoasParaVoz } from '../services/pessoasVoz';
 import { acharPessoa, buscarComNota, buscarMaterial, interpretarComando } from '../utils/buscaFalada';
+import { pessoasPeloTexto, rotuloDoDia } from '../utils/pessoaDigitada';
 import { resolvePhotoUri } from '../components/StockCountPanel';
 import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
@@ -70,6 +71,19 @@ export default function MovimentoScreen({ navigation, route }) {
     // e não abre nada no toque (antes só o toque longo era barrado: a LUMINÁRIA do RAIMUNDO foi devolvida duas vezes).
     const [marcadas, setMarcadas] = useState(null);
 
+    // 2.12.0 (23/12/2026, pedido do usuário): "quando digitarmos o nome do colaborador vai aparecer a lista de todos os
+    // itens que ele retirou, de todos do dia e dos dias anteriores, com a opção de selecionar para entrar na lista de
+    // devolução, e assim dá uma devolução unica do colaborador". O nome digitado (utils/pessoaDigitada) abre as saídas
+    // dele por dia (/api/mobile/saidas/colaborador), já com a seleção ligada; "Devolver N itens" leva à DevolverVarios.
+    // Quem não é administrador/gerente só acha a si mesmo. GALINT sem a rota (404): fica a lista de hoje, como antes.
+    const podeEscolher = Boolean(user?.is_admin || user?.is_manager || String(user?.cargo || '').toLowerCase().includes('gerente'));
+    const [pessoas, setPessoas] = useState([]);
+    const [pessoa, setPessoa] = useState(null); // { matricula, nome }
+    const [daPessoa, setDaPessoa] = useState({ carregando: false, linhas: [], mais: false, antes: null, aviso: '' });
+    const semRotaColaborador = useRef(false);
+    const pedidoDaPessoa = useRef(null); // matrícula do último pedido: resposta de outra pessoa é descartada
+    const pessoaAberta = useRef(null); // a mesma pessoa, para recarregar ao voltar da devolução
+
     const carregarHoje = useCallback(async () => {
         setHoje((atual) => ({ ...atual, carregando: true }));
         const resultado = await ApiService.getSaidasHoje();
@@ -84,6 +98,75 @@ export default function MovimentoScreen({ navigation, route }) {
             return undefined;
         }, [carregarHoje, fixo])
     );
+
+    const carregarDaPessoa = useCallback(async (quem, antes = null) => {
+        if (!quem?.matricula) return;
+        pedidoDaPessoa.current = quem.matricula;
+        setDaPessoa((atual) => ({ ...(antes ? atual : { linhas: [], mais: false, antes: null }), carregando: true, aviso: '' }));
+        const resultado = await ApiService.getSaidasDoColaborador(quem.matricula, antes);
+        if (pedidoDaPessoa.current !== quem.matricula) return;
+        if (resultado?.semRota) {
+            semRotaColaborador.current = true;
+            setPessoa(null);
+            return;
+        }
+        if (!resultado?.success) {
+            setDaPessoa((atual) => ({ ...atual, carregando: false, aviso: resultado?.message || 'Sem resposta do servidor.' }));
+            return;
+        }
+        const novas = Array.isArray(resultado.data) ? resultado.data : [];
+        setDaPessoa((atual) => {
+            const vistas = new Set(antes ? atual.linhas.map((linha) => linha.id) : []);
+            return {
+                carregando: false,
+                linhas: antes ? [...atual.linhas, ...novas.filter((linha) => !vistas.has(linha.id))] : novas,
+                mais: Boolean(resultado.mais),
+                antes: resultado.antes || null,
+                aviso: '',
+            };
+        });
+    }, []);
+
+    useFocusEffect(
+        useCallback(() => {
+            if (fixo) pessoasParaVoz().then((lista) => setPessoas(Array.isArray(lista) ? lista : [])).catch(() => {});
+            // Voltando da devolução, a lista do colaborador recarrega (o que voltou fica opaco) e a seleção religa.
+            if (fixo && pessoaAberta.current) {
+                setMarcadas([]);
+                carregarDaPessoa(pessoaAberta.current);
+            }
+            return undefined;
+        }, [carregarDaPessoa, fixo])
+    );
+
+    const candidatos = useMemo(() => {
+        if (!fixo || semRotaColaborador.current) return [];
+        const achados = pessoasPeloTexto(pessoas, busca);
+        if (podeEscolher) return achados;
+        const minha = String(user?.matricula || '').trim();
+        return achados.filter((achado) => String(achado?.matricula || '').trim() === minha);
+    }, [busca, fixo, pessoas, podeEscolher, user]);
+
+    // Um nome só: abre direto. Vários (duas GLÁUCIAs): a pessoa toca no nome. O texto deixou de bater: volta a busca.
+    useEffect(() => {
+        if (candidatos.length === 1) {
+            if (candidatos[0].matricula !== pessoa?.matricula) setPessoa({ matricula: candidatos[0].matricula, nome: candidatos[0].nome });
+        } else if (pessoa && !candidatos.some((achado) => achado.matricula === pessoa.matricula)) {
+            setPessoa(null);
+        }
+    }, [candidatos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        pessoaAberta.current = pessoa;
+        if (!pessoa) {
+            pedidoDaPessoa.current = null;
+            setDaPessoa({ carregando: false, linhas: [], mais: false, antes: null, aviso: '' });
+            setMarcadas(null);
+            return;
+        }
+        setMarcadas([]);
+        carregarDaPessoa(pessoa);
+    }, [pessoa?.matricula]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Com texto digitado, só as saídas que batem (material ou pessoa); com a fala, as que batem sobem.
     const linhasHoje = useMemo(() => {
@@ -222,6 +305,7 @@ export default function MovimentoScreen({ navigation, route }) {
     const alternar = useCallback((linha) => {
         if (!linha || linha.pendente === false) return;
         InactivityService.recordActivity();
+        Keyboard.dismiss();
         setMarcadas((atual) => {
             const lista = atual || [];
             const resto = lista.filter((id) => id !== linha.id);
@@ -230,11 +314,12 @@ export default function MovimentoScreen({ navigation, route }) {
     }, []);
 
     const devolverMarcadas = useCallback(() => {
-        const escolhidas = hoje.linhas.filter((linha) => (marcadas || []).includes(linha.id));
+        const fonte = pessoa ? daPessoa.linhas : hoje.linhas;
+        const escolhidas = fonte.filter((linha) => (marcadas || []).includes(linha.id));
         if (!escolhidas.length) return;
         setMarcadas(null);
         open('DevolverVarios', { linhas: escolhidas });
-    }, [hoje.linhas, marcadas, open]);
+    }, [daPessoa.linhas, hoje.linhas, marcadas, open, pessoa]);
 
     const ouvirNaDevolucao = useCallback(async (frase) => {
         InactivityService.recordActivity();
@@ -342,6 +427,37 @@ export default function MovimentoScreen({ navigation, route }) {
         </TouchableOpacity>
     );
 
+    const linhaDaLista = (linha, marcada, comNome) => {
+        const foto = resolvePhotoUri(linha);
+        const voltou = linha.pendente === false;
+        const escolhida = Boolean(marcadas && marcadas.includes(linha.id));
+        return (
+            <TouchableOpacity
+                key={String(linha.id)}
+                style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, escolhida && styles.hojeLinhaEscolhida, voltou && styles.hojeLinhaVoltou]}
+                onPress={() => (voltou ? null : marcadas ? alternar(linha) : abrirDaLista(linha))}
+                disabled={voltou}
+                onLongPress={() => (voltou ? null : alternar(linha))}
+                delayLongPress={350}
+                activeOpacity={0.8}
+            >
+                <FotoItem uri={foto} style={styles.hojeFoto} icone={linha.ferramenta ? '🔧' : '📦'} />
+                <View style={styles.hojeTexto}>
+                    <Text style={styles.listaNome} numberOfLines={2}>{linha.descricao}</Text>
+                    <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? `  ✓ devolvido${linha.devolvida_as ? ` ${linha.devolvida_as}` : ''}` : ''}</Text>
+                    <Text style={styles.listaDetalhe} numberOfLines={1}>
+                        {[comNome ? linha.nome : null, linha.local, linha.hora].filter(Boolean).join(' • ')}
+                    </Text>
+                </View>
+                {marcadas && !voltou ? (
+                    <View style={[styles.caixa, escolhida && styles.caixaMarcada]}>
+                        {escolhida ? <Text style={styles.caixaVisto}>✓</Text> : null}
+                    </View>
+                ) : null}
+            </TouchableOpacity>
+        );
+    };
+
     return (
         <View style={styles.container}>
         <ScrollView style={styles.container} contentContainerStyle={[styles.content, marcadas?.length ? styles.contentComBarra : null]}>
@@ -402,7 +518,24 @@ export default function MovimentoScreen({ navigation, route }) {
                                 <BotaoVoz tamanho={54} onFala={ouvirNaDevolucao} />
                             </View>
                             {abrindo ? <ActivityIndicator color={heroPalette.primary} style={styles.abrindo} /> : null}
-                            {sugestoes.length ? (
+                            {!pessoa && candidatos.length > 1 ? (
+                                <View style={styles.pessoasLinha}>
+                                    {candidatos.map((achado) => (
+                                        <TouchableOpacity
+                                            key={String(achado.matricula)}
+                                            style={styles.pessoaChip}
+                                            onPress={() => {
+                                                Keyboard.dismiss();
+                                                setPessoa({ matricula: achado.matricula, nome: achado.nome });
+                                            }}
+                                            activeOpacity={0.85}
+                                        >
+                                            <Text style={styles.pessoaChipTexto} numberOfLines={1}>👤 {String(achado.nome || '').toUpperCase()}</Text>
+                                        </TouchableOpacity>
+                                    ))}
+                                </View>
+                            ) : null}
+                            {sugestoes.length && !pessoa ? (
                                 <View style={styles.lista}>
                                     {sugestoes.map((entry) => (
                                         <TouchableOpacity
@@ -417,7 +550,54 @@ export default function MovimentoScreen({ navigation, route }) {
                                     ))}
                                 </View>
                             ) : null}
-                            {linhasHoje.length || hoje.carregando || hoje.aviso ? (
+                            {pessoa ? (
+                                <View style={styles.hoje}>
+                                    <View style={styles.hojeTopo}>
+                                        <Text style={[styles.hojeTitulo, styles.pessoaTitulo]} numberOfLines={1}>👤 {String(pessoa.nome || '').toUpperCase()}</Text>
+                                        <View style={styles.hojeAcoes}>
+                                            {daPessoa.carregando && !daPessoa.linhas.length ? <ActivityIndicator size="small" color={heroPalette.primary} /> : (
+                                                <Text style={styles.hojeTotal}>{daPessoa.linhas.length}{daPessoa.mais ? '+' : ''}</Text>
+                                            )}
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    Keyboard.dismiss();
+                                                    setBusca('');
+                                                    setPessoa(null);
+                                                }}
+                                                style={styles.varios}
+                                                hitSlop={8}
+                                                accessibilityLabel="Fechar"
+                                                activeOpacity={0.8}
+                                            >
+                                                <Text style={styles.variosTexto}>✕</Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                    {daPessoa.aviso && !daPessoa.linhas.length ? <Text style={styles.hojeAviso}>{daPessoa.aviso}</Text> : null}
+                                    {daPessoa.linhas.map((linha, indice) => {
+                                        const dia = rotuloDoDia(linha.data);
+                                        const novoDia = indice === 0 || dia !== rotuloDoDia(daPessoa.linhas[indice - 1].data);
+                                        return (
+                                            <React.Fragment key={String(linha.id)}>
+                                                {novoDia && dia ? <Text style={styles.dia}>{dia}</Text> : null}
+                                                {linhaDaLista(linha, false, false)}
+                                            </React.Fragment>
+                                        );
+                                    })}
+                                    {daPessoa.mais ? (
+                                        <TouchableOpacity
+                                            style={styles.maisAntigas}
+                                            onPress={() => carregarDaPessoa(pessoa, daPessoa.antes)}
+                                            disabled={daPessoa.carregando}
+                                            activeOpacity={0.85}
+                                        >
+                                            {daPessoa.carregando ? <ActivityIndicator size="small" color={heroPalette.primary} /> : (
+                                                <Text style={styles.maisAntigasTexto}>MAIS ANTIGAS</Text>
+                                            )}
+                                        </TouchableOpacity>
+                                    ) : null}
+                                </View>
+                            ) : linhasHoje.length || hoje.carregando || hoje.aviso ? (
                                 <View style={styles.hoje}>
                                     <View style={styles.hojeTopo}>
                                         <Text style={styles.hojeTitulo}>Saíram hoje</Text>
@@ -433,36 +613,7 @@ export default function MovimentoScreen({ navigation, route }) {
                                         </View>
                                     </View>
                                     {hoje.aviso && !linhasHoje.length ? <Text style={styles.hojeAviso}>{hoje.aviso}</Text> : null}
-                                    {linhasHoje.map(({ linha, marcada }) => {
-                                        const foto = resolvePhotoUri(linha);
-                                        const voltou = linha.pendente === false;
-                                        const escolhida = Boolean(marcadas && marcadas.includes(linha.id));
-                                        return (
-                                            <TouchableOpacity
-                                                key={String(linha.id)}
-                                                style={[styles.hojeLinha, marcada && styles.hojeLinhaMarcada, escolhida && styles.hojeLinhaEscolhida, voltou && styles.hojeLinhaVoltou]}
-                                                onPress={() => (voltou ? null : marcadas ? alternar(linha) : abrirDaLista(linha))}
-                                                disabled={voltou}
-                                                onLongPress={() => (voltou ? null : alternar(linha))}
-                                                delayLongPress={350}
-                                                activeOpacity={0.8}
-                                            >
-                                                <FotoItem uri={foto} style={styles.hojeFoto} icone={linha.ferramenta ? '🔧' : '📦'} />
-                                                <View style={styles.hojeTexto}>
-                                                    <Text style={styles.listaNome} numberOfLines={2}>{linha.descricao}</Text>
-                                                    <Text style={styles.hojeQtd} numberOfLines={1}>{linha.quantidade_texto}{voltou ? `  ✓ devolvido${linha.devolvida_as ? ` ${linha.devolvida_as}` : ''}` : ''}</Text>
-                                                    <Text style={styles.listaDetalhe} numberOfLines={1}>
-                                                        {[linha.nome, linha.local, linha.hora].filter(Boolean).join(' • ')}
-                                                    </Text>
-                                                </View>
-                                                {marcadas && !voltou ? (
-                                                    <View style={[styles.caixa, escolhida && styles.caixaMarcada]}>
-                                                        {escolhida ? <Text style={styles.caixaVisto}>✓</Text> : null}
-                                                    </View>
-                                                ) : null}
-                                            </TouchableOpacity>
-                                        );
-                                    })}
+                                    {linhasHoje.map(({ linha, marcada }) => linhaDaLista(linha, marcada, true))}
                                 </View>
                             ) : null}
                         </>
@@ -550,4 +701,12 @@ const styles = StyleSheet.create({
     barra: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, backgroundColor: heroPalette.bg, borderTopWidth: 1, borderTopColor: heroPalette.border },
     barraBotao: { height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: heroPalette.primaryStrong },
     barraTexto: { color: heroPalette.bg, fontSize: 17, fontWeight: '800' },
+    // 2.12.0: devolução pelo nome do colaborador (todas as saídas dele, por dia)
+    pessoasLinha: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+    pessoaChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, borderWidth: 1, borderColor: heroPalette.primary, backgroundColor: heroPalette.panel },
+    pessoaChipTexto: { color: heroPalette.text, fontSize: 14, fontWeight: '800' },
+    pessoaTitulo: { flex: 1, marginRight: 10 },
+    dia: { color: heroPalette.textMuted, fontSize: 13, fontWeight: '900', letterSpacing: 0.5, marginTop: 8, marginBottom: 6 },
+    maisAntigas: { height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: heroPalette.border, backgroundColor: heroPalette.panel, marginTop: 4 },
+    maisAntigasTexto: { color: heroPalette.text, fontSize: 15, fontWeight: '800' },
 });

@@ -856,6 +856,27 @@ class ApiService {
         }
     }
 
+    // 2.12.0 (23/12/2026): saídas de um colaborador em todos os dias, de 60 em 60 ({ data, pessoa, mais, antes }).
+    // `antes` = id da última saída da página anterior. 404 com o GALINT antigo: a tela volta à lista de hoje.
+    async getSaidasDoColaborador(matricula, antes = null) {
+        try {
+            await this.ensureLocalReady();
+            if (!(await this.isOnline())) return { success: false, offline: true, message: 'Sem conexão com o servidor.' };
+            const token = await AsyncStorage.getItem('token');
+            if (!token) return { success: false, message: 'Faça login novamente.' };
+            const response = await this.client.get(`/api/mobile/saidas/colaborador/${encodeURIComponent(String(matricula || ''))}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                params: antes ? { antes } : {},
+            });
+            return response.data;
+        } catch (error) {
+            const status = error?.response?.status;
+            const message = error?.response?.data?.message;
+            // 404 sem mensagem = o GALINT ainda não tem a rota (falta religar); com mensagem = colaborador não achado.
+            return { success: false, status, semRota: status === 404 && typeof message !== 'string', message: message || 'Sem resposta do servidor.' };
+        }
+    }
+
     // 2.9.8 (08/12/2026): "Saldo a conferir" ({ pronto, itens: [{ codigo, descricao, motivo, saldo_display, foto_url }] }).
     // pronto=false: o servidor ainda está fazendo a conta (a tela pergunta de novo).
     async getSaldoAConferir() {

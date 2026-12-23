@@ -3,20 +3,26 @@
 // (DevolverVariosScreen), para serem testadas no Node.
 import { nomeEmbalagem } from './devolucaoConta';
 
-// Saídas marcadas em "Saíram hoje" -> uma devolução por item e por pessoa. Duas saídas do mesmo item pela mesma
-// pessoa viram uma linha só: o que falta devolver (pendente_quantidade, do servidor) já é por item e pessoa.
+// Saídas marcadas na lista da Devolução -> uma devolução por item e por pessoa. Duas saídas do mesmo item pela mesma
+// pessoa viram uma linha só. 2.12.0 (23/12/2026, lista do colaborador em todos os dias): o que falta devolver é a
+// soma das saídas MARCADAS (pendente_saida, do servidor); antes era o pendente_quantidade, a soma de todas as saídas
+// da lista daquele item, e marcar só a de hoje traria também o que ficou da semana passada. Servidor sem
+// pendente_saida: segue o pendente_quantidade.
+const numero = (valor) => (valor == null || valor === '' || !Number.isFinite(Number(valor)) ? null : Number(valor));
+
 export function agruparSelecionadas(linhas) {
     const grupos = new Map();
     (Array.isArray(linhas) ? linhas : []).forEach((linha) => {
         const codigo = String(linha?.codigo || '').trim();
         if (!codigo) return;
         const chave = `${codigo}|${String(linha?.matricula || '').trim()}`;
+        const daSaida = numero(linha?.pendente_saida);
         const atual = grupos.get(chave);
         if (atual) {
             atual.saidas += 1;
+            atual.somaSaidas = atual.somaSaidas == null || daSaida == null ? null : atual.somaSaidas + daSaida;
             return;
         }
-        const pendente = Number(linha?.pendente_quantidade);
         grupos.set(chave, {
             chave,
             codigo,
@@ -25,11 +31,14 @@ export function agruparSelecionadas(linhas) {
             nome: String(linha?.nome || '').trim(),
             ferramenta: Boolean(linha?.ferramenta),
             foto_url: linha?.foto_url || null,
-            pendente: linha?.pendente_quantidade == null || !Number.isFinite(pendente) ? null : pendente,
+            pendente: numero(linha?.pendente_quantidade),
+            somaSaidas: daSaida,
             saidas: 1,
         });
     });
-    return [...grupos.values()];
+    return [...grupos.values()].map(({ somaSaidas, ...grupo }) => (
+        somaSaidas == null ? grupo : { ...grupo, pendente: Number(somaSaidas.toFixed(3)) }
+    ));
 }
 
 // Quantidade que já vem no campo, na unidade em que a pessoa digita: o que falta devolver. Ferramenta sem essa
