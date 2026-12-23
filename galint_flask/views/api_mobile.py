@@ -15,7 +15,9 @@ from typing import Any
 import jwt
 from pathlib import Path
 from flask import Blueprint, current_app, g, jsonify, request, send_file
+from sqlalchemy import and_ as sa_and
 from sqlalchemy import case as sa_case
+from sqlalchemy import or_ as sa_or
 from sqlalchemy import func as sa_func
 from sqlalchemy.orm import selectinload
 
@@ -3738,57 +3740,52 @@ def _numero_curto(valor: float) -> str:
     return texto.replace(".", ",") or "0"
 
 
-@blueprint.get("/saidas/hoje")
-@token_required
-def mobile_saidas_de_hoje(current_user: Usuario):
-    """Saídas de hoje, da mais recente para a mais antiga (app 2.7.5, lista da Devolução).
+def _ferramenta_em_uso_por_saida(codigo: str, matricula: str) -> dict[int, float]:
+    """Unidades em uso de uma ferramenta pela pessoa, distribuídas pelas saídas dela, da mais recente para a mais antiga.
 
-    Pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que apareça a
-    lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". Materiais e
-    ferramentas (tabela saidas). `pendente` diz se ainda há o que devolver daquele item por aquela pessoa (material:
-    get_material_return_pending; ferramenta: custódia em uso), para o app marcar o que já voltou. Quem tem "App só
-    de retirada" devolve em nome próprio, então vê só as saídas dele. Só leitura.
-
-    App 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): `pendente_quantidade`
-    diz quanto ainda falta devolver daquele item por aquela pessoa, na unidade base (a mesma da devolução de material;
-    ferramenta: unidades em uso), para a devolução de vários itens já vir preenchida. A `quantidade` da saída é a que
-    foi digitada (3 pacotes = 3) e não serve para isso.
+    Antes (app 2.7.5) a conta corria só pelas saídas de hoje; com a lista de todos os dias de um colaborador (app 2.12.0)
+    ela corre pelo histórico inteiro dele no item. Para as saídas de hoje o resultado é o mesmo: as mais recentes
+    recebem primeiro.
     """
-    if not _pode_devolver_pelo_app(current_user):
-        return jsonify({"success": False, "message": "Acesso negado"}), 403
-    from ..services.embalagem_service import EmbalagemService
-
-    inicio = datetime.combine(TimeService.now_db().date(), datetime.min.time())
-    consulta = (
-        Saida.query.options(selectinload(Saida.item), selectinload(Saida.usuario))
-        .filter(Saida.data_saida >= inicio)
+    em_uso = float(sum(
+        int(r.quantidade or 1)
+        for r in RetiradaFerramenta.query.filter(
+            RetiradaFerramenta.codigo_item == codigo,
+            RetiradaFerramenta.matricula == matricula,
+            RetiradaFerramenta.status == "em_uso",
+        ).all()
+    ))
+    resultado: dict[int, float] = {}
+    if em_uso <= 0:
+        return resultado
+    saidas = (
+        db.session.query(Saida.id_saida, Saida.quantidade)
+        .filter(Saida.codigo_item == codigo, Saida.matricula == matricula)
         .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+        .all()
     )
-    if not _is_admin_or_manager(current_user):
-        consulta = consulta.filter(Saida.matricula == current_user.matricula)
+    for id_saida, quantidade in saidas:
+        desta = min(float(quantidade or 1), em_uso)
+        resultado[int(id_saida)] = desta
+        em_uso -= desta
+        if em_uso <= 1e-9:
+            break
+    return resultado
 
-    # 08/12/2026 ("as devoluções, quando eram realizadas via apk, ficavam opacas e inselecionáveis... e não fica mais"):
-    # `pendente` é da própria saída. Material: o que falta voltar dela (inventory_service.material_return_by_saida, a
-    # mesma conta que barra a devolução repetida); antes era o pendente da vida inteira da pessoa no item, e a linha da
-    # luminária do RAIMUNDO seguia acesa depois da devolução. Ferramenta: as unidades em uso vão da saída mais recente
-    # para a mais antiga. `pendente_quantidade` (preenche a devolução de vários itens) = soma do que falta voltar das
-    # saídas de hoje daquele item por aquela pessoa; `devolvida_as` = hora da devolução que fechou a saída.
-    #
-    # 22/12/2026, pedido do usuário (prints da Devolução do SAMUEL: ARRUELA 1/4 "16 unidades" depois de devolver as 16,
-    # e "Devolver 2 itens" com "5904" na arruela e "de 4" no parafuso de que já tinham voltado 12): "na pagina de
-    # seleção dos materiais que posso devolver a quantidade que foi usada após a devolução... Como está hoje, causa
-    # duvidas e duvidas gera erros". Material que já teve devolução fecha a linha: o que não voltou foi usado
-    # ("materiais não serão usados novamente"). `conta` traz retirado, devolvido e usado (app 2.11.6); para o app
-    # que já está nos celulares, `quantidade_texto` vira "usado 4 de 16" e `devolvida_as` "12", e a linha mostra
-    # "usado 4 de 16  ✓ devolvido 12" (voltando tudo, segue "16 unidades  ✓ devolvido 13:46"). Devolver o resto
-    # continua possível pela busca do item (não pela lista).
+
+def _linhas_de_saidas(saidas: list[Saida]) -> list[dict[str, Any]]:
+    """As linhas da lista de devolução do app, uma por saída (da rota de hoje e da do colaborador).
+
+    `pendente` é da própria saída; `pendente_quantidade` soma o que falta voltar das saídas da lista daquele item por
+    aquela pessoa; `data` (aaaa-mm-dd) separa os dias na lista do colaborador.
+    """
     pendencias: dict[tuple[str, str], Any] = {}
     linhas: list[dict[str, Any]] = []
-    saidas_de_hoje = consulta.limit(400).all()
+    from ..services.embalagem_service import EmbalagemService
     from ..services.legacy_stock_normalizer import quantidades_base_das_saidas
 
-    em_base = quantidades_base_das_saidas(saidas_de_hoje)  # o texto "1 rolo", não "1 metro" (22/12/2026)
-    for saida in saidas_de_hoje:
+    em_base = quantidades_base_das_saidas(saidas)  # o texto "1 rolo", não "1 metro" (22/12/2026)
+    for saida in saidas:
         item = saida.item
         if item is None:
             continue
@@ -3797,26 +3794,20 @@ def mobile_saidas_de_hoje(current_user: Usuario):
         if chave not in pendencias:
             try:
                 if ferramenta:
-                    em_uso = RetiradaFerramenta.query.filter(
-                        RetiradaFerramenta.codigo_item == chave[0],
-                        RetiradaFerramenta.matricula == chave[1],
-                        RetiradaFerramenta.status == "em_uso",
-                    ).all()
-                    pendencias[chave] = {"em_uso": float(sum(int(r.quantidade or 1) for r in em_uso))}
+                    pendencias[chave] = {"por_saida": _ferramenta_em_uso_por_saida(chave[0], chave[1])}
                 else:
                     pendencias[chave] = {"por_saida": inventory_service.material_return_by_saida(
                         codigo=chave[0], matricula=chave[1]
                     )}
             except Exception:
-                logger.exception("Saídas de hoje: pendência de %s/%s", chave[0], chave[1])
+                logger.exception("Saídas para devolução: pendência de %s/%s", chave[0], chave[1])
                 pendencias[chave] = None
         conta = pendencias[chave]
         restante: float | None = None
         devolvida_as = None
         conta_linha: dict[str, Any] | None = None
         if conta is not None and ferramenta:
-            restante = min(float(saida.quantidade or 1), conta["em_uso"])
-            conta["em_uso"] = max(0.0, conta["em_uso"] - restante)
+            restante = float(conta["por_saida"].get(int(saida.id_saida or 0), 0.0))
         elif conta is not None:
             desta = conta["por_saida"].get(int(saida.id_saida or 0)) or {}
             restante = float(desta.get("restante") or 0.0)
@@ -3855,6 +3846,7 @@ def mobile_saidas_de_hoje(current_user: Usuario):
             "matricula": saida.matricula,
             "local": str(saida.local_servico or "").strip(),
             "hora": saida.data_saida.strftime("%H:%M") if saida.data_saida else "",
+            "data": saida.data_saida.date().isoformat() if saida.data_saida else None,
             "ferramenta": ferramenta,
             "pendente": None if restante is None else restante > 1e-9,
             "pendente_saida": None if restante is None else round(restante, 3),
@@ -3870,7 +3862,101 @@ def mobile_saidas_de_hoje(current_user: Usuario):
     for linha in linhas:
         chave = linha.pop("_chave")
         linha["pendente_quantidade"] = round(total_hoje[chave], 3) if chave in total_hoje else None
-    return jsonify({"success": True, "data": linhas}), 200
+    return linhas
+
+
+@blueprint.get("/saidas/hoje")
+@token_required
+def mobile_saidas_de_hoje(current_user: Usuario):
+    """Saídas de hoje, da mais recente para a mais antiga (app 2.7.5, lista da Devolução).
+
+    Pedido do usuário em 01/12/2026: "quando dermos um comando de devolução de qualquer material, quero que apareça a
+    lista de todos os materiais que saíram no dia corrente; então eu escolho e dou a devolução". Materiais e
+    ferramentas (tabela saidas). `pendente` diz se ainda há o que devolver daquele item por aquela pessoa (material:
+    get_material_return_pending; ferramenta: custódia em uso), para o app marcar o que já voltou. Quem tem "App só
+    de retirada" devolve em nome próprio, então vê só as saídas dele. Só leitura.
+
+    App 2.8.2 (02/12/2026, "PRECISO QUE DÊ PARA SELECIONAR MAIS DE 1 ITEM POR VEZ PARA DEVOLUÇÃO"): `pendente_quantidade`
+    diz quanto ainda falta devolver daquele item por aquela pessoa, na unidade base (a mesma da devolução de material;
+    ferramenta: unidades em uso), para a devolução de vários itens já vir preenchida. A `quantidade` da saída é a que
+    foi digitada (3 pacotes = 3) e não serve para isso.
+    """
+    if not _pode_devolver_pelo_app(current_user):
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+
+    inicio = datetime.combine(TimeService.now_db().date(), datetime.min.time())
+    consulta = (
+        Saida.query.options(selectinload(Saida.item), selectinload(Saida.usuario))
+        .filter(Saida.data_saida >= inicio)
+        .order_by(Saida.data_saida.desc(), Saida.id_saida.desc())
+    )
+    if not _is_admin_or_manager(current_user):
+        consulta = consulta.filter(Saida.matricula == current_user.matricula)
+
+    # 08/12/2026 ("as devoluções, quando eram realizadas via apk, ficavam opacas e inselecionáveis... e não fica mais"):
+    # `pendente` é da própria saída. Material: o que falta voltar dela (inventory_service.material_return_by_saida, a
+    # mesma conta que barra a devolução repetida); antes era o pendente da vida inteira da pessoa no item, e a linha da
+    # luminária do RAIMUNDO seguia acesa depois da devolução. Ferramenta: as unidades em uso vão da saída mais recente
+    # para a mais antiga. `pendente_quantidade` (preenche a devolução de vários itens) = soma do que falta voltar das
+    # saídas de hoje daquele item por aquela pessoa; `devolvida_as` = hora da devolução que fechou a saída.
+    #
+    # 22/12/2026, pedido do usuário (prints da Devolução do SAMUEL: ARRUELA 1/4 "16 unidades" depois de devolver as 16,
+    # e "Devolver 2 itens" com "5904" na arruela e "de 4" no parafuso de que já tinham voltado 12): "na pagina de
+    # seleção dos materiais que posso devolver a quantidade que foi usada após a devolução... Como está hoje, causa
+    # duvidas e duvidas gera erros". Material que já teve devolução fecha a linha: o que não voltou foi usado
+    # ("materiais não serão usados novamente"). `conta` traz retirado, devolvido e usado (app 2.11.6); para o app
+    # que já está nos celulares, `quantidade_texto` vira "usado 4 de 16" e `devolvida_as` "12", e a linha mostra
+    # "usado 4 de 16  ✓ devolvido 12" (voltando tudo, segue "16 unidades  ✓ devolvido 13:46"). Devolver o resto
+    # continua possível pela busca do item (não pela lista).
+    saidas_de_hoje = consulta.limit(400).all()
+    return jsonify({"success": True, "data": _linhas_de_saidas(saidas_de_hoje)}), 200
+
+
+@blueprint.get("/saidas/colaborador/<matricula>")
+@token_required
+def mobile_saidas_do_colaborador(current_user: Usuario, matricula: str):
+    """Todas as saídas de um colaborador, de hoje e dos dias anteriores, da mais recente para a mais antiga (app 2.12.0).
+
+    Pedido do usuário em 23/12/2026: "quando digitarmos o nome do colaborador vai aparecer a lista de todos os itens
+    que ele retirou, de todos do dia e dos dias anteriores, com a opção de selecionar para entrar na lista de
+    devolução, e assim dá uma devolução unica do colaborador". As mesmas linhas da lista de hoje (_linhas_de_saidas),
+    de 60 em 60: `mais` diz se há mais antigas e `antes` é o id da última, para pedir a página seguinte com ?antes=.
+    Quem tem "App só de retirada" só vê as próprias saídas. Só leitura.
+    """
+    if not _pode_devolver_pelo_app(current_user):
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+    matricula = str(matricula or "").strip()
+    if not _is_admin_or_manager(current_user) and matricula != str(current_user.matricula or "").strip():
+        return jsonify({"success": False, "message": "Acesso negado"}), 403
+    pessoa = db.session.get(Usuario, matricula)
+    if pessoa is None:
+        return jsonify({"success": False, "message": "Colaborador não encontrado."}), 404
+    limite = 60
+    consulta = (
+        Saida.query.options(selectinload(Saida.item), selectinload(Saida.usuario))
+        .filter(Saida.matricula == matricula)
+    )
+    antes = str(request.args.get("antes") or "").strip()
+    referencia = db.session.get(Saida, int(antes)) if antes.isdigit() else None
+    if referencia is not None and referencia.data_saida is not None:
+        consulta = consulta.filter(
+            sa_or(
+                Saida.data_saida < referencia.data_saida,
+                sa_and(Saida.data_saida == referencia.data_saida, Saida.id_saida < referencia.id_saida),
+            )
+        )
+    elif referencia is not None:
+        consulta = consulta.filter(Saida.id_saida < referencia.id_saida)
+    saidas = consulta.order_by(Saida.data_saida.desc(), Saida.id_saida.desc()).limit(limite + 1).all()
+    mais = len(saidas) > limite
+    saidas = saidas[:limite]
+    return jsonify({
+        "success": True,
+        "data": _linhas_de_saidas(saidas),
+        "pessoa": {"matricula": pessoa.matricula, "nome": pessoa.nome},
+        "mais": mais,
+        "antes": saidas[-1].id_saida if mais and saidas else None,
+    }), 200
 
 
 @blueprint.get("/documentos-fiscais/config")

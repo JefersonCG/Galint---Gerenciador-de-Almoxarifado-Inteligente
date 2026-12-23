@@ -98,3 +98,57 @@ def test_app_so_retirada_sees_only_own_exits(client):
 
 def test_without_permission_to_return_is_refused(client):
     assert client.get("/api/mobile/saidas/hoje", headers=_auth("augusto")).status_code == 403
+
+
+# ---------- Saídas de um colaborador em todos os dias (app 2.12.0, 23/12/2026) ----------
+# "quando digitarmos o nome do colaborador vai aparecer a lista de todos os itens que ele retirou, de todos do dia e
+# dos dias anteriores, com a opção de selecionar para entrar na lista de devolução, e assim dá uma devolução única".
+
+def test_colaborador_mostra_hoje_e_os_dias_anteriores(client):
+    response = client.get("/api/mobile/saidas/colaborador/1740", headers=_auth("admin"))
+    assert response.status_code == 200, response.get_json()
+    corpo = response.get_json()
+    assert corpo["pessoa"] == {"matricula": "1740", "nome": "LORRAN"}
+    assert corpo["mais"] is False and corpo["antes"] is None
+    assert [(l["codigo"], l["data"], l["local"]) for l in corpo["data"]] == [
+        ("TRENA", "2026-12-01", "BLOCO 8"),
+        ("PU40", "2026-12-01", "BLOCO 3 - 1003"),
+        ("PAPEL", "2026-11-30", "ONTEM"),
+    ]
+    papel = corpo["data"][2]
+    assert papel["pendente"] is True and papel["pendente_saida"] == 3.0
+
+
+def test_ferramenta_em_uso_fica_na_saida_mais_recente(client):
+    # A TRENA também saiu ontem, mas só uma está em uso: a de hoje fica pendente e a de ontem já voltou.
+    db.session.add(Saida(codigo_item="TRENA", matricula="1740", quantidade=1, data_saida=datetime(2026, 11, 30, 7, 0), local_servico="BLOCO 2"))
+    db.session.commit()
+    linhas = client.get("/api/mobile/saidas/colaborador/1740", headers=_auth("admin")).get_json()["data"]
+    trenas = [(l["local"], l["pendente"]) for l in linhas if l["codigo"] == "TRENA"]
+    assert trenas == [("BLOCO 8", True), ("BLOCO 2", False)]
+    # Na lista de hoje continua igual (as mais recentes recebem primeiro).
+    hoje = client.get("/api/mobile/saidas/hoje", headers=_auth("admin")).get_json()["data"]
+    assert [l["pendente"] for l in hoje if l["codigo"] == "TRENA"] == [True]
+
+
+def test_colaborador_vem_de_60_em_60(client):
+    base = datetime(2026, 10, 1, 8, 0)
+    db.session.add_all([
+        Saida(codigo_item="PU40", matricula="1740", quantidade=1, data_saida=base + timedelta(hours=n), local_servico=f"L{n}")
+        for n in range(65)
+    ])
+    db.session.commit()
+    primeira = client.get("/api/mobile/saidas/colaborador/1740", headers=_auth("admin")).get_json()
+    assert len(primeira["data"]) == 60 and primeira["mais"] is True and primeira["antes"] == primeira["data"][-1]["id"]
+    segunda = client.get(f"/api/mobile/saidas/colaborador/1740?antes={primeira['antes']}", headers=_auth("admin")).get_json()
+    assert len(segunda["data"]) == 68 - 60 and segunda["mais"] is False
+    ids = [l["id"] for l in primeira["data"] + segunda["data"]]
+    assert len(ids) == len(set(ids)) == 68  # 65 novas + as 3 do LORRAN, sem repetir
+
+
+def test_colaborador_respeita_quem_pode_ver(client):
+    assert client.get("/api/mobile/saidas/colaborador/1740", headers=_auth("felipe")).status_code == 403
+    proprias = client.get("/api/mobile/saidas/colaborador/8442390562553", headers=_auth("felipe"))
+    assert proprias.status_code == 200 and [l["codigo"] for l in proprias.get_json()["data"]] == ["PAPEL"]
+    assert client.get("/api/mobile/saidas/colaborador/1740", headers=_auth("augusto")).status_code == 403
+    assert client.get("/api/mobile/saidas/colaborador/0000", headers=_auth("admin")).status_code == 404
