@@ -52,9 +52,10 @@ def test_review_page_renders_compact_form(env, result):
     assert 'name="valor_unitario_6" inputmode="decimal" value="0,35"' in html
     assert '<option value="FITA001" data-fator="20.0" data-unidade-doc="rolo" data-unidade-base="Metro" data-converte="true" selected>FITA ISOLANTE 19MM 20M · 3M · Metro (81%)</option>' in html
     assert 'js/nf-prova-real.js' in html and 'css/nf-prova-real.css' in html and 'data-role="prova"' in html
-    assert html.count("Item novo (pré-cadastro)") == 6
+    tabela = html.split('<template id="nfLinhaManual">')[0]  # a linha modelo do "+ ITEM" (23/12/2026) fica de fora
+    assert tabela.count("Item novo (pré-cadastro)") == 6
     # Estoque (26/11/2026): saldo e "Já entrou …" por linha, preenchidos pela rota nf_leitura.estoque_do_item.
-    assert html.count('name="estoque_') == 6 and 'name="estoque_4"' in html
+    assert tabela.count('name="estoque_') == 6 and 'name="estoque_4"' in html
     assert "/nf_leitura.estoque_do_item/__CODIGO__" in html
 
 
@@ -139,3 +140,39 @@ def test_review_page_has_the_units_per_package_field(env, result):
     assert html.count('name="por_embalagem_') == len(items)
     assert 'name="por_embalagem_1" value="250" data-detected="250"' in html
     assert 'name="por_embalagem_2" value="" data-detected=""' in html
+
+
+def test_review_page_has_the_typed_item_row(env, result):
+    """23/12/2026: "Mesmo que os itens não sejam lidos ..., o sistema tem que deixar a nf entrar. então edito os itens
+    manualmente". O "+ ITEM" acrescenta a linha modelo (manual_N, descrição na NF, item novo ou outro); a NF sem nenhum
+    item lido já abre com uma linha."""
+    reading = SimpleNamespace(id=7, arquivo_nome="NF digitalizada.pdf")
+    html = env.get_template("nf/leitura_conferir.html").render(
+        reading=reading, result={"cabecalho": result["cabecalho"], "itens": [], "avisos": []}, header=result["cabecalho"], items=[],
+        launched=set(), today="2026-12-23",
+    )
+    assert 'id="nfMaisItem"' in html and '<template id="nfLinhaManual">' in html
+    modelo = html.split('<template id="nfLinhaManual">')[1].split("</template>")[0]
+    for campo in ('name="manual___N__"', 'name="incluir___N__"', 'name="descricao_nf___N__"', 'name="quantidade___N__"',
+                  'name="valor_unitario___N__"', 'name="acao___N__"', 'name="outro___N__"', 'name="descricao___N__"'):
+        assert campo in modelo, campo
+    assert "if (!form.querySelector('tr[data-line]')) maisItem(false);" in html
+
+
+def test_upload_list_offers_the_access_key_field_on_error(env):
+    """23/12/2026: a NF cuja chave nenhuma leitura achou fica com o campo para digitar a chave."""
+    erro = SimpleNamespace(id=98, status="erro", numero_documento=None, fornecedor_nome=None, valor_total=None, arquivo_nome="NF digitalizada.pdf",
+                           mensagem="CHAVE DE ACESSO NÃO LIDA.", criado_em=None)
+    lida = SimpleNamespace(id=97, status="lida", numero_documento="624172", fornecedor_nome="CITYLAR", valor_total=3519.0, arquivo_nome="NF digitalizada.pdf",
+                           mensagem=None, criado_em=None)
+    contexto = dict(readings=[erro, lida], results={98: {}, 97: {}}, fila_pos={}, enviado_por={}, miniaturas_prontas=set(),
+                    status_labels={"erro": "Erro", "lida": "Pronta para conferir"}, pode_conferir=True, pode_enviar=False)
+    html = env.get_template("nf/uploads.html").render(**contexto)
+    assert 'action="/nf_leitura.usar_chave/98"' in html and 'placeholder="CHAVE DE ACESSO"' in html
+    assert "/nf_leitura.usar_chave/97" not in html
+    env.globals["endpoint_exists"] = lambda endpoint: endpoint != "nf_leitura.usar_chave"
+    try:
+        antes_de_religar = env.get_template("nf/uploads.html").render(**contexto)
+    finally:
+        env.globals["endpoint_exists"] = lambda endpoint: True
+    assert "usar_chave" not in antes_de_religar and "CHAVE DE ACESSO NÃO LIDA." in antes_de_religar

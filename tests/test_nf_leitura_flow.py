@@ -599,3 +599,128 @@ def test_discarded_reading_goes_back_to_the_list_with_the_reason(client):
     assert "A leitura 999999 não existe." in _flashes(client)
     # o arquivo de uma leitura descartada segue fora do ar
     assert client.get(f"/nf/leitura/{first_id}/arquivo").status_code == 404
+
+
+# --------------------------------------------------------------------------------------------------
+# 23/12/2026: chave digitada, fornecedor pelo CNPJ da chave, itens digitados ("+ ITEM") e a consulta da SEFAZ.
+# Pedido do usuário: "Mesmo que os itens não sejam lidos ou identificados por nome, o sistema tem que deixar a nf
+# entrar. então edito os itens manualmente.... mais as nf tem que ser lidas pelo menos o numero da NF e a chave de
+# acesso, e puxar os restos dos dados da nf na pesquisa".
+# --------------------------------------------------------------------------------------------------
+
+
+def _scan_sem_itens(monkeypatch, cabecalho):
+    """Leitor simulado: a NF escaneada com o cabeçalho dado e nenhum item lido; o nome do fornecedor vem do CNPJ."""
+    import copy
+
+    from galint_flask.services import nf_leitura_service as service
+
+    parsed = {
+        "cabecalho": {"numero": None, "emitente": None, "cnpj_emitente": None, "data_emissao": "2026-12-21", **cabecalho},
+        "itens": [],
+        "avisos": ["Nenhum item lido: confira se a página dos produtos está nítida."],
+        "fonte": "ocr",
+        "paginas_do_arquivo": [0],
+    }
+    monkeypatch.setattr(service.nf_ocr, "read_and_parse_nfs", lambda data, nome: [copy.deepcopy(parsed)])
+    monkeypatch.setattr(service, "nome_do_fornecedor", lambda cnpj: "HIMATER MATERIAIS E EQUIPAMENTOS LTDA" if cnpj else None)
+
+
+def test_chave_digitada_deixa_a_nf_entrar(client, monkeypatch):
+    """Sem chave lida, a NF fica em erro com o campo da chave na lista; digitada (em grupos ou com a máscara), vira NF
+    pronta para conferir, com número, série e CNPJ da chave e o fornecedor pelo CNPJ. Chave errada não entra."""
+    from galint_flask.services.nf_leitura_service import load_result
+
+    _scan_sem_itens(monkeypatch, {"chave": None})
+    _enviar(client, _pdf_relatorio_qualquer(1), "NF digitalizada.pdf")
+    leitura = NFLeitura.query.one()
+    assert (leitura.status, leitura.mensagem) == ("erro", "CHAVE DE ACESSO NÃO LIDA.")
+
+    errada = ACCESS_KEY[:-1] + str((int(ACCESS_KEY[-1]) + 1) % 10)
+    client.post(f"/nf/leitura/{leitura.id}/chave", data={"chave": errada})
+    assert any("CHAVE NÃO CONFERE" in mensagem for mensagem in _flashes(client))
+    client.post(f"/nf/leitura/{leitura.id}/chave", data={"chave": ACCESS_KEY[:40]})
+    assert any("CHAVE COM 40 NÚMEROS" in mensagem for mensagem in _flashes(client))
+    db.session.expire_all()
+    assert db.session.get(NFLeitura, leitura.id).status == "erro"
+
+    grupos = " ".join(ACCESS_KEY[i:i + 4] for i in range(0, 44, 4))
+    resposta = client.post(f"/nf/leitura/{leitura.id}/chave", data={"chave": grupos})
+    assert resposta.headers["Location"].endswith(f"/nf/leitura/{leitura.id}")
+    db.session.expire_all()
+    leitura = db.session.get(NFLeitura, leitura.id)
+    assert (leitura.status, leitura.numero_documento, leitura.fornecedor_nome) == ("lida", "12345", "HIMATER MATERIAIS E EQUIPAMENTOS LTDA")
+    cabecalho = load_result(leitura)["cabecalho"]
+    assert (cabecalho["chave"], cabecalho["cnpj_emitente"], cabecalho["serie"], cabecalho["chave_origem"]) == (ACCESS_KEY, SUPPLIER_CNPJ, "1", "digitada")
+
+
+def test_nf_sem_itens_lidos_entra_com_os_itens_digitados(client, monkeypatch):
+    """A NF com a chave lida e nenhum item abre a conferência com a linha "+ ITEM"; o item digitado vai para o
+    pré-cadastro como os lidos e fica guardado na leitura (volta na tela se o lançamento parar no meio)."""
+    from galint_flask.services.nf_leitura_service import load_result
+
+    _scan_sem_itens(monkeypatch, {"chave": ACCESS_KEY, "numero": "12345", "cnpj_emitente": SUPPLIER_CNPJ})
+    _enviar(client, _pdf_relatorio_qualquer(1), "NF digitalizada.pdf")
+    leitura = NFLeitura.query.one()
+    assert (leitura.status, leitura.fornecedor_nome) == ("lida", "HIMATER MATERIAIS E EQUIPAMENTOS LTDA")
+
+    form = {
+        "numero": "12345",
+        "chave": ACCESS_KEY,
+        "cnpj": SUPPLIER_CNPJ,
+        "fornecedor": "HIMATER MATERIAIS E EQUIPAMENTOS LTDA",
+        "data_emissao": "2026-12-21",
+        "data_recebimento": "2026-12-22",
+        "manual_1": "1",
+        "incluir_1": "1",
+        "descricao_nf_1": "abraçadeira nylon 200mm",
+        "unidade_1": "pct",
+        "quantidade_1": "2",
+        "valor_unitario_1": "12,50",
+        "acao_1": "novo",
+        "descricao_1": "",
+        "manual_2": "1",  # linha acrescentada e deixada em branco: não entra
+        "descricao_nf_2": "",
+        "quantidade_2": "",
+        "acao_2": "novo",
+    }
+    client.post(f"/nf/leitura/{leitura.id}/lancar", data=form)
+    db.session.expire_all()
+    leitura = db.session.get(NFLeitura, leitura.id)
+    assert leitura.status == "lancada", _flashes(client)
+    item = Item.query.filter(Item.descricao == "ABRAÇADEIRA NYLON 200MM").one()
+    assert item.pre_cadastro_pendente
+    resultado = load_result(leitura)
+    assert [(linha["n"], linha.get("manual"), linha["descricao"], linha["unidade"], linha["valor_total"]) for linha in resultado["itens"]] == [
+        (1, True, "ABRAÇADEIRA NYLON 200MM", "PCT", 25.0)
+    ]
+    assert resultado["lancamento"]["linhas"] == [1]
+    assert not any(aviso.startswith("Nenhum item lido") for aviso in resultado["avisos"])
+
+
+def test_nf_ja_baixada_da_sefaz_vem_com_os_itens_do_xml(client, monkeypatch):
+    """Com o certificado A1 (Documentos Fiscais > SEFAZ), a NF baixada pela chave completa a leitura: emitente, total e
+    os itens exatos do XML no lugar do que o OCR não leu."""
+    import json
+    from datetime import date
+
+    from galint_flask.models import NFeDistributionDocument
+    from galint_flask.services.nf_leitura_service import load_result
+
+    itens_xml = [{"codigo": "A1", "descricao": "LUVA NITRILICA G", "ncm": "40151900", "cfop": "5102", "unidade": "par", "quantidade": 3.0, "valor_unitario": 12.5, "valor_total": 37.5}]
+    db.session.add(
+        NFeDistributionDocument(
+            cnpj_destinatario="22474014000180", nsu="1", schema_documento="procNFe_v4.00.xsd", chave_acesso=ACCESS_KEY,
+            numero_documento="12345", serie="1", cnpj_emitente=SUPPLIER_CNPJ, emitente="FERRAGENS SAO JOSE LTDA",
+            data_emissao=date(2026, 11, 18), valor_total=37.5, resumo=False, itens_json=json.dumps(itens_xml), xml_original="<nfeProc/>",
+        )
+    )
+    db.session.commit()
+    _scan_sem_itens(monkeypatch, {"chave": ACCESS_KEY, "numero": "12345", "cnpj_emitente": SUPPLIER_CNPJ})
+    _enviar(client, _pdf_relatorio_qualquer(1), "NF digitalizada.pdf")
+    leitura = NFLeitura.query.one()
+    resultado = load_result(leitura)
+    assert resultado["itens_origem"] == "sefaz"
+    assert [(i["n"], i["descricao"], i["unidade"], i["quantidade"], i["confere"]) for i in resultado["itens"]] == [(1, "LUVA NITRILICA G", "PAR", 3.0, True)]
+    assert (resultado["cabecalho"]["emitente"], resultado["cabecalho"]["data_emissao"], leitura.valor_total) == ("FERRAGENS SAO JOSE LTDA", "2026-11-18", 37.5)
+    assert not any("item" in aviso.lower() for aviso in resultado["avisos"])

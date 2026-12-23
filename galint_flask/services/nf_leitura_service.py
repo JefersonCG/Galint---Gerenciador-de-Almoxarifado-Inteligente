@@ -93,6 +93,10 @@ RESUME_AFTER = timedelta(minutes=1)
 RESUMED_MESSAGE = "Retomada depois de o servidor ser religado."
 PROOF_STATUSES = ("lancada", "arquivada")
 SUGGESTION_MIN_SCORE = 0.45
+# 23/12/2026: era "Sem chave de acesso: não parece uma nota fiscal (NF-e ou NFC-e). Envie o PDF da DANFE.", dito também
+# de NF escaneada com a chave nítida. Agora a chave vem também do código de barras e de uma 2ª leitura da linha da
+# chave (nf_ocr); se nada ler, a linha da lista tem o campo para digitar a chave (usar_chave_digitada).
+MENSAGEM_SEM_CHAVE = "CHAVE DE ACESSO NÃO LIDA."
 AUTO_LINK_SCORE = 0.75
 
 _STOPWORDS = {"DE", "DA", "DO", "DAS", "DOS", "E", "COM", "PARA", "EM", "C", "P", "A", "O", "AS", "OS", "NA", "NO", "X", "UN", "UND", "PC", "PCT", "CX"}
@@ -771,9 +775,60 @@ def _marcar_duplicada(reading: NFLeitura, original: NFLeitura, documento_id: int
     reading.mensagem = aviso_de_repetida(original)
 
 
+def _completar_pela_sefaz(parsed: dict[str, Any]) -> None:
+    """NF que a consulta da SEFAZ (distribuição DF-e, Documentos Fiscais > SEFAZ, com o certificado A1) já baixou: o XML
+    vale mais que o OCR. Emitente, emissão e total vêm dele; os itens também, quando o XML é completo (não só o resumo).
+    Sem o certificado (assim em 23/12/2026) não há documento e nada muda."""
+    header = parsed.get("cabecalho") or {}
+    chave = re.sub(r"\D", "", header.get("chave") or "")
+    if len(chave) != 44:
+        return
+    try:
+        from ..models import NFeDistributionDocument
+
+        documento = NFeDistributionDocument.query.filter_by(chave_acesso=chave).first()
+    except Exception:  # noqa: BLE001 - tabela ausente num banco antigo
+        logger.debug("Ler NF: consulta SEFAZ indisponível", exc_info=True)
+        return
+    if documento is None:
+        return
+    if documento.emitente:
+        header["emitente"] = documento.emitente
+    if documento.data_emissao:
+        header["data_emissao"] = documento.data_emissao.isoformat()
+    if documento.valor_total:
+        header["valor_total"] = documento.valor_total
+    try:
+        itens_xml = [] if documento.resumo else json.loads(documento.itens_json or "[]")
+    except ValueError:
+        itens_xml = []
+    if not itens_xml:
+        return
+    itens = []
+    for numero, item in enumerate(itens_xml, start=1):
+        itens.append(
+            {
+                "n": numero,
+                "codigo": str(item.get("codigo") or "").strip(),
+                "descricao": str(item.get("descricao") or "").strip(),
+                "ncm": str(item.get("ncm") or "").strip(),
+                "cfop": str(item.get("cfop") or "").strip(),
+                "unidade": str(item.get("unidade") or "").strip().upper(),
+                "quantidade": item.get("quantidade"),
+                "valor_unitario": item.get("valor_unitario"),
+                "valor_total": item.get("valor_total"),
+                "confere": True,
+            }
+        )
+    parsed["itens"] = itens
+    parsed["itens_origem"] = "sefaz"
+    parsed["avisos"] = [aviso for aviso in parsed.get("avisos") or [] if "item" not in aviso.lower()]
+
+
 def _aplicar_leitura(reading: NFLeitura, parsed: dict[str, Any], previous_launch: dict[str, Any]) -> None:
     """Resultado do leitor → leitura "lida", "arquivada" (NF já no GALINT) ou "duplicada" (NF já guardada)."""
     parsed["cabecalho"] = _header_with_file_number(parsed.get("cabecalho") or {}, reading.arquivo_nome)
+    _completar_pela_sefaz(parsed)
     result = enrich_reading(parsed)
     if previous_launch:
         result["lancamento"] = previous_launch
@@ -784,12 +839,16 @@ def _aplicar_leitura(reading: NFLeitura, parsed: dict[str, Any], previous_launch
     if not previous_launch and not header.get("chave"):
         reading.status = "erro"
         reading.fonte = result.get("fonte")
-        reading.mensagem = "Sem chave de acesso: não parece uma nota fiscal (NF-e ou NFC-e). Envie o PDF da DANFE."
+        reading.mensagem = MENSAGEM_SEM_CHAVE
         reading.numero_documento = None
         reading.fornecedor_nome = None
         reading.valor_total = None
         _save_result(reading, result)
         return
+    if not header.get("emitente") and header.get("cnpj_emitente"):
+        # Pedido do usuário (23/12/2026): "as nf tem que ser lidas pelo menos o numero da NF e a chave de acesso, e puxar os
+        # restos dos dados da nf na pesquisa". O CNPJ sai da chave; o nome vem do cadastro ou da consulta pública de CNPJ.
+        header["emitente"] = nome_do_fornecedor(header.get("cnpj_emitente"))
     reading.status = "lida"
     reading.fonte = result.get("fonte")
     reading.mensagem = None
@@ -947,6 +1006,79 @@ def descartar(reading: NFLeitura) -> None:
         raise ValueError("Esta NF já foi lançada.")
     reading.status = "descartada"
     db.session.commit()
+
+
+def usar_chave_digitada(reading: NFLeitura, texto: str | None) -> None:
+    """Chave de acesso digitada na lista, para a NF cuja chave nenhuma leitura achou (23/12/2026). Pedido do usuário:
+    "Mesmo que os itens não sejam lidos ou identificados por nome, o sistema tem que deixar a nf entrar". Da chave saem
+    número, série, modelo e CNPJ; o resto do que o OCR leu (datas, totais, itens) fica, e a leitura segue como as outras
+    (fornecedor, NF já no GALINT, cópia repetida)."""
+    if reading.status != "erro":
+        raise ValueError("SÓ A NF COM ERRO DE LEITURA RECEBE A CHAVE DIGITADA.")
+    chave = re.sub(r"\D", "", texto or "")
+    if len(chave) != 44:
+        raise ValueError(f"CHAVE COM {len(chave)} NÚMEROS: SÃO 44.")
+    if not nf_ocr.is_valid_access_key(chave):
+        raise ValueError("CHAVE NÃO CONFERE (DÍGITO VERIFICADOR): CONFIRA OS 44 NÚMEROS.")
+    anterior = load_result(reading)
+    parsed = {chave_resultado: anterior[chave_resultado] for chave_resultado in ("itens", "avisos", "fonte", "paginas", "segundos", "confianca_ocr", "texto") if chave_resultado in anterior}
+    parsed.setdefault("itens", [])
+    parsed["avisos"] = [aviso for aviso in parsed.get("avisos") or [] if "chave de acesso" not in aviso.lower()]
+    header = dict(anterior.get("cabecalho") or {})
+    descrita = nf_ocr.describe_access_key(chave)
+    header.update(
+        chave=chave,
+        chave_origem="digitada",
+        numero=descrita["numero"],
+        serie=descrita["serie"],
+        modelo=descrita["modelo_label"],
+        cnpj_emitente=descrita["cnpj_emitente"],
+    )
+    parsed["cabecalho"] = header
+    _aplicar_leitura(reading, parsed, {})
+    db.session.commit()
+
+
+def acrescentar_itens_manuais(reading: NFLeitura, itens: list[dict[str, Any]]) -> list[int]:
+    """Linhas digitadas na conferência ("+ ITEM", 23/12/2026), para a NF cujos itens o OCR não leu. Ficam guardadas na
+    leitura como as lidas, antes do lançamento: se ele parar no meio, ou a conferência recusar uma linha, elas voltam na
+    tela com o mesmo número. Devolve os números das linhas acrescentadas."""
+    if reading.status != "lida" or not itens:
+        return []
+    result = load_result(reading)
+    linhas = result.setdefault("itens", [])
+    usados = {int(linha.get("n") or 0) for linha in linhas}
+    acrescentadas = []
+    for item in itens:
+        numero = int(item.get("n") or 0)
+        descricao = str(item.get("descricao") or "").strip().upper()
+        if numero <= 0 or numero in usados or not descricao:
+            continue
+        quantidade = item.get("quantidade")
+        valor_unitario = item.get("valor_unitario")
+        total = round(float(quantidade) * float(valor_unitario), 2) if quantidade and valor_unitario else None
+        linhas.append(
+            {
+                "n": numero,
+                "codigo": "",
+                "descricao": descricao,
+                "ncm": "",
+                "cfop": "",
+                "unidade": str(item.get("unidade") or "UN").strip().upper()[:10],
+                "quantidade": quantidade,
+                "valor_unitario": valor_unitario,
+                "valor_total": total,
+                "confere": True,
+                "manual": True,
+            }
+        )
+        usados.add(numero)
+        acrescentadas.append(numero)
+    if acrescentadas:
+        result["avisos"] = [aviso for aviso in result.get("avisos") or [] if not aviso.startswith("Nenhum item lido")]
+        _save_result(reading, result)
+        db.session.commit()
+    return acrescentadas
 
 
 # --------------------------------------------------------------------------------------------------

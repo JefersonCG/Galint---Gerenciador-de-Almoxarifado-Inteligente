@@ -26,3 +26,6 @@ pillow==11.1.0
 PySide6==6.8.3
 # Ler NF (24/11/2026): abre o PDF da NF (texto e imagem para o OCR com o Tesseract)
 pypdfium2==4.30.0
+# Ler NF (23/12/2026): chave de acesso pelo código de barras da DANFE (o zxing-cpp é a reserva do pyzbar)
+pyzbar==0.1.9
+zxing-cpp==2.3.0

@@ -133,7 +133,8 @@
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="5" class="text-end small text-muted">Soma</td>
+                            <td colspan="2"><button class="btn btn-outline-primary btn-sm" type="button" id="nfMaisItem"><i class="bi bi-plus-lg"></i> ITEM</button></td>
+                            <td colspan="3" class="text-end small text-muted">Soma</td>
                             <td class="text-end"><strong id="nfSoma"></strong></td>
                             <td></td>
                         </tr>
@@ -142,6 +143,36 @@
             </div>
         </div>
         <datalist id="nfItemSearchList"></datalist>
+        {# "+ ITEM" (23/12/2026): linha digitada, para a NF cujos itens o OCR não leu. O servidor guarda a linha na
+           leitura (manual_N) e ela segue o mesmo caminho das lidas. #}
+        <template id="nfLinhaManual">
+            <tr data-line="__N__" data-nf-total="" data-recognized="0">
+                <td><input class="form-check-input" type="checkbox" name="incluir___N__" value="1" checked aria-label="Lançar item __N__"><input type="hidden" name="manual___N__" value="1"></td>
+                <td><input class="form-control form-control-sm" name="descricao_nf___N__" placeholder="DESCRIÇÃO NA NF" aria-label="Descrição na NF do item __N__"></td>
+                <td><input class="form-control form-control-sm" name="unidade___N__" value="UN" data-role="unidade"></td>
+                <td><input class="form-control form-control-sm text-end" name="quantidade___N__" inputmode="decimal" data-role="qty"></td>
+                <td><input class="form-control form-control-sm text-end" name="valor_unitario___N__" inputmode="decimal" data-role="price"></td>
+                <td class="text-end" data-role="total"></td>
+                <td>
+                    <select class="form-select form-select-sm" name="acao___N__" data-role="acao">
+                        <option value="novo" selected>Item novo (pré-cadastro)</option>
+                        <option value="outro">Outro item…</option>
+                    </select>
+                    <input class="form-control form-control-sm mt-1 d-none" name="outro___N__" list="nfItemSearchList" placeholder="Código ou nome" data-role="outro" autocomplete="off">
+                    <div class="small fw-semibold mt-1 d-none" data-role="nome-item"></div>
+                    <input type="hidden" name="descricao___N__" value="" data-role="nome-galint">
+                    <div class="small mt-1" data-role="prova"></div>
+                    {% if endpoint_exists('nf_leitura.estoque_do_item') %}
+                    <div class="d-none align-items-center gap-2 mt-1" data-role="estoque-box">
+                        <select class="form-select form-select-sm" name="estoque___N__" data-role="estoque" aria-label="Estoque do item __N__">
+                            <option value="">Entrar no estoque</option>
+                        </select>
+                        <span class="small text-muted text-nowrap" data-role="saldo"></span>
+                    </div>
+                    {% endif %}
+                </td>
+            </tr>
+        </template>
 
         <div class="d-flex justify-content-between align-items-center mt-3">
             <button class="btn btn-outline-danger btn-sm" type="submit" form="nfDescartarForm">Descartar</button>
@@ -430,6 +461,20 @@
         if (row && event.target.matches('[data-role="acao"], [data-role="outro"]')) loadStock(row);
         if (row && event.target.matches('[data-role="acao"], [data-role="outro"]')) reorderRows();
     });
+    // "+ ITEM" (23/12/2026): linha digitada. NF sem nenhum item lido já abre com uma linha.
+    const modeloLinha = document.getElementById('nfLinhaManual');
+    function maisItem(focar) {
+        if (!modeloLinha) return;
+        const tbody = form.querySelector('tbody');
+        const numeros = [...form.querySelectorAll('tr[data-line]')].map((row) => Number(row.dataset.line) || 0);
+        const n = Math.max(0, ...numeros) + 1;
+        tbody.insertAdjacentHTML('beforeend', modeloLinha.innerHTML.replaceAll('__N__', String(n)));
+        recalc();
+        if (focar) tbody.lastElementChild.querySelector('input[name^="descricao_nf_"]').focus();
+    }
+    document.getElementById('nfMaisItem')?.addEventListener('click', () => maisItem(true));
+    if (!form.querySelector('tr[data-line]')) maisItem(false);
+
     recalc();
     reorderRows();
     form.querySelectorAll('tr[data-line]').forEach((row) => loadStock(row));

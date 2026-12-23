@@ -13,7 +13,10 @@ Como lê:
   quantidade, valores) é lido a partir daí, e a conta quantidade x unitário = total decide entre as
   leituras possíveis de cada número. Linha que não fecha a conta sai marcada para conferir.
 - Cupom (NFC-e), sem NCM: só entra a linha cuja conta fecha.
-- A chave de acesso só é aceita com o dígito verificador certo; dela saem CNPJ, número, série e modelo.
+- A chave de acesso só é aceita com o dígito verificador certo; dela saem CNPJ, número, série e modelo. Na foto e
+  no scan ela vem do código de barras da DANFE; senão, do texto lido (grupos de 4, bloco de 44 ou com a máscara
+  "33-2612-30.250.781/0001-33-..."); senão, de uma 2ª leitura só da linha da chave (23/12/2026, ver
+  chave_pelo_codigo_de_barras).
 
 Este módulo não usa banco de dados: recebe bytes e devolve um dicionário. A conferência, a ligação com
 os itens do GALINT e o lançamento ficam em nf_leitura_service.py.
@@ -26,6 +29,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import os
 import re
 import shutil
@@ -38,6 +42,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from statistics import median
 from typing import Any, Iterable
+
+logger = logging.getLogger(__name__)
 
 # PDF sem texto é desenhado a 400 dpi: com 300, a letra de 6,5 pt do DANFE trocava dígitos no código do
 # produto ("A-778" lido "A-T7T8"); com 400, sai certo, por cerca de 1 s a mais por página.
@@ -132,6 +138,9 @@ class PageText:
     width: float
     height: float
     confidence: float | None = None
+    # Chave lida fora do texto da página (23/12/2026): pelo código de barras ou pela 2ª leitura da linha da chave.
+    chave: str | None = None
+    chave_origem: str | None = None  # "codigo_de_barras" ou "linha_da_chave"
 
 
 @dataclass
@@ -332,7 +341,10 @@ OCR_ATTEMPTS = (("sem_bordas", 6), ("sem_bordas", 11), ("original", 6))
 
 
 def ocr_image(image, page_index: int = 0) -> PageText:
-    """Passa uma imagem no Tesseract e devolve as linhas com a posição de cada palavra."""
+    """Passa uma imagem no Tesseract e devolve as linhas com a posição de cada palavra.
+
+    A chave de acesso vem primeiro do código de barras da DANFE, quando ele é legível. Sem ele e sem a chave no texto
+    lido, a linha da chave é lida de novo, sozinha (chave_pela_linha)."""
     image = _prepare_image(image)
     with tempfile.TemporaryDirectory(prefix="galint-ocr-") as tmp:
         path = os.path.join(tmp, "pagina.png")
@@ -340,19 +352,28 @@ def ocr_image(image, page_index: int = 0) -> PageText:
         rotation = _detect_rotation(path)
     if rotation:
         image = image.rotate(-rotation, expand=True)
+    chave_barras, faixas_de_barras = chave_pelo_codigo_de_barras(image)
     without_lines = remove_table_lines(image)
     best: tuple[float, PageText] | None = None
     for variant, psm in OCR_ATTEMPTS:
         source = without_lines if variant == "sem_bordas" else image
         lines, confidence = _tesseract_lines(source, page_index, psm)
-        page = PageText(lines=lines, source="ocr", width=float(image.width), height=float(image.height), confidence=confidence)
+        page = PageText(
+            lines=lines, source="ocr", width=float(image.width), height=float(image.height), confidence=confidence,
+            chave=chave_barras, chave_origem="codigo_de_barras" if chave_barras else None,
+        )
         parsed = parse_danfe([page])
         score = _page_score(parsed)
         if best is None or score > best[0]:
             best = (score, page)
         if _attempt_is_complete(parsed):
             break
-    return best[1]
+    page = best[1]
+    if not page.chave and find_access_key(page.lines) is None:
+        chave = chave_pela_linha(image, page.lines, faixas_de_barras)
+        if chave:
+            page.chave, page.chave_origem = chave, "linha_da_chave"
+    return page
 
 
 def _lines_from_tsv(tsv: str, page_index: int, page_width: float) -> tuple[list[Line], float | None]:
@@ -679,7 +700,12 @@ def find_access_key(lines: list[Line]) -> str | None:
     de barras) ou 11 grupos de 4 ("5326 1112 ..."), sempre dígitos puros. Por isso só junta tokens que são SÓ dígitos;
     valores, datas e códigos (1.234,56, 10/11/2026, CFOP:5405) não entram. Antes a função arrancava os dígitos de tokens
     misturados e colava tudo, fabricando "chaves" a partir de um PDF cheio de números (09/12/2026: "RELATÓRIO DOUGLAS",
-    um PDF qualquer, virava 10 NFs). Um grupo não numérico quebra a sequência, para não colar números soltos."""
+    um PDF qualquer, virava 10 NFs). Um grupo não numérico quebra a sequência, para não colar números soltos.
+
+    23/12/2026: também a chave impressa com a máscara do CNPJ, como na DANFE da HIMATER
+    ("33-2612-30.250.781/0001-33-55-001-000.128.056-131.127.099-3"), que o OCR lê com ponto, traço e barra no meio e às
+    vezes com um espaço ("000 1"). Cada pedaço era descartado, e a NF ficava "Sem chave de acesso" com a chave nítida no
+    scan (_chave_com_mascara)."""
     texts = [line.text for line in lines]
     candidates = texts + [f"{texts[i]} {texts[i + 1]}" for i in range(len(texts) - 1)]
     for text in candidates:
@@ -692,7 +718,301 @@ def find_access_key(lines: list[Line]) -> str | None:
                 window = pedaco[start:start + 44]
                 if is_valid_access_key(window):
                     return window
+    for text in candidates:
+        key = _chave_com_mascara(text)
+        if key:
+            return key
     return None
+
+
+_SINAIS_DA_MASCARA = ".-/\u2013\u2014"
+_TRECHO_COM_MASCARA = re.compile(r"\d[\d .\-/\u2013\u2014]*\d")
+_DATA_NO_TRECHO = re.compile(r"\d{2}/\d{2}/\d{4}")
+
+
+def _chave_com_mascara(text: str) -> str | None:
+    """Chave escrita com a máscara (pontos, traços, barra). Só vale um trecho de dígitos com pelo menos 3 sinais da
+    máscara, sem vírgula (valor) nem data no meio: assim um relatório com valores e datas não vira chave."""
+    corrigido = " ".join(fix_digits(token) for token in text.split())
+    for trecho in _TRECHO_COM_MASCARA.findall(corrigido):
+        if sum(trecho.count(sinal) for sinal in _SINAIS_DA_MASCARA) < 3 or _DATA_NO_TRECHO.search(trecho):
+            continue
+        digitos = re.sub(r"\D", "", trecho)
+        for start in range(0, len(digitos) - 43):
+            if is_valid_access_key(digitos[start:start + 44]):
+                return digitos[start:start + 44]
+    return None
+
+
+# --------------------------------------------------------------------------------------------------
+# Chave pelo código de barras e pela 2ª leitura da linha da chave (23/12/2026)
+# --------------------------------------------------------------------------------------------------
+# Pedido do usuário (print da NF 128.056 da HIMATER, "Sem chave de acesso" com a chave nítida no scan): "o ocr e o
+# tesseract tem que ser melhorado! a chave de acesso está visivel e não foi lida?". De 14 a 23/12/2026, 10 envios de
+# "NF digitalizada.pdf" (scanner) foram recusados assim. Causas, medidas nesses arquivos:
+# - chave com a máscara do CNPJ (HIMATER): resolvida em find_access_key;
+# - um dígito trocado pelo OCR da página inteira ("1746" no lugar de "1748" na L.L.E.; "1369" no lugar de "1269" na RIO
+#   POOL LIGHT): o dígito verificador recusa, com razão;
+# - o código de barras da DANFE (Code 128 com os 44 dígitos) não era lido. Agora é, com o pyzbar e, de reserva, o
+#   zxing-cpp: na página inteira e, se não sair, num recorte da faixa de barras, em escalas, giros pequenos e com as
+#   falhas das barras preenchidas (scans de 144 a 276 dpi, papel dobrado e torto);
+# - sem código de barras legível (riscado de caneta, barras engordadas pela tinta): a linha da chave é lida de novo,
+#   sozinha, só com dígitos e a pontuação da máscara.
+# Toda chave achada aqui passa por is_valid_access_key (UF, mês, modelo 55/65 e dígito verificador).
+
+
+def _decodificar_code128(arr) -> str | None:
+    """Chave de acesso no código de barras de uma imagem (numpy em tons de cinza), ou None."""
+    import numpy as np
+    from PIL import Image
+
+    imagem = Image.fromarray(np.pad(arr, ((30, 30), (60, 60)), constant_values=255))  # margem branca em volta
+    try:
+        from pyzbar import pyzbar
+
+        for achado in pyzbar.decode(imagem, symbols=[pyzbar.ZBarSymbol.CODE128]):
+            texto = achado.data.decode("ascii", "replace")
+            if is_valid_access_key(texto):
+                return texto
+    except Exception:  # noqa: BLE001 - leitor ausente neste servidor ou imagem recusada
+        pass
+    try:
+        import zxingcpp
+
+        for achado in zxingcpp.read_barcodes(imagem, formats=zxingcpp.BarcodeFormat.Code128):
+            if is_valid_access_key(achado.text):
+                return achado.text
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _escalar(arr, fator: float):
+    if fator == 1:
+        return arr
+    import numpy as np
+    from PIL import Image
+
+    imagem = Image.fromarray(arr)
+    tamanho = (max(1, int(imagem.width * fator)), max(1, int(imagem.height * fator)))
+    return np.asarray(imagem.resize(tamanho, Image.BICUBIC if fator > 1 else Image.LANCZOS))
+
+
+def _preencher_barras(arr, altura: int):
+    """Cada ponto fica com o mais escuro da coluna numa janela de `altura` linhas: fecha as falhas das barras."""
+    if altura <= 1:
+        return arr
+    import numpy as np
+
+    borda = np.pad(arr, ((altura // 2, altura - 1 - altura // 2), (0, 0)), constant_values=255)
+    saida = borda[: arr.shape[0]].copy()
+    for deslocamento in range(1, altura):
+        np.minimum(saida, borda[deslocamento:deslocamento + arr.shape[0]], out=saida)
+    return saida
+
+
+def _media_em_janela(valores, altura: int, largura: int):
+    import numpy as np
+
+    soma = np.pad(valores, ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    h, w = valores.shape
+    ys, xs = np.arange(h), np.arange(w)
+    y0, y1 = np.clip(ys - altura // 2, 0, h), np.clip(ys + altura // 2 + 1, 0, h)
+    x0, x1 = np.clip(xs - largura // 2, 0, w), np.clip(xs + largura // 2 + 1, 0, w)
+    total = soma[y1][:, x1] - soma[y0][:, x1] - soma[y1][:, x0] + soma[y0][:, x0]
+    return total / ((y1 - y0)[:, None] * (x1 - x0)[None, :])
+
+
+def _trechos(marcas, folga: int) -> list[tuple[int, int]]:
+    """Trechos (início, fim) de posições marcadas; buracos de até `folga` posições não quebram o trecho."""
+    import numpy as np
+
+    posicoes = np.flatnonzero(marcas)
+    if not posicoes.size:
+        return []
+    trechos = []
+    inicio = anterior = int(posicoes[0])
+    for posicao in posicoes[1:]:
+        posicao = int(posicao)
+        if posicao - anterior > folga + 1:
+            trechos.append((inicio, anterior))
+            inicio = posicao
+        anterior = posicao
+    trechos.append((inicio, anterior))
+    return trechos
+
+
+def regioes_de_barras(arr, maximo: int = 3) -> list[tuple[int, int, int, int]]:
+    """Faixas com cara de código de barras (y0, y1, x0, x1): muito contraste na horizontal e pouco na vertical. A faixa
+    cortada em pedaços (código riscado de caneta) também vem inteira, para a linha da chave que fica embaixo dela."""
+    import numpy as np
+
+    f = arr.astype(np.float32)
+    contraste = np.clip(np.abs(np.diff(f, axis=1))[:-1, :] - np.abs(np.diff(f, axis=0))[:, :-1], 0, None)
+    h, w = contraste.shape
+    janela = max(15, w // 30)
+    media = _media_em_janela(contraste, max(5, h // 150), janela)
+    marcado = media > float(np.percentile(media, 99.5)) * 0.4
+    caixas = []
+    for y_ini, y_fim in _trechos(marcado.sum(1) > max(10, w * 0.04), 0):
+        altura = y_fim + 1 - y_ini
+        if altura < max(6, h * 0.01):
+            continue
+        pedacos = [
+            (x_ini, x_fim)
+            for x_ini, x_fim in _trechos(marcado[y_ini:y_fim + 1].sum(0) > altura * 0.5, janela // 2)
+            if x_fim + 1 - x_ini >= w * 0.12 and altura >= (x_fim + 1 - x_ini) * 0.06
+        ]
+        if len(pedacos) > 1:
+            pedacos.append((pedacos[0][0], pedacos[-1][1]))
+        for x_ini, x_fim in pedacos:
+            nota = float(media[y_ini:y_fim + 1, x_ini:x_fim + 1].mean())
+            caixas.append((nota, y_ini, y_fim + 1, x_ini, x_fim + 1))
+    caixas.sort(reverse=True)
+    return [caixa[1:] for caixa in caixas[:maximo]]
+
+
+def chave_pelo_codigo_de_barras(image) -> tuple[str | None, list[tuple[int, int, int, int]]]:
+    """(chave, faixas de barras achadas, na escala da imagem). A imagem é a página já em pé, como vai para o OCR."""
+    try:
+        import numpy as np
+        from PIL import Image
+
+        arr = np.asarray(image.convert("L"))
+        for fator in (0.5, 1.0, 0.35):
+            chave = _decodificar_code128(_escalar(arr, fator))
+            if chave:
+                return chave, []
+        faixas = [tuple(valor * 4 for valor in faixa) for faixa in regioes_de_barras(_escalar(arr, 0.25))]
+        for y0, y1, x0, x1 in faixas:
+            altura = y1 - y0
+            recorte = arr[max(0, y0 - altura // 2 - 20):y1 + altura // 2 + 20, max(0, x0 - 60):x1 + 60]
+            for fator in (0.35, 0.5, 0.75, 1.0):
+                base = _escalar(recorte, fator)
+                for giro in (0, -1, 1, -2, 2):
+                    girada = base
+                    if giro:
+                        girada = np.asarray(Image.fromarray(base).rotate(giro, resample=Image.BICUBIC, expand=True, fillcolor=255))
+                    for preencher in (0, 3, 6):
+                        chave = _decodificar_code128(_preencher_barras(girada, preencher))
+                        if chave:
+                            return chave, faixas
+        return None, faixas
+    except Exception:  # noqa: BLE001 - sem código de barras a leitura segue pelo texto
+        logger.debug("Código de barras da NF não lido", exc_info=True)
+        return None, []
+
+
+# Medido nos scans de 23/12/2026: a linha da chave sai melhor com a página de 400 dpi reduzida a 60%, endireitada (o
+# papel escaneado torto dava "-1" no fim lido como lixo) e com margem branca; "uma linha só" (psm 7) não acertou nenhuma.
+_LINHA_DA_CHAVE_TAMANHOS = (0.6, 0.8, 1.0, 0.45)
+_MAXIMO_DE_RECORTES_DA_CHAVE = 5
+
+
+def _ocr_so_digitos(imagem, psm: int) -> str:
+    found = find_tesseract()
+    idioma = "eng" if found and os.path.isfile(os.path.join(found[1], "eng.traineddata")) else _language()
+    with tempfile.TemporaryDirectory(prefix="galint-chave-") as tmp:
+        caminho = os.path.join(tmp, "chave.png")
+        imagem.save(caminho)
+        return _run_tesseract([caminho, "stdout", "-l", idioma, "--psm", str(psm), "-c", "tessedit_char_whitelist=0123456789-./ "])
+
+
+def _parece_linha_da_chave(texto: str) -> bool:
+    """30 dígitos ou mais seguidos, em grupos de 4 ("3326 1369 3573 ...") ou com a máscara ("33-2612-30.250..."), mesmo com
+    dígitos errados. Linha de valores ("5,0000 120,00 600,00", vírgula lida como ponto) não conta: ponto com 2 casas é
+    decimal."""
+    corrigido = " ".join(fix_digits(token) for token in texto.split())
+    for trecho in _TRECHO_COM_MASCARA.findall(corrigido):
+        if sum(c.isdigit() for c in trecho) < 30:
+            continue
+        grupos_de_4 = len(re.findall(r"(?<![\d.])\d{4}(?![\d.])", trecho))
+        sinais = sum(trecho.count(sinal) for sinal in "-/\u2013\u2014") + len(re.findall(r"\.\d{3}", trecho))
+        if grupos_de_4 >= 5 or sinais >= 5:
+            return True
+    return False
+
+
+def _recortes_da_linha_da_chave(image, lines: list[Line], faixas: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
+    """Onde a chave deve estar (x0, y0, x1, y1): a linha lida com cara de chave, a faixa embaixo do rótulo "CHAVE DE
+    ACESSO" e a faixa embaixo do código de barras."""
+    largura, altura = image.width, image.height
+    regioes: list[tuple[float, float, float, float]] = []
+    for line in lines:
+        if not _parece_linha_da_chave(line.text):
+            continue
+        numericas = [word for word in line.words if sum(c.isdigit() for c in word.text) >= max(1, len(word.text) // 2)]
+        x0, x1 = min(word.x0 for word in numericas), max(word.x1 for word in numericas)
+        folga = max((x1 - x0) * 0.15, 4 * line.height)
+        regioes.append((x0 - folga, line.yc - 1.8 * line.height, x1 + folga, line.yc + 1.8 * line.height))
+    for line in lines:
+        for word in line.words:
+            if "ACESSO" in normalize_text(word.text):
+                regioes.append((word.x0 - 0.05 * largura, word.y1, word.x0 + 0.5 * largura, word.y1 + 4 * word.height))
+                break
+    for y0, y1, x0, x1 in faixas:
+        regioes.append((x0 - (x1 - x0) / 5, y1 - (y1 - y0) * 0.15, x1 + (x1 - x0) / 5, y1 + (y1 - y0) * 2.2))
+    recortes: list[tuple[int, int, int, int]] = []
+    for x0, y0, x1, y1 in regioes:
+        recorte = (max(0, int(x0)), max(0, int(y0)), min(largura, int(x1)), min(altura, int(y1)))
+        if recorte[2] - recorte[0] > 40 and recorte[3] - recorte[1] > 10 and recorte not in recortes:
+            recortes.append(recorte)
+    return recortes[:_MAXIMO_DE_RECORTES_DA_CHAVE]
+
+
+def _chave_por_votacao(lidas: list[str]) -> str | None:
+    """Dígito mais lido em cada posição, entre as leituras com 44 dígitos (o OCR erra dígitos diferentes em cada
+    tamanho). Só com 3 leituras ou mais, e o resultado ainda passa pelo dígito verificador."""
+    from collections import Counter
+
+    if len(lidas) < 3:
+        return None
+    votada = "".join(Counter(lida[posicao] for lida in lidas).most_common(1)[0][0] for posicao in range(44))
+    return votada if is_valid_access_key(votada) else None
+
+
+def _inclinacao(imagem) -> float:
+    """Graus que endireitam as linhas de texto do recorte (-3 a 3): o giro em que a soma dos pontos escuros de cada fileira
+    muda mais de uma fileira para a outra (linhas de texto retas = fileiras cheias e vazias bem separadas)."""
+    import numpy as np
+    from PIL import Image
+
+    escuro = Image.fromarray(((np.asarray(imagem.convert("L")) < 140) * 255).astype("uint8"))
+    melhor_nota, melhor_angulo = -1.0, 0.0
+    for angulo in np.arange(-3.0, 3.01, 0.25):
+        girada = np.asarray(escuro.rotate(float(angulo), resample=Image.NEAREST, fillcolor=0)).astype(np.float64)
+        perfil = girada.sum(1)
+        nota = float(((perfil[1:] - perfil[:-1]) ** 2).sum())
+        if nota > melhor_nota:
+            melhor_nota, melhor_angulo = nota, float(angulo)
+    return melhor_angulo
+
+
+def chave_pela_linha(image, lines: list[Line], faixas: list[tuple[int, int, int, int]] | None = None) -> str | None:
+    """2ª leitura, só da linha da chave, aceitando apenas dígitos e a pontuação da máscara."""
+    from PIL import Image, ImageOps
+
+    lidas_com_44: list[str] = []
+    try:
+        for recorte_xy in _recortes_da_linha_da_chave(image, lines, list(faixas or [])):
+            recorte = image.crop(recorte_xy).convert("L")
+            angulo = _inclinacao(recorte)
+            if angulo:
+                recorte = recorte.rotate(angulo, resample=Image.BICUBIC, expand=True, fillcolor=255)
+            for fator in _LINHA_DA_CHAVE_TAMANHOS:
+                imagem = recorte
+                if fator != 1:
+                    imagem = recorte.resize((max(1, int(recorte.width * fator)), max(1, int(recorte.height * fator))), Image.LANCZOS)
+                for linha in _ocr_so_digitos(ImageOps.expand(imagem, border=24, fill=255), 6).splitlines():
+                    digitos = re.sub(r"\D", "", linha)
+                    for start in range(0, len(digitos) - 43):
+                        if is_valid_access_key(digitos[start:start + 44]):
+                            return digitos[start:start + 44]
+                    if len(digitos) == 44:
+                        lidas_com_44.append(digitos)
+    except Exception:  # noqa: BLE001 - a NF segue sem a chave, com o aviso de sempre
+        logger.debug("Linha da chave não lida", exc_info=True)
+    return _chave_por_votacao(lidas_com_44)
 
 
 def is_valid_gtin(code: str | None) -> bool:
@@ -1058,15 +1378,31 @@ def _nfce_items(lines: list[Line]) -> tuple[list[dict[str, Any]], dict[str, Any]
     return items, (_nfce_rodape(norms) if items else {})
 
 
+def _chave_das_paginas(pages: list[PageText], lines: list[Line]) -> tuple[str | None, str | None]:
+    """(chave, origem). O código de barras vem primeiro (tem a própria conferência), depois o texto lido, depois a 2ª
+    leitura da linha da chave."""
+    for page in pages:
+        if page.chave and page.chave_origem == "codigo_de_barras":
+            return page.chave, "codigo_de_barras"
+    key = find_access_key(lines)
+    if key:
+        return key, "texto"
+    for page in pages:
+        if page.chave:
+            return page.chave, page.chave_origem or "linha_da_chave"
+    return None, None
+
+
 def parse_danfe(pages: list[PageText]) -> dict[str, Any]:
     """Transforma as linhas lidas em cabeçalho e itens da NF."""
     lines = [line for page in pages for line in page.lines]
     first_page = [line for line in lines if line.page == 0] or lines
     warnings: list[str] = []
 
-    key = find_access_key(lines)
+    key, key_source = _chave_das_paginas(pages, lines)
     header: dict[str, Any] = {
         "chave": key,
+        "chave_origem": key_source,
         "numero": None,
         "serie": None,
         "modelo": None,
@@ -1166,7 +1502,7 @@ def page_groups_by_access_key(pages: list[PageText]) -> list[list[int]] | None:
     duas chaves: o arquivo é uma NF só."""
     groups: list[tuple[str | None, list[int]]] = []
     for index, page in enumerate(pages):
-        key = find_access_key(page.lines) if page.lines else None
+        key = _chave_das_paginas([page], page.lines)[0] if (page.lines or page.chave) else None
         if groups and (key is None or key == groups[-1][0]):
             groups[-1][1].append(index)
         else:

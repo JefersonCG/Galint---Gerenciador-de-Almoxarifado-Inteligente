@@ -324,6 +324,25 @@ def lancar(reading_id: int):
     lines = []
     from ..services.nome_na_nf import ean_na_nf
 
+    # "+ ITEM" (23/12/2026): linhas digitadas na conferência, para a NF cujos itens o OCR não leu. Ficam guardadas na
+    # leitura antes do lançamento e seguem o mesmo caminho das linhas lidas.
+    manuais = []
+    for campo in form:
+        if not campo.startswith("manual_") or not campo[7:].isdigit():
+            continue
+        n = int(campo[7:])
+        manuais.append(
+            {
+                "n": n,
+                "descricao": form.get(f"descricao_nf_{n}"),
+                "unidade": form.get(f"unidade_{n}"),
+                "quantidade": nf_ocr.parse_number(form.get(f"quantidade_{n}")),
+                "valor_unitario": nf_ocr.parse_number(form.get(f"valor_unitario_{n}")),
+            }
+        )
+    if manuais and service.acrescentar_itens_manuais(reading, manuais):
+        result = service.load_result(reading)
+
     for item in result.get("itens", []):
         n = int(item["n"])
         acao = str(form.get(f"acao_{n}") or "novo").strip()
@@ -403,6 +422,22 @@ def reler(reading_id: int):
         service.reler(reading)
     except ValueError as exc:
         flash(str(exc), "danger")
+    return _voltar(reading)
+
+
+@blueprint.post("/<int:reading_id>/chave")
+@login_required
+def usar_chave(reading_id: int):
+    """Chave digitada na linha da NF que nenhuma leitura achou (23/12/2026)."""
+    _require_admin()
+    reading = _get_reading(reading_id)
+    try:
+        service.usar_chave_digitada(reading, request.form.get("chave"))
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return _voltar(reading)
+    if reading.status == "lida":
+        return redirect(url_for("nf_leitura.conferir", reading_id=reading.id))
     return _voltar(reading)
 
 

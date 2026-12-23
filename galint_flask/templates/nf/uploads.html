@@ -81,6 +81,13 @@
                         {% elif reading.status == 'erro' %}
                         <span class="badge bg-danger">{{ status_labels['erro'] }}</span>
                         <div class="small text-muted">{{ reading.mensagem }}</div>
+                        {# Chave digitada (23/12/2026): a NF entra mesmo quando nenhuma leitura acha a chave. #}
+                        {% if pode_conferir and endpoint_exists('nf_leitura.usar_chave') %}
+                        <form class="d-flex gap-1 mt-1" method="post" action="{{ url_for('nf_leitura.usar_chave', reading_id=reading.id) }}">
+                            <input class="form-control form-control-sm font-monospace" name="chave" inputmode="numeric" maxlength="64" placeholder="CHAVE DE ACESSO" aria-label="Chave de acesso da NF" required style="min-width: 0">
+                            <button class="btn btn-outline-primary btn-sm" type="submit">USAR</button>
+                        </form>
+                        {% endif %}
                         {% elif reading.status == 'arquivada' %}
                         <span class="badge bg-info text-dark">JÁ TEMOS · NF {{ reading.numero_documento or '—' }}</span>
                         {% elif reading.status == 'duplicada' %}
