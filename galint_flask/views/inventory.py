@@ -4852,11 +4852,12 @@ _ITENS_DA_IMAGEM: dict[str, tuple[float, list[dict]]] = {}
 
 
 def _itens_da_categoria_para_imagem(categoria: str) -> list[dict]:
-    """Os itens da categoria em ordem de nome, com a foto; guardados 2 minutos, para as páginas pedidas em seguida
-    não refazerem a listagem inteira do estoque uma a uma."""
+    """Os itens da categoria em ordem de nome, com a foto, as últimas NFs de entrada e a chave de acesso; guardados
+    2 minutos, para as páginas pedidas em seguida não refazerem a listagem inteira do estoque uma a uma."""
     import time
 
     from ..services import cartao_categoria
+    from ..services.stock_count_service import ultimas_entradas_de_varios
 
     agora = time.monotonic()
     guardado = _ITENS_DA_IMAGEM.get(categoria)
@@ -4866,9 +4867,21 @@ def _itens_da_categoria_para_imagem(categoria: str) -> list[dict]:
     itens.sort(key=lambda item: _safe_text(item.get("descricao")).lower())
     codigos = [str(item.get("codigo") or "") for item in itens if item.get("codigo")]
     fotos = dict(db.session.query(Item.codigo_item, Item.foto_path).filter(Item.codigo_item.in_(codigos)).all()) if codigos else {}
+    # NFs e chave de acesso em todo item (23/12/2026, com o print da imagem de Equipamentos T.I: "coloque numero das
+    # NF e chave de acesso!!!"), como nos cartões de retirada. A chave é a da NF mais nova que tiver chave.
+    try:
+        entradas = ultimas_entradas_de_varios(codigos)
+    except Exception:  # noqa: BLE001 - a imagem sai mesmo sem as NFs
+        current_app.logger.exception("Imagem da categoria %s: NFs dos itens", categoria)
+        entradas = {}
     pasta = Path(current_app.root_path) / "static"
     for item in itens:
-        item["foto"] = cartao_categoria.foto_do_item(pasta, fotos.get(str(item.get("codigo") or "")))
+        codigo = str(item.get("codigo") or "")
+        item["foto"] = cartao_categoria.foto_do_item(pasta, fotos.get(codigo))
+        do_item = entradas.get(codigo) or []
+        numeros = [str(nf.get("numero") or "").strip() for nf in do_item]
+        item["nfs"] = list(dict.fromkeys(numero for numero in numeros if numero))
+        item["chave_acesso"] = next((nf.get("chave_acesso") for nf in do_item if nf.get("chave_acesso")), None)
     for chave in [chave for chave, (quando, _) in _ITENS_DA_IMAGEM.items() if agora - quando >= 120]:
         _ITENS_DA_IMAGEM.pop(chave, None)
     _ITENS_DA_IMAGEM[categoria] = (agora, itens)

@@ -6,7 +6,8 @@ fotos dos itens. Estilo a imagem das de retirada sem muito colorido, algo mais f
 categorias."
 
 Páginas de celular (1080 px de largura), POR_PAGINA itens em duas colunas: foto, nome, código e marca, saldo e mínimo,
-local. Branco, cinza e preto; só o saldo no mínimo ou abaixo dele vai em vermelho-escuro, que é a informação que pede
+local e, embaixo, as NFs de entrada e a chave de acesso (pedido do mesmo dia, com o print da primeira versão: "coloque
+numero das NF e chave de acesso!!!"; a mesma regra dos cartões de retirada). Branco, cinza e preto; só o saldo no mínimo ou abaixo dele vai em vermelho-escuro, que é a informação que pede
 atenção. Categoria grande vira várias páginas (Material Elétrico, 237 itens = 12): uma imagem só com tudo ficaria tão
 comprida que o WhatsApp a encolheria até não dar para ler. A página de visualização (views/inventory.py) mostra as
 páginas e manda todas juntas.
@@ -21,6 +22,7 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from . import cartao_padrao as base
+from .cartao_movimento import _chave_legivel
 
 LARGURA = 1080
 MARGEM = 40
@@ -28,7 +30,8 @@ COLUNAS = 2
 GAP = 28
 POR_PAGINA = 20
 FOTO = 124
-ALTURA_ITEM = 162
+ALTURA_ITEM = 162  # altura mínima de um item (foto e textos); as linhas da NF e da chave somam a esta
+RESPIRO = 8  # espaço em cima e embaixo de cada item, dentro da fila
 
 BRANCO = (255, 255, 255)
 TINTA = (17, 24, 39)
@@ -67,12 +70,22 @@ def _texto_minimo(valor: Any) -> str:
     return base._numero(numero)
 
 
-def _desenhar_item(tela: Image.Image, item: dict[str, Any], x: int, y: int, largura: int) -> None:
+def _texto_nfs(item: dict[str, Any]) -> str:
+    numeros = [str(numero).strip() for numero in (item.get("nfs") or []) if str(numero).strip()]
+    if not numeros:
+        return ""
+    return ("NFS: " if len(numeros) > 1 else "NF: ") + ", ".join(numeros)
+
+
+def _desenhar_item(item: dict[str, Any], largura: int) -> Image.Image:
+    """O item num retângulo da largura da coluna e da altura que ele pede (a fila usa a do mais alto)."""
+    tela = Image.new("RGB", (largura, ALTURA_ITEM + 200), BRANCO)
     draw = ImageDraw.Draw(tela)
-    base._colar_foto(tela, item.get("foto"), x, y + (ALTURA_ITEM - 20 - FOTO) // 2, FOTO)
-    tx = x + FOTO + 18
+    topo_foto = (ALTURA_ITEM - 2 * RESPIRO - FOTO) // 2
+    base._colar_foto(tela, item.get("foto"), 0, topo_foto, FOTO)
+    tx = FOTO + 18
     util = largura - FOTO - 18
-    ty = y + 6
+    ty = 6
     f_nome = base._fonte(21, "bold")
     for linha in base._linhas(draw, str(item.get("descricao") or "").upper(), f_nome, util, 2):
         draw.text((tx, ty), linha, font=f_nome, fill=TINTA)
@@ -94,6 +107,26 @@ def _desenhar_item(tela: Image.Image, item: dict[str, Any], x: int, y: int, larg
     if local and local not in _SEM_LOCAL:
         f_local = base._cabe(draw, f"LOCAL {local}", "regular", 15, util, 12)
         draw.text((tx, ty + 1), f"LOCAL {local}", font=f_local, fill=CINZA)
+        ty += base._alt(f_local, 1.3) + 1
+    y = max(ty, topo_foto + FOTO)
+    # NFs e chave na largura inteira da coluna, debaixo da foto: na coluna do texto a chave de 44 dígitos ocupava
+    # três linhas. Item sem NF fica da altura de antes.
+    nfs = _texto_nfs(item)
+    chave = _chave_legivel(item.get("chave_acesso"))
+    if nfs or chave:
+        y += 8
+    if nfs:
+        f_nfs = base._fonte(16, "bold")
+        for linha in base._linhas(draw, nfs, f_nfs, largura, 2):
+            draw.text((0, y), linha, font=f_nfs, fill=TINTA)
+            y += base._alt(f_nfs, 1.3)
+    if chave:
+        f_chave = base._cabe(draw, f"CHAVE DE ACESSO: {chave}", "regular", 15, largura, 13)
+        for linha in base._linhas(draw, f"CHAVE DE ACESSO: {chave}", f_chave, largura, 2):
+            draw.text((0, y), linha, font=f_chave, fill=CINZA)
+            y += base._alt(f_chave, 1.3)
+    altura = max(ALTURA_ITEM - 2 * RESPIRO, y + 4)
+    return tela.crop((0, 0, largura, min(altura, tela.height)))
 
 
 def desenhar_pagina(categoria: str, itens: list[dict[str, Any]], *, pagina: int, empresa: list[str], gerado_em: str) -> bytes:
@@ -112,8 +145,11 @@ def desenhar_pagina(categoria: str, itens: list[dict[str, Any]], *, pagina: int,
 
     cabecalho = MARGEM + base._alt(f_titulo, 1.25) + len(empresa) * base._alt(f_empresa, 1.3) + 14
     cabecalho += base._alt(f_categoria, 1.2) + base._alt(f_info, 1.4) + 18
-    linhas_itens = max(1, math.ceil(len(desta) / COLUNAS))
-    altura = cabecalho + 2 + 10 + linhas_itens * ALTURA_ITEM + MARGEM
+    largura_coluna = (LARGURA - 2 * MARGEM - GAP * (COLUNAS - 1)) // COLUNAS
+    quadros = [_desenhar_item(item, largura_coluna) for item in desta]
+    filas = [quadros[inicio:inicio + COLUNAS] for inicio in range(0, len(quadros), COLUNAS)] or [[]]
+    alturas = [max([quadro.height for quadro in fila] or [ALTURA_ITEM - 2 * RESPIRO]) + 2 * RESPIRO for fila in filas]
+    altura = cabecalho + 2 + 10 + sum(alturas) + MARGEM
     tela = Image.new("RGB", (LARGURA, altura), BRANCO)
     draw = ImageDraw.Draw(tela)
 
@@ -134,14 +170,13 @@ def desenhar_pagina(categoria: str, itens: list[dict[str, Any]], *, pagina: int,
     draw.rectangle((MARGEM, y, LARGURA - MARGEM, y + 2), fill=TINTA)
     y += 2 + 10
 
-    largura_coluna = (LARGURA - 2 * MARGEM - GAP * (COLUNAS - 1)) // COLUNAS
-    for indice, item in enumerate(desta):
-        linha, coluna = divmod(indice, COLUNAS)
-        x = MARGEM + coluna * (largura_coluna + GAP)
-        topo = y + linha * ALTURA_ITEM
-        _desenhar_item(tela, item, x, topo + 8, largura_coluna)
-        if linha < linhas_itens - 1:
-            draw.line((x, topo + ALTURA_ITEM - 1, x + largura_coluna, topo + ALTURA_ITEM - 1), fill=LINHA, width=1)
+    for numero_fila, (fila, altura_fila) in enumerate(zip(filas, alturas)):
+        for coluna, quadro in enumerate(fila):
+            x = MARGEM + coluna * (largura_coluna + GAP)
+            tela.paste(quadro, (x, y + RESPIRO))
+            if numero_fila < len(filas) - 1:
+                draw.line((x, y + altura_fila - 1, x + largura_coluna, y + altura_fila - 1), fill=LINHA, width=1)
+        y += altura_fila
 
     saida = BytesIO()
     tela.save(saida, format="PNG", optimize=True)

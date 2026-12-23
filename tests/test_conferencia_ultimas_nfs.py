@@ -169,3 +169,16 @@ def test_falha_ao_buscar_as_nfs_nao_derruba_a_conferencia(app, monkeypatch):
 
         assert payload["ultimas_nfs"] == []
         assert payload["saldo_display"] == "7 unidades"
+
+
+def test_varios_itens_numa_consulta_so_dao_a_mesma_lista(app):
+    """Relatório da categoria em imagem (23/12/2026, "coloque numero das NF e chave de acesso!!!"): as NFs de todos
+    os itens saem de uma consulta; a lista de cada um tem que ser a mesma da conferência."""
+    with app.app_context():
+        varios = stock_count_service.ultimas_entradas_de_varios([COM_NF, SEM_NF, "", COM_NF])
+
+        assert varios[COM_NF] == stock_count_service.ultimas_entradas(COM_NF)
+        assert varios[SEM_NF] == []
+        assert "" not in varios
+        assert stock_count_service.ultimas_entradas_de_varios([]) == {}
+        assert [nf["numero"] for nf in stock_count_service.ultimas_entradas_de_varios([COM_NF], limite=1)[COM_NF]] == ["700112"]

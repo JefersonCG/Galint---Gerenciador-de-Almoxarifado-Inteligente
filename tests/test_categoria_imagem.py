@@ -8,8 +8,10 @@ from io import BytesIO
 
 from PIL import Image
 
+from datetime import date
+
 from galint_flask.extensions import db
-from galint_flask.models import Item
+from galint_flask.models import DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem, Item
 from galint_flask.services import cartao_categoria
 from galint_flask.views import inventory
 from tests.test_nf_leitura_flow import client  # noqa: F401 (fixture)
@@ -63,3 +65,39 @@ def test_saldo_no_minimo_e_local_vazio():
     png = cartao_categoria.desenhar_pagina("TESTE", [{"codigo": "1", "descricao": "X", "saldo": 1, "localizacao": "None"}],
                                            pagina=9, empresa=[], gerado_em="23/12/2026 ÀS 12:00")
     assert Image.open(BytesIO(png)).width == cartao_categoria.LARGURA  # página além da última vira a última
+
+
+CHAVE = "33261236223972000192550010001879321011876472"
+
+
+def test_cada_item_leva_as_nfs_e_a_chave_de_acesso(client):
+    """23/12/2026, com o print da primeira versão: "coloque numero das NF e chave de acesso!!!" (como nos cartões de
+    retirada). A chave é a da NF mais nova que tem chave; NF repetida aparece uma vez só."""
+    for numero, dia, chave in (("187932", date(2026, 12, 10), CHAVE), ("NOTA INTERNA", date(2026, 12, 17), None),
+                               ("187932", date(2026, 12, 11), CHAVE)):
+        documento = DocumentoEntradaEstoque(tipo_documento="nf", numero_documento=numero, data_emissao=dia,
+                                            data_recebimento=dia, chave_acesso=chave)
+        db.session.add(documento)
+        db.session.flush()
+        db.session.add(DocumentoEntradaEstoqueItem(documento_id=documento.id_documento, codigo_item="FITA001",
+                                                   quantidade=1, unidade_quantidade="Unidade"))
+    db.session.commit()
+    inventory._ITENS_DA_IMAGEM.clear()
+
+    itens = {item["codigo"]: item for item in inventory._itens_da_categoria_para_imagem(CATEGORIA)}
+
+    assert itens["FITA001"]["nfs"] == ["NOTA INTERNA", "187932"]
+    assert itens["FITA001"]["chave_acesso"] == CHAVE
+    assert itens["7891234567895"]["nfs"] == [] and itens["7891234567895"]["chave_acesso"] is None
+    assert client.get(f"/itens/categoria/{CATEGORIA}/imagem/1.png").status_code == 200
+
+
+def test_item_com_nf_fica_mais_alto_e_sem_nf_nao_muda():
+    sem = cartao_categoria._desenhar_item({"codigo": "1", "descricao": "X", "saldo": 1}, 486)
+    com = cartao_categoria._desenhar_item({"codigo": "1", "descricao": "X", "saldo": 1, "nfs": ["187932"],
+                                           "chave_acesso": CHAVE}, 486)
+    assert com.height > sem.height
+    assert sem.height == cartao_categoria.ALTURA_ITEM - 2 * cartao_categoria.RESPIRO
+    assert cartao_categoria._texto_nfs({"nfs": ["187932"]}) == "NF: 187932"
+    assert cartao_categoria._texto_nfs({"nfs": ["NOTA INTERNA", "187932"]}) == "NFS: NOTA INTERNA, 187932"
+    assert cartao_categoria._texto_nfs({"nfs": []}) == ""

@@ -98,27 +98,59 @@ def ultimas_entradas(codigo: str, *, limite: int = ULTIMAS_NFS_LIMITE) -> list[d
         .all()
     )
 
-    entradas: list[dict[str, Any]] = []
-    for documento, linha in linhas:
-        data_ref = (
-            documento.data_recebimento
-            or documento.data_emissao
-            or (linha.criado_em.date() if getattr(linha, "criado_em", None) else None)
+    return [_entrada(documento, linha) for documento, linha in linhas]
+
+
+def _entrada(documento: Any, linha: Any) -> dict[str, Any]:
+    data_ref = (
+        documento.data_recebimento
+        or documento.data_emissao
+        or (linha.criado_em.date() if getattr(linha, "criado_em", None) else None)
+    )
+    return {
+        "numero": documento.numero_documento,
+        "tipo_documento": documento.tipo_documento,
+        "data": data_ref.isoformat() if data_ref else None,
+        "data_display": data_ref.strftime("%d/%m/%Y") if data_ref else None,
+        "quantidade": float(linha.quantidade) if linha.quantidade is not None else None,
+        "unidade": linha.unidade_quantidade,
+        "quantidade_display": _quantidade_texto(linha.quantidade, linha.unidade_quantidade),
+        "fornecedor": documento.nome_emitente(),
+        # Chave de acesso da NF-e (15/12/2026): vai no cartão em imagem da saída, para consultar a
+        # nota pela chave sem precisar do sistema.
+        "chave_acesso": str(documento.chave_acesso or "").strip() or None,
+    }
+
+
+def ultimas_entradas_de_varios(codigos: Any, *, limite: int = ULTIMAS_NFS_LIMITE) -> dict[str, list[dict[str, Any]]]:
+    """`ultimas_entradas` de muitos itens numa consulta só: {código: [entradas, da mais nova para a mais antiga]}.
+
+    Para o relatório da categoria em imagem (23/12/2026, "coloque numero das NF e chave de acesso!!!"): uma consulta
+    por item seriam 237 idas ao banco só no Material Elétrico. Mesma ordem e mesmos campos da lista da conferência.
+    """
+    from ..extensions import db
+    from ..models import DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem
+
+    lista = sorted({str(codigo or "").strip() for codigo in (codigos or []) if str(codigo or "").strip()})
+    limite = max(int(limite or 0), 0)
+    resultado: dict[str, list[dict[str, Any]]] = {codigo: [] for codigo in lista}
+    if not lista or not limite:
+        return resultado
+    data_documento = db.func.coalesce(DocumentoEntradaEstoque.data_recebimento, DocumentoEntradaEstoque.data_emissao)
+    for parte in range(0, len(lista), 500):
+        linhas = (
+            db.session.query(DocumentoEntradaEstoque, DocumentoEntradaEstoqueItem)
+            .join(DocumentoEntradaEstoqueItem, DocumentoEntradaEstoqueItem.documento_id == DocumentoEntradaEstoque.id_documento)
+            .filter(DocumentoEntradaEstoqueItem.codigo_item.in_(lista[parte:parte + 500]))
+            .order_by(DocumentoEntradaEstoqueItem.codigo_item, data_documento.desc().nullslast(),
+                      DocumentoEntradaEstoqueItem.id_documento_item.desc())
+            .all()
         )
-        entradas.append({
-            "numero": documento.numero_documento,
-            "tipo_documento": documento.tipo_documento,
-            "data": data_ref.isoformat() if data_ref else None,
-            "data_display": data_ref.strftime("%d/%m/%Y") if data_ref else None,
-            "quantidade": float(linha.quantidade) if linha.quantidade is not None else None,
-            "unidade": linha.unidade_quantidade,
-            "quantidade_display": _quantidade_texto(linha.quantidade, linha.unidade_quantidade),
-            "fornecedor": documento.nome_emitente(),
-            # Chave de acesso da NF-e (15/12/2026): vai no cartão em imagem da saída, para consultar a
-            # nota pela chave sem precisar do sistema.
-            "chave_acesso": str(documento.chave_acesso or "").strip() or None,
-        })
-    return entradas
+        for documento, linha in linhas:
+            do_item = resultado.setdefault(str(linha.codigo_item), [])
+            if len(do_item) < limite:
+                do_item.append(_entrada(documento, linha))
+    return resultado
 
 
 def item_snapshot(item: Item) -> dict[str, Any]:
