@@ -183,3 +183,14 @@ def test_setor_com_a_empresa_depois_do_traco_tem_avatar(app):
     assert avatares.automatico("TERCERIZADOS - KLES") == "img/avatares/TERCEIRIZADOS.png"
     assert avatares.automatico("TERCEIRIZADOS") == "img/avatares/TERCEIRIZADOS.png"
     assert avatares.automatico("SETOR QUE NAO EXISTE - X") is None
+
+
+def test_preco_de_centavos_na_conta_do_cartao():
+    """23/12/2026: a BUCHA 6 (pacote de 1.000 a R$ 33,90) saía "24 × R$ 0,03" ao lado de R$ 0,81."""
+    assert cartao_padrao._reais_unitario(0.0339) == "R$ 0,0339"
+    assert cartao_padrao._reais_unitario(0.061) == "R$ 0,061"
+    assert cartao_padrao._reais_unitario(0.09996) == "R$ 0,10"  # quatro casas: 0,1000 sem os zeros
+    assert cartao_padrao._reais_unitario(0.0638) == "R$ 0,0638"
+    assert cartao_padrao._reais_unitario(0.1) == "R$ 0,10"
+    assert cartao_padrao._reais_unitario(24.99) == "R$ 24,99"
+    assert cartao_padrao._reais_unitario(1234.5) == "R$ 1.234,50"

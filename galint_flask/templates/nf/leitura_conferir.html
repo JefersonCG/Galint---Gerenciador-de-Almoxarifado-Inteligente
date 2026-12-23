@@ -99,7 +99,11 @@
                                 <div class="small text-muted">{% if item.codigo %}cód. {{ item.codigo }}{% endif %}{% if item.ncm %} · NCM {{ item.ncm }}{% endif %}{% if item.ean_nf %} · EAN {{ item.ean_nf }}{% endif %}{% if done %} · <span class="text-success">lançado</span>{% endif %}</div>
                                 <a class="small" href="{{ item.google_search_url }}" target="_blank" rel="noopener noreferrer">Pesquisar item...&gt;&gt;</a>
                             </td>
-                            <td><input class="form-control form-control-sm" name="unidade_{{ n }}" value="{{ item.unidade or '' }}" {% if done %}disabled{% endif %}></td>
+                            <td>
+                                <input class="form-control form-control-sm" name="unidade_{{ n }}" value="{{ item.unidade or '' }}" data-role="unidade" {% if done %}disabled{% endif %}>
+                                {# Unidades por embalagem (23/12/2026): "500PC" na NF de item sem embalagem; vazio = a NF já está em unidades. #}
+                                <input class="form-control form-control-sm text-end mt-1 d-none" name="por_embalagem_{{ n }}" value="{{ item.por_embalagem or '' }}" data-detected="{{ item.por_embalagem or '' }}" inputmode="numeric" placeholder="× UN" title="UNIDADES POR EMBALAGEM" aria-label="Unidades por embalagem do item {{ n }}" data-role="por-emb" {% if done %}disabled{% endif %}>
+                            </td>
                             <td><input class="form-control form-control-sm text-end" name="quantidade_{{ n }}" inputmode="decimal" value="{{ qty(item.quantidade) }}" data-role="qty" {% if done %}disabled{% endif %}></td>
                             <td><input class="form-control form-control-sm text-end" name="valor_unitario_{{ n }}" inputmode="decimal" value="{{ money(item.valor_unitario) }}" data-role="price" {% if done %}disabled{% endif %}></td>
                             <td class="text-end" data-role="total"></td>
@@ -205,19 +209,48 @@
         }
     }
 
+    // Unidades por embalagem (23/12/2026): "BUCHA ... 500PC", 2 UN a R$ 31,90, em item sem embalagem cadastrada, entrava
+    // como 2 buchas a R$ 31,90 cada. O campo aparece na linha (já com o número lido na NF) quando o item é contado em
+    // unidade e não tem embalagem; a prova real mostra "2 pacotes × 500 = 1.000 unidades". A mesma regra do servidor
+    // (nf_leitura_service._por_embalagem_da_linha).
+    const COUNT_UNITS = ['un', 'und', 'unid', 'unidade', 'unidades', 'par', 'pares', 'peça', 'peca', 'peças', 'pecas', 'pç', 'pc', 'pcs'];
+    const MEASURE_UNITS = ['m', 'mt', 'mts', 'metro', 'metros', 'cm', 'mm', 'l', 'lt', 'lts', 'litro', 'litros', 'ml', 'kg', 'kgs', 'g', 'quilo'];
+    const unitKey = (value) => String(value || '').trim().toLowerCase();
+
     function rowProof(row) {
         const P = window.GalintProvaReal;
         const select = row.querySelector('[data-role="acao"]');
-        if (!P || !select || select.value === 'novo') return null;
+        const porEmbInput = row.querySelector('[data-role="por-emb"]');
+        if (!P || !select) return null;
         let packaging = null;
-        if (select.value === 'outro') {
+        let baseUnit = '';
+        if (select.value === 'novo') {
+            baseUnit = MEASURE_UNITS.includes(unitKey(row.querySelector('[data-role="unidade"]')?.value)) ? 'medida' : 'unidade';
+        } else if (select.value === 'outro') {
             const found = knownItems[(row.querySelector('[data-role="outro"]')?.value || '').trim()];
-            if (found) packaging = P.factorFromItem(found);
+            if (found) {
+                packaging = P.factorFromItem(found);
+                baseUnit = found.unidade_cadastro || found.unidade || '';
+            }
         } else {
             const option = select.selectedOptions[0];
+            baseUnit = option ? option.dataset.unidadeBase || '' : '';
             if (option && option.dataset.fator !== '') {
                 packaging = P.factorFromItem({ fator_embalagem: option.dataset.fator, unidade_documental: option.dataset.unidadeDoc, unidade: option.dataset.unidadeBase, converte_embalagem: option.dataset.converte === 'true' });
             }
+        }
+        const countable = select.value === 'novo' ? baseUnit === 'unidade' : COUNT_UNITS.includes(unitKey(baseUnit));
+        const usesField = Boolean(porEmbInput) && !(packaging && packaging.packaged) && countable && (select.value !== 'outro' || Boolean(baseUnit));
+        if (porEmbInput) {
+            porEmbInput.classList.toggle('d-none', !usesField);
+            // Escondido vai vazio (o servidor não converte o que a tela não mostrou); voltando a valer, volta o número
+            // lido na NF, a menos que o administrador já tenha mexido no campo.
+            if (!usesField) porEmbInput.value = '';
+            else if (!porEmbInput.dataset.edited) porEmbInput.value = porEmbInput.dataset.detected || '';
+        }
+        const perPack = usesField ? P.toNumber(porEmbInput.value) : NaN;
+        if (perPack >= 2) {
+            packaging = { factor: perPack, docUnit: 'pacote', baseUnit: 'unidade', packaged: true };
         }
         if (!packaging) return null;
         return P.compute({ quantity: row.querySelector('[data-role="qty"]').value, unitPrice: row.querySelector('[data-role="price"]').value, ...packaging });
@@ -366,11 +399,12 @@
             clearTimeout(searchTimer);
             searchTimer = setTimeout(() => search(event.target.value.trim()), 250);
         }
+        if (event.target.matches('[data-role="por-emb"]')) event.target.dataset.edited = '1';
         recalc();
         const row = event.target.closest('tr[data-line]');
         // "Outro item…": o estoque vem quando o item é escolhido na lista (ou ao sair do campo), não a cada letra
         const typing = event.target.matches('[data-role="outro"]') && !knownItems[event.target.value.trim()];
-        if (row && !typing && event.target.matches('[data-role="qty"], [data-role="outro"]')) loadStock(row);
+        if (row && !typing && event.target.matches('[data-role="qty"], [data-role="outro"], [data-role="por-emb"]')) loadStock(row);
     });
     form.addEventListener('change', (event) => {
         if (event.target.matches('[data-role="acao"]')) {

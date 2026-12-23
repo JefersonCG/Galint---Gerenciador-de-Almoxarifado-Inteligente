@@ -163,8 +163,11 @@ def test_corrigir_poe_as_30_unidades_no_estoque_e_acerta_os_precos(app):
     assert linha.valor_unitario_base == pytest.approx(2.9187, abs=1e-4)
 
     item = db.session.get(Item, BOCAL)
+    # 23/12/2026: o preço de compra também vira o de uma unidade. Antes ficava R$ 46,70 marcado como de uma unidade
+    # (fator 16 só no base), e a listagem do estoque refazia o base com ele (test_o_preco_corrigido_nao_volta...).
     assert item.preco_compra_unitario_base == pytest.approx(2.9187, abs=1e-4)
-    assert item.preco_compra_fator_base == 16
+    assert item.preco_compra_unitario == pytest.approx(2.9187, abs=1e-4)
+    assert item.preco_compra_fator_base == 1
 
     movimento = StockMovement.query.filter_by(product_id=BOCAL, reference_type=entrada_em_caixa.REFERENCIA).one()
     assert float(movimento.quantity_base) == 30
@@ -295,3 +298,79 @@ def test_caixa_tem_de_ter_pelo_menos_duas_unidades(app):
     with pytest.raises(ValueError, match="pelo menos 2"):
         entrada_em_caixa.corrigir_linha(839, por_caixa=1, matricula="9001")
     assert _saldo(BOCAL) == pytest.approx(2)
+
+
+def test_o_preco_corrigido_nao_volta_na_listagem(app):
+    """23/12/2026: a listagem do estoque roda a conciliação de preços em cada item e grava. Com o preço de compra
+    ainda em R$ 46,70 "por unidade", ela refazia o base com ele e o preço da caixa voltava."""
+    from galint_flask.services import entrada_em_caixa
+    from galint_flask.services.inventory import _reconcile_normalized_item_prices
+
+    _como_em_producao()
+    entrada_em_caixa.corrigir_linha(839, por_caixa=16, matricula="9001")
+    item = db.session.get(Item, BOCAL)
+    _reconcile_normalized_item_prices(item)
+    assert item.preco_compra_unitario_base == pytest.approx(2.9187, abs=1e-4)
+
+
+BUCHA_8 = "228928819027"
+BUCHA_10 = "231905071424"
+
+
+def _nf_115725():
+    """As BUCHAS da NF 115725 como estavam em 23/12/2026: a 8 só documentou a entrada de 28/07 ("Já estava no
+    estoque"), a 10 entrou com +2 pela própria linha. As duas com o preço do pacote como preço de uma bucha."""
+    _item(BUCHA_8, "BUCHA 8", saldo=711.0, preco_compra=31.9, documento="115725")
+    _item(BUCHA_10, "BUCHA 10", saldo=604.0, preco_compra=24.99, documento="115725")
+    _nota(330, "NOTA INTERNA", data=date(2026, 7, 28), fornecedor="")
+    _nota(331, "115725", data=date(2026, 2, 25), fornecedor="OBRAMAX")
+    _linha(715, 330, BUCHA_8, quantidade=780, unitario=0.07)
+    db.session.flush()
+    antiga = StockMovement(product_id=BUCHA_8, movement_type="entrada", quantity_base=780, reference_type="entrada_documento_item",
+                           reference_id="715")
+    propria = StockMovement(product_id=BUCHA_10, movement_type="entrada", quantity_base=2, reference_type="entrada_documento_item",
+                            reference_id="1142")
+    db.session.add_all([antiga, propria])
+    db.session.flush()
+    db.session.add(DocumentoEntradaEstoqueItem(
+        id_documento_item=1141, documento_id=331, codigo_item=BUCHA_8, quantidade=2, unidade_quantidade="unidade",
+        quantidade_base=2, valor_unitario=31.9, valor_total=63.8, status_processamento="processado",
+        descricao_nf="BUCHA PLASTICA CABA 8MM 500PC GRANEL", stock_movement_id=antiga.id,
+        observacao="Já estava no estoque: entrada de 28/07/2026."))
+    db.session.add(DocumentoEntradaEstoqueItem(
+        id_documento_item=1142, documento_id=331, codigo_item=BUCHA_10, quantidade=2, unidade_quantidade="unidade",
+        quantidade_base=2, valor_unitario=24.99, valor_total=49.98, status_processamento="processado",
+        descricao_nf="BUCHA PLASTICA CABA 10MM 250PC GRANEL", stock_movement_id=propria.id))
+    db.session.commit()
+
+
+def test_a_descricao_da_nf_diz_o_tamanho_do_pacote(app):
+    """A conta dos preços não achava a BUCHA 10 (R$ 24,99 ÷ R$ 0,07 = 357, longe de 250 e de 500); "250PC" na NF acha."""
+    from galint_flask.services import entrada_em_caixa
+
+    _nf_115725()
+    achados = {a["linha_id"]: a for a in entrada_em_caixa.analisar()}
+    dez = achados[1142]
+    assert (dez["por_caixa"], dez["referencia_veio_de"], dez["somou_no_estoque"], dez["faltando"]) == (250, "descrição da NF", True, 498)
+    oito = achados[1141]
+    assert (oito["por_caixa"], oito["somou_no_estoque"], oito["faltando"]) == (500, False, 0)
+
+
+def test_linha_que_ja_estava_no_estoque_so_acerta_o_preco(app):
+    """Corrigir a BUCHA 8 pondo 998 buchas no estoque criaria mercadoria que nunca chegou: a linha só documentou."""
+    from galint_flask.services import entrada_em_caixa
+    from galint_flask.services.inventory import _reconcile_normalized_item_prices
+
+    _nf_115725()
+    resultado = entrada_em_caixa.corrigir_linha(1141, por_caixa=500, matricula="9001")
+    assert (resultado["saldo_antes"], resultado["saldo_depois"]) == (711, 711)
+    assert not StockMovement.query.filter_by(product_id=BUCHA_8, reference_type=entrada_em_caixa.REFERENCIA).count()
+
+    linha = db.session.get(DocumentoEntradaEstoqueItem, 1141)
+    assert (linha.quantidade, linha.quantidade_base) == (2, 1000)
+    assert linha.valor_unitario_base == pytest.approx(0.0638)
+    assert "SÓ O PREÇO" in linha.observacao and "Já estava no estoque" in linha.observacao
+
+    item = db.session.get(Item, BUCHA_8)
+    _reconcile_normalized_item_prices(item)
+    assert (item.preco_compra_unitario, item.preco_compra_unitario_base) == (pytest.approx(0.0638), pytest.approx(0.0638))

@@ -269,9 +269,13 @@ def conferir(reading_id: int):
         sugestao.update(packaging_proof_fields(modelos.get(str(sugestao.get("codigo") or ""))))
     parecidas = [] if result.get("lancamento", {}).get("linhas") else service.documentos_parecidos(result)
     # Nome do produto na NF, sem o que o PDF junta ("- EAN … - Cód. Forn …"), e o EAN dele (26/11/2026).
+    from ..services.embalagem_na_nf import por_embalagem_na_descricao
+
     for item in items:
         item["nome_nf"] = nome_na_nf(item.get("descricao")) or item.get("descricao")
         item["ean_nf"] = ean_na_nf(item.get("descricao"))
+        # "500PC", "C/100": o número aparece na linha quando o item escolhido não tem embalagem (23/12/2026).
+        item["por_embalagem"] = por_embalagem_na_descricao(item.get("descricao"))
         pesquisa = [
             item["nome_nf"],
             f"NCM {item['ncm']}" if item.get("ncm") else "",
@@ -347,6 +351,9 @@ def lancar(reading_id: int):
                 "movimento_existente": int(estoque) if estoque.isdigit() and acao == "existente" else None,
             }
         )
+        # Unidades por embalagem conferidas na linha (23/12/2026): vazio = a NF já está em unidades.
+        if f"por_embalagem_{n}" in form:
+            lines[-1]["por_embalagem"] = form.get(f"por_embalagem_{n}")
     try:
         launched = service.lancar_leitura(reading, header, lines, usuario=_user_id(), usuario_nome=getattr(current_user, "nome", None))
     except ValueError as exc:

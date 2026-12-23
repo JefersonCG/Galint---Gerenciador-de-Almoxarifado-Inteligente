@@ -24,6 +24,7 @@ from typing import Any
 from ..models import DocumentoEntradaEstoque, FinanceLedgerEntry, NFLeitura
 from . import nf_leitura_service as leitura
 from . import nf_ocr
+from .embalagem_na_nf import por_embalagem_na_descricao
 from .nome_na_nf import nome_na_nf
 
 _44_DIGITOS = re.compile(r"(?<!\d)(\d{44})(?!\d)")
@@ -203,6 +204,8 @@ def leitura_para_o_app(reading: NFLeitura) -> dict[str, Any]:
             "quantidade": _numero(item.get("quantidade")),
             "valor_unitario": _numero(item.get("valor_unitario")),
             "valor_total": _numero(item.get("valor_total")),
+            # "500PC", "C/100" (23/12/2026): o lançamento converte sozinho em item sem embalagem (nf_leitura_service).
+            "por_embalagem": por_embalagem_na_descricao(descricao_nf),
             "acao": str(item.get("acao") or "novo"),
             "sugestoes": [
                 {"codigo": s.get("codigo"), "descricao": s.get("descricao"), "marca": s.get("marca") or "",

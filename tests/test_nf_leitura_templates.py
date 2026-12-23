@@ -127,3 +127,15 @@ def test_review_page_shows_model_and_same_purchase(env, result):
     assert '<label class="form-label small mb-0" for="nfNumero">NF-e</label>' in html
     assert "Pode ser <strong>CUPOM 555</strong> · 19/11/2026 · R$ 1.501,90, já lançado." in html
     assert 'action="/nf_leitura.unir/7"' in html and 'name="documento_id" value="9"' in html
+
+
+def test_review_page_has_the_units_per_package_field(env, result):
+    """23/12/2026: "BUCHA ... 250PC" em item sem embalagem; o campo vem com o número lido na descrição da NF."""
+    reading = SimpleNamespace(id=7, arquivo_nome="nf.pdf")
+    items = [dict(item, por_embalagem=250 if item["n"] == 1 else None) for item in result["itens"]]
+    html = env.get_template("nf/leitura_conferir.html").render(
+        reading=reading, result=result, header=result["cabecalho"], items=items, launched=set(), today="2026-12-23"
+    )
+    assert html.count('name="por_embalagem_') == len(items)
+    assert 'name="por_embalagem_1" value="250" data-detected="250"' in html
+    assert 'name="por_embalagem_2" value="" data-detected=""' in html

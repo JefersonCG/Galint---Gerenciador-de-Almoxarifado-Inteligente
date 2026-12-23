@@ -961,6 +961,33 @@ def nf_unit_to_base(unit: str | None) -> str:
     return normalize_base_item_unit(_NF_UNIT_ALIASES.get(raw, raw), fallback="Unidade") or "Unidade"
 
 
+_UNIDADES_CONTADAS = {"un", "und", "unidade", "par", "peça", "peca", "pç", "pc"}
+
+
+def _por_embalagem_da_linha(line: dict[str, Any], item: Item | None) -> int | None:
+    """Unidades por embalagem desta linha, para item SEM embalagem cadastrada (23/12/2026, embalagem_na_nf.py).
+
+    Item com embalagem cadastrada já lê a quantidade da NF em embalagens (infer_document_quantity_unit_for_item);
+    item contado em metro, litro ou quilo fica como está. A conferência do site manda o número que o administrador
+    viu na linha ("por_embalagem", vazio = não converter); o app não manda, e vale o lido na descrição da NF.
+    """
+    from .embalagem_na_nf import por_embalagem_na_descricao
+    from .legacy_stock_normalizer import resolve_canonical_unit
+    from .price_normalization import _infer_packaging_document_unit
+
+    if item is None or _infer_packaging_document_unit(item):
+        return None
+    if str(resolve_canonical_unit(item) or "").strip().lower() not in _UNIDADES_CONTADAS:
+        return None
+    if "por_embalagem" in line:
+        try:
+            numero = int(float(str(line.get("por_embalagem") or 0).replace(",", ".")))
+        except (TypeError, ValueError):
+            return None
+        return numero if numero >= 2 else None
+    return por_embalagem_na_descricao(line.get("descricao_nf") or line.get("descricao"))
+
+
 def _new_item_code(supplier_code: str | None) -> str:
     from .inventory import inventory_service
 
@@ -1181,6 +1208,16 @@ def lancar_leitura(reading: NFLeitura, header: dict[str, Any], lines: list[dict[
         item_model = db.session.get(Item, codigo)
         if item_model is not None and ean_nf and item_model.ean != ean_nf:
             item_model.ean = ean_nf
+        # Pacote em item sem embalagem (23/12/2026): "BUCHA ... 500PC", 2 UN a R$ 31,90, entra como 1.000 unidades a
+        # R$ 0,0638. Antes entrava como 2 buchas a R$ 31,90, e o preço do pacote virava o preço de cada bucha.
+        observacao_linha = None
+        por_embalagem = _por_embalagem_da_linha(line, item_model)
+        if por_embalagem:
+            observacao_linha = f"NF: {quantidade:g} × {por_embalagem} UN" + (
+                f" A R$ {valor_unitario:.2f}".replace(".", ",") if valor_unitario else ""
+            ) + "."
+            quantidade = quantidade * por_embalagem
+            valor_unitario = valor_unitario / por_embalagem if valor_unitario else valor_unitario
         item = inventory_service.get_item(codigo) or {}
         registered = finance_service.register_stock_document_entry(
             codigo_item=codigo,
@@ -1197,7 +1234,7 @@ def lancar_leitura(reading: NFLeitura, header: dict[str, Any], lines: list[dict[
             valor_unitario=valor_unitario,
             lote=(item.get("lote") or "") if item else None,
             data_validade=None,
-            observacao=None,
+            observacao=observacao_linha,
             usuario_matricula=usuario,
             origem_valor="compra_nf",
             document_only=True,
@@ -1217,7 +1254,8 @@ def lancar_leitura(reading: NFLeitura, header: dict[str, Any], lines: list[dict[
             document_item.status_processamento = "processado"
             document_item.processado_em = TimeService.now_db()
             document_item.erro_processamento = None
-            document_item.observacao = document_item.observacao or f"Já estava no estoque: entrada de {quando}."
+            ja_estava = f"Já estava no estoque: entrada de {quando}."
+            document_item.observacao = " ".join(parte for parte in (document_item.observacao, ja_estava) if parte)
             db.session.commit()
         if novo and documento is not None and documento.movimenta_estoque and document_item is not None:
             item_model = db.session.get(Item, codigo)

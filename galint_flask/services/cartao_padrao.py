@@ -102,6 +102,21 @@ def _reais(valor: float) -> str:
     return f"R$ {texto}"
 
 
+def _reais_unitario(valor: float) -> str:
+    """Preço de uma unidade na conta "24 × R$ 0,0339" (23/12/2026).
+
+    Com duas casas, a BUCHA 6 (pacote de 1.000 a R$ 33,90) saía "24 × R$ 0,03" ao lado de R$ 0,81, uma conta que não
+    fecha. Abaixo de R$ 1,00 o preço vai com até quatro casas, sem zeros sobrando (R$ 0,061; R$ 0,0638; R$ 0,10).
+    """
+    valor = float(valor or 0.0)
+    if not 0 < valor < 1:
+        return _reais(valor)
+    texto = f"{valor:.4f}".rstrip("0")
+    if len(texto.split(".")[1]) < 2:
+        texto = f"{valor:.2f}"
+    return f"R$ {texto.replace('.', ',')}"
+
+
 def _numero(valor: float) -> str:
     valor = float(valor or 0.0)
     if abs(valor - round(valor)) < 1e-9:
@@ -479,7 +494,7 @@ def _desenhar_item(tela: Image.Image, item: dict[str, Any], x0: int, y0: int, la
     alt_valor = 0
     if item["total"] is not None:
         texto_valor = _reais(item["total"])
-        conta = f"{_numero(item['base'])} × {_reais(item['preco'])}"
+        conta = f"{_numero(item['base'])} × {_reais_unitario(item['preco'])}"
         largura_et, altura_et = _medidas_etiqueta(texto_valor, f["valor"])
         largura_conta = int(draw.textlength(conta, font=f["conta"]))
         reserva = max(largura_et, largura_conta) + 18
