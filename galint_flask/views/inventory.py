@@ -8,6 +8,7 @@ import re
 from unicodedata import combining as unicodedata_combining, normalize as unicode_normalize
 
 from io import BytesIO
+from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, jsonify, make_response, redirect, render_template, request, send_file, session, url_for
 from flask_login import login_required, current_user
@@ -4842,11 +4843,91 @@ def delete_inactive_items_by_category(categoria: str):
     return redirect(url_for('inventory.list_items', categoria=categoria))
 
 
+# ---------------------------------------------------------------- relatório da categoria em imagem (23/12/2026)
+# "ao clicar em imagem, quero que esse relatório tenha as fotos dos itens. Estilo a imagem das de retirada sem muito
+# colorido, algo mais formal e objetivo.. isso para todas as categorias." O botão "Imagem" do modal da categoria segue
+# pedindo relatorio?como=imagem; em vez da tabela do PDF virada em PNG, abre a página com as páginas em imagem
+# (services/cartao_categoria.py), 20 itens com foto por página, e manda todas juntas para o WhatsApp.
+_ITENS_DA_IMAGEM: dict[str, tuple[float, list[dict]]] = {}
+
+
+def _itens_da_categoria_para_imagem(categoria: str) -> list[dict]:
+    """Os itens da categoria em ordem de nome, com a foto; guardados 2 minutos, para as páginas pedidas em seguida
+    não refazerem a listagem inteira do estoque uma a uma."""
+    import time
+
+    from ..services import cartao_categoria
+
+    agora = time.monotonic()
+    guardado = _ITENS_DA_IMAGEM.get(categoria)
+    if guardado and agora - guardado[0] < 120:
+        return guardado[1]
+    itens = [item for item in inventory_service.list_items() if item.get("categoria") == categoria]
+    itens.sort(key=lambda item: _safe_text(item.get("descricao")).lower())
+    codigos = [str(item.get("codigo") or "") for item in itens if item.get("codigo")]
+    fotos = dict(db.session.query(Item.codigo_item, Item.foto_path).filter(Item.codigo_item.in_(codigos)).all()) if codigos else {}
+    pasta = Path(current_app.root_path) / "static"
+    for item in itens:
+        item["foto"] = cartao_categoria.foto_do_item(pasta, fotos.get(str(item.get("codigo") or "")))
+    for chave in [chave for chave, (quando, _) in _ITENS_DA_IMAGEM.items() if agora - quando >= 120]:
+        _ITENS_DA_IMAGEM.pop(chave, None)
+    _ITENS_DA_IMAGEM[categoria] = (agora, itens)
+    return itens
+
+
+@blueprint.get('/categoria/<path:categoria>/imagem')
+@login_required
+def category_image_view(categoria: str):
+    """As páginas do relatório da categoria em imagem, com COMPARTILHAR WHATSAPP e BAIXAR."""
+    _require_admin()
+    from ..services import cartao_categoria
+
+    itens = _itens_da_categoria_para_imagem(categoria)
+    if not itens:
+        flash(f"Nenhum item encontrado na categoria '{categoria}'.", "warning")
+        return redirect(url_for("inventory.list_items", categoria=categoria))
+    total = cartao_categoria.paginas(len(itens))
+    marca = TimeService.now_local().strftime("%Y%m%d-%H%M")
+    nome = re.sub(r"[^A-Z0-9]+", "-", unicode_normalize("NFKD", categoria).encode("ascii", "ignore").decode().upper()).strip("-") or "CATEGORIA"
+    paginas = [
+        {
+            "url": url_for("inventory.category_image_page", categoria=categoria, pagina=numero, v=marca),
+            "nome": f"{nome}-{marca}" + (f"-{numero}de{total}" if total > 1 else "") + ".png",
+        }
+        for numero in range(1, total + 1)
+    ]
+    return render_template("inventory/categoria_imagem.html", categoria=categoria, paginas=paginas)
+
+
+@blueprint.get('/categoria/<path:categoria>/imagem/<int:pagina>.png')
+@login_required
+def category_image_page(categoria: str, pagina: int):
+    _require_admin()
+    from ..services import cartao_categoria
+    from ..utils.report_branding import get_company_header_lines
+
+    itens = _itens_da_categoria_para_imagem(categoria)
+    if not itens:
+        abort(404)
+    imagem = cartao_categoria.desenhar_pagina(
+        categoria,
+        itens,
+        pagina=pagina,
+        empresa=get_company_header_lines(),
+        gerado_em=TimeService.now_local().strftime("%d/%m/%Y ÀS %H:%M"),
+    )
+    return send_file(BytesIO(imagem), mimetype="image/png", as_attachment=False, download_name=f"categoria-{pagina}.png", max_age=0)
+
+
 @blueprint.get('/categoria/<path:categoria>/relatorio')
 @login_required
 def category_report(categoria: str):
-    """Gera relatório de itens de uma categoria em PDF ou XLSX."""
+    """Gera relatório de itens de uma categoria em PDF ou XLSX (em imagem, a página com as fotos: category_image_view)."""
     _require_admin()
+    from ..services import relatorio_imagem
+
+    if relatorio_imagem.pediram_imagem(request.args):
+        return redirect(url_for("inventory.category_image_view", categoria=categoria))
     requested_format = (request.args.get("format") or "pdf").strip().lower()
     if requested_format not in {"pdf", "xlsx"}:
         flash("Formato inválido. Use PDF ou XLSX.", "danger")
