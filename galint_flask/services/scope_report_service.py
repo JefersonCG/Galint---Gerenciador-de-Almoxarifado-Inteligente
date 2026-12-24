@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
@@ -17,6 +18,7 @@ from sqlalchemy import func
 from ..extensions import db
 from ..models import DocumentoEntradaEstoqueItem, Entrada, FinanceLedgerEntry, InventarioEvento, Item, ItemPotentialSupplierQuote, Saida, StockBalance, StockMovement
 from ..utils.report_branding import get_company_header_lines
+from .escopo_painel_visual import FotosDosItens, criar_painel_visual, link_voltar, linha_depois_de, preparar_impressao
 from .legacy_stock_normalizer import ignore_packaging_metadata_for_stock, quantidades_base_das_saidas, resolve_canonical_unit, resolve_packaging_factor
 from .price_normalization import infer_document_quantity_unit_for_item, normalize_document_line, should_autofix_packaged_document_unit
 from ..utils.time_service import TimeService
@@ -55,8 +57,22 @@ class ScopeReportService:
     def generate_executive_scope_report(
         cls,
         category_names: str | list[str] | tuple[str, ...] | None = None,
+        *,
+        raiz_static: Path | None = None,
+        gerado_por: str | None = None,
     ) -> BytesIO:
-        """Gera relatório executivo completo de escopo."""
+        """Gera relatório executivo completo de escopo.
+
+        A primeira aba é o Painel Visual (cartões, navegação, gráficos e vitrine com foto); as fotos dos itens saem de
+        `raiz_static` (a pasta static do app, se não vier) e aparecem também nas abas que listam itens.
+        """
+        if raiz_static is None:
+            try:
+                from flask import current_app
+
+                raiz_static = Path(current_app.root_path) / "static"
+            except RuntimeError:  # fora do app: relatório sem fotos
+                raiz_static = None
         scope_categories = cls._normalize_scope_categories(category_names)
         scope_label = cls._build_scope_label(scope_categories)
         scoped_items = cls._load_scope_items(scope_categories)
@@ -78,6 +94,7 @@ class ScopeReportService:
         rankings = cls._generate_rankings(items)
         inconsistency_analysis = cls._build_inconsistency_analysis(scoped_items, items)
         timeline = cls._build_timeline(scoped_items)
+        fotos = FotosDosItens(raiz_static, items)
 
         wb = Workbook()
         wb.calculation.calcMode = "auto"
@@ -87,12 +104,29 @@ class ScopeReportService:
         cls._create_accounting_snapshot_sheet(wb, category_analysis, items, scope_label)
         cls._create_executive_summary_sheet(wb, category_analysis, items, timeline, scope_label)
         cls._create_timeline_sheet(wb, timeline, scope_label)
-        cls._create_replacement_market_sheet(wb, items, market_analysis, scope_label)
+        cls._create_replacement_market_sheet(wb, items, market_analysis, scope_label, fotos)
         cls._create_operational_usage_sheet(wb, usage_analysis, scope_label)
-        cls._create_rankings_sheet(wb, rankings, scope_label)
-        cls._create_inconsistency_sheet(wb, inconsistency_analysis, scope_label)
-        detail_header_row = cls._create_detailed_sheet(wb, items, scope_label)
+        cls._create_rankings_sheet(wb, rankings, scope_label, fotos)
+        cls._create_inconsistency_sheet(wb, inconsistency_analysis, scope_label, fotos)
+        detail_header_row = cls._create_detailed_sheet(wb, items, scope_label, fotos)
         cls._create_sale_analysis_sheet(wb, items, scope_label, detail_header_row=detail_header_row)
+        for ws in wb.worksheets:
+            preparar_impressao(ws)
+
+        ultima_movimentacao = max((item.get("ultima_movimentacao_dt") for item in items if item.get("ultima_movimentacao_dt")), default=None)
+        criar_painel_visual(
+            wb,
+            itens=items,
+            categorias=category_analysis,
+            timeline=timeline,
+            rankings=rankings,
+            scope_label=scope_label,
+            cabecalho=get_company_header_lines(),
+            gerado_em=TimeService.now_local().strftime("%d/%m/%Y às %H:%M"),
+            gerado_por=gerado_por,
+            ultima_movimentacao=cls._format_datetime(ultima_movimentacao),
+            fotos=fotos,
+        )
 
         buffer = BytesIO()
         wb.save(buffer)
@@ -834,6 +868,7 @@ class ScopeReportService:
                 "mercado_correction": market_context.get("correction"),
                 "economia_potencial": economia_potencial,
                 "url_fonte": item_obj.preco_reposicao_url or "",
+                "foto_path": item_obj.foto_path or "",
             })
 
         return result
@@ -1316,6 +1351,8 @@ class ScopeReportService:
             )
             row += 1
 
+        # Linha livre antes do conteúdo: o botão de volta ao Painel Visual (1ª aba).
+        link_voltar(ws, row, min(max_col, 3))
         return row + 1
 
     @classmethod
@@ -1336,10 +1373,8 @@ class ScopeReportService:
             cell = ws.cell(row=row, column=col)
             cell.border = cls.BORDER_THIN
             cell.fill = fill
-            if col == 1:
-                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
-            else:
-                cell.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            # Centro na vertical: as linhas com foto são mais altas que o texto.
+            cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
 
     @classmethod
     def _set_widths(cls, ws, widths: dict[str, float]) -> None:
@@ -1360,9 +1395,10 @@ class ScopeReportService:
         anchor: str,
         color: str,
         value_axis_title: str,
-    ) -> None:
+    ) -> float:
+        """Põe o gráfico de barras; devolve a altura dele em px (0 se não houver dados)."""
         if data_end_row < data_start_row:
-            return
+            return 0.0
 
         row_count = max(1, data_end_row - data_start_row + 1)
         data = Reference(ws, min_col=value_col, min_row=header_row, max_row=data_end_row)
@@ -1393,6 +1429,7 @@ class ScopeReportService:
         chart.dataLabels.showVal = True
         chart.dataLabels.dLblPos = "outEnd"
         ws.add_chart(chart, anchor)
+        return chart.height * 96 / 2.54  # cm -> px
 
     @classmethod
     def _add_timeline_chart(cls, ws, *, header_row: int, data_start_row: int, data_end_row: int, anchor: str) -> None:
@@ -1497,15 +1534,20 @@ class ScopeReportService:
         cls._style_table_header(ws, row, category_headers)
         header_row = row
         row += 1
-        for category, data in sorted(category_analysis.items(), key=lambda current: cls._safe_float(current[1].get("valor_total")), reverse=True):
+        # _analyze_by_category guarda total_itens, valor_real e valor_estimado (não há "itens" nem "valor_total"):
+        # antes, a coluna Itens e o Valor total saíam zerados e a ordem ficava solta (24/12/2026).
+        def category_total(data: dict[str, Any]) -> float:
+            return round(cls._safe_float(data.get("valor_real")) + cls._safe_float(data.get("valor_estimado")), 2)
+
+        for category, data in sorted(category_analysis.items(), key=lambda current: (-category_total(current[1]), current[0])):
             ws.cell(row=row, column=1, value=category)
-            ws.cell(row=row, column=2, value=int(data.get("itens") or 0))
+            ws.cell(row=row, column=2, value=int(data.get("total_itens") or 0))
             ws.cell(row=row, column=3, value=int(data.get("itens_com_saldo") or 0))
             ws.cell(row=row, column=4, value=int(data.get("entrada_eventos") or 0))
             ws.cell(row=row, column=5, value=int(data.get("saida_eventos") or 0))
             ws.cell(row=row, column=6, value=round(cls._safe_float(data.get("valor_real")), 2)).number_format = '"R$" #,##0.00'
             ws.cell(row=row, column=7, value=round(cls._safe_float(data.get("valor_estimado")), 2)).number_format = '"R$" #,##0.00'
-            ws.cell(row=row, column=8, value=round(cls._safe_float(data.get("valor_total")), 2)).number_format = '"R$" #,##0.00'
+            ws.cell(row=row, column=8, value=category_total(data)).number_format = '"R$" #,##0.00'
             cls._style_table_row(ws, row, 8)
             for col in range(2, 9):
                 ws.cell(row=row, column=col).alignment = Alignment(horizontal="center", vertical="center")
@@ -1777,13 +1819,20 @@ class ScopeReportService:
         })
 
     @classmethod
-    def _create_replacement_market_sheet(cls, wb: Workbook, items: list[dict[str, Any]], market_analysis: dict[str, Any], scope_label: str) -> None:
+    def _create_replacement_market_sheet(
+        cls,
+        wb: Workbook,
+        items: list[dict[str, Any]],
+        market_analysis: dict[str, Any],
+        scope_label: str,
+        fotos: FotosDosItens,
+    ) -> None:
         ws = wb.create_sheet("Reposicao e Mercado")
         row = cls._apply_report_header(
             ws,
             title="RELATORIO DE ESCOPO - REPOSICAO E MERCADO",
             scope_label=scope_label,
-            max_col=11,
+            max_col=12,
             meta_lines=[
                 "Custo para repor o saldo fisico atual na data do download e comparativo com cotacoes externas ja capturadas.",
                 "Precos de lote/pacote sem fator confiavel ficam bloqueados para nao inflar o total por unidade interna.",
@@ -1799,7 +1848,7 @@ class ScopeReportService:
         for label, value, note in metrics:
             ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=3)
             ws.merge_cells(start_row=row, start_column=4, end_row=row, end_column=5)
-            ws.merge_cells(start_row=row, start_column=6, end_row=row, end_column=11)
+            ws.merge_cells(start_row=row, start_column=6, end_row=row, end_column=12)
             ws.cell(row=row, column=1, value=label)
             ws.cell(row=row, column=4, value=value)
             ws.cell(row=row, column=6, value=note)
@@ -1815,6 +1864,7 @@ class ScopeReportService:
 
         row += 1
         headers = [
+            "Foto",
             "Codigo",
             "Descricao",
             "Categoria",
@@ -1842,20 +1892,21 @@ class ScopeReportService:
                 apoio_parts.append(f"Cotacao: {item.get('mercado_titulo')}")
             if item.get("mercado_url"):
                 apoio_parts.append(str(item.get("mercado_url")))
-            ws.cell(row=row, column=1, value=item["codigo"])
-            ws.cell(row=row, column=2, value=item["descricao"])
-            ws.cell(row=row, column=3, value=item["categoria"])
-            ws.cell(row=row, column=4, value=item["saldo_display"])
-            ws.cell(row=row, column=5, value=round(cls._safe_float(item.get("preco_reposicao_base")), 6)).number_format = '"R$" #,##0.000000'
-            ws.cell(row=row, column=6, value=round(cls._safe_float(item.get("preco_reposicao_bruto")), 6)).number_format = '"R$" #,##0.000000'
-            ws.cell(row=row, column=7, value=round(cls._safe_float(item.get("valor_reposicao_total")), 2)).number_format = '"R$" #,##0.00'
-            ws.cell(row=row, column=8, value=round(cls._safe_float(item.get("mercado_menor_preco_base")), 6)).number_format = '"R$" #,##0.000000'
-            ws.cell(row=row, column=9, value=item.get("mercado_fornecedor") or "-")
-            ws.cell(row=row, column=10, value=round(cls._safe_float(item.get("economia_potencial")), 2)).number_format = '"R$" #,##0.00'
-            ws.cell(row=row, column=11, value=" | ".join(apoio_parts) or "-")
-            cls._style_table_row(ws, row, 11, alert=bool(item.get("preco_reposicao_bloqueado") or item.get("economia_potencial")))
-            for col in (5, 6, 7, 8, 10):
+            ws.cell(row=row, column=2, value=item["codigo"])
+            ws.cell(row=row, column=3, value=item["descricao"])
+            ws.cell(row=row, column=4, value=item["categoria"])
+            ws.cell(row=row, column=5, value=item["saldo_display"])
+            ws.cell(row=row, column=6, value=round(cls._safe_float(item.get("preco_reposicao_base")), 6)).number_format = '"R$" #,##0.000000'
+            ws.cell(row=row, column=7, value=round(cls._safe_float(item.get("preco_reposicao_bruto")), 6)).number_format = '"R$" #,##0.000000'
+            ws.cell(row=row, column=8, value=round(cls._safe_float(item.get("valor_reposicao_total")), 2)).number_format = '"R$" #,##0.00'
+            ws.cell(row=row, column=9, value=round(cls._safe_float(item.get("mercado_menor_preco_base")), 6)).number_format = '"R$" #,##0.000000'
+            ws.cell(row=row, column=10, value=item.get("mercado_fornecedor") or "-")
+            ws.cell(row=row, column=11, value=round(cls._safe_float(item.get("economia_potencial")), 2)).number_format = '"R$" #,##0.00'
+            ws.cell(row=row, column=12, value=" | ".join(apoio_parts) or "-")
+            cls._style_table_row(ws, row, 12, alert=bool(item.get("preco_reposicao_bloqueado") or item.get("economia_potencial")))
+            for col in (6, 7, 8, 9, 11):
                 ws.cell(row=row, column=col).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            fotos.na_tabela(ws, row, item["codigo"])
             row += 1
 
         chart_end = min(row - 1, header_row + 10)
@@ -1863,34 +1914,35 @@ class ScopeReportService:
             ws,
             title="Top reposicao por item",
             header_row=header_row,
-            category_col=2,
-            value_col=7,
+            category_col=3,
+            value_col=8,
             data_start_row=header_row + 1,
             data_end_row=chart_end,
-            anchor="N8",
+            anchor="O8",
             color=cls.COLOR_HEADER_DARK,
             value_axis_title="Valor de reposicao (R$)",
         )
 
         ws.freeze_panes = f"A{header_row + 1}"
-        ws.auto_filter.ref = f"A{header_row}:K{max(row - 1, header_row)}"
+        ws.auto_filter.ref = f"A{header_row}:L{max(row - 1, header_row)}"
         cls._set_widths(ws, {
-            "A": 16,
-            "B": 42,
-            "C": 22,
-            "D": 26,
-            "E": 18,
-            "F": 16,
-            "G": 18,
+            "A": 8.5,
+            "B": 16,
+            "C": 42,
+            "D": 22,
+            "E": 26,
+            "F": 18,
+            "G": 16,
             "H": 18,
-            "I": 24,
-            "J": 18,
-            "K": 56,
-            "N": 12,
+            "I": 18,
+            "J": 24,
+            "K": 18,
+            "L": 56,
             "O": 12,
             "P": 12,
             "Q": 12,
             "R": 12,
+            "S": 12,
         })
 
     @classmethod
@@ -1980,7 +2032,7 @@ class ScopeReportService:
         })
 
     @classmethod
-    def _create_rankings_sheet(cls, wb: Workbook, rankings: dict[str, list[dict[str, Any]]], scope_label: str) -> None:
+    def _create_rankings_sheet(cls, wb: Workbook, rankings: dict[str, list[dict[str, Any]]], scope_label: str, fotos: FotosDosItens) -> None:
         ws = wb.create_sheet("Rankings")
         row = cls._apply_report_header(
             ws,
@@ -1997,7 +2049,7 @@ class ScopeReportService:
                 "title": "TOP 10 MAIOR VALOR EM ESTOQUE",
                 "color": cls.COLOR_DANGER,
                 "rows": rankings.get("mais_caros") or [],
-                "headers": ["#", "Codigo", "Descricao", "Categoria", "Marca", "Valor total"],
+                "headers": ["Foto", "#", "Codigo", "Descricao", "Categoria", "Marca", "Valor total"],
                 "chart_title": "Itens com maior valor em estoque",
                 "chart_value_title": "Valor em estoque (R$)",
                 "type": "valor",
@@ -2006,7 +2058,7 @@ class ScopeReportService:
                 "title": "TOP 10 MAIOR FREQUENCIA DE SAIDAS",
                 "color": cls.COLOR_SUCCESS,
                 "rows": rankings.get("mais_usados") or [],
-                "headers": ["#", "Codigo", "Descricao", "Categoria", "Marca", "Saidas"],
+                "headers": ["Foto", "#", "Codigo", "Descricao", "Categoria", "Marca", "Saidas"],
                 "chart_title": "Itens com mais saidas",
                 "chart_value_title": "Saidas (eventos)",
                 "type": "saida_eventos",
@@ -2015,7 +2067,7 @@ class ScopeReportService:
                 "title": "TOP 10 MAIOR MOVIMENTACAO TOTAL",
                 "color": cls.COLOR_HEADER_DARK,
                 "rows": rankings.get("mais_movimentados") or [],
-                "headers": ["#", "Codigo", "Descricao", "Categoria", "Marca", "Mov. totais"],
+                "headers": ["Foto", "#", "Codigo", "Descricao", "Categoria", "Marca", "Mov. totais"],
                 "chart_title": "Itens mais movimentados",
                 "chart_value_title": "Movimentos (eventos)",
                 "type": "total_movimentacoes",
@@ -2024,7 +2076,7 @@ class ScopeReportService:
                 "title": "TOP 10 ALERTAS DE PRECIFICACAO",
                 "color": cls.COLOR_WARNING,
                 "rows": rankings.get("com_alerta") or [],
-                "headers": ["#", "Codigo", "Descricao", "Categoria", "Valor total", "Sinalizacao"],
+                "headers": ["Foto", "#", "Codigo", "Descricao", "Categoria", "Valor total", "Sinalizacao"],
                 "chart_title": None,
                 "chart_value_title": None,
                 "type": "alerta",
@@ -2049,52 +2101,55 @@ class ScopeReportService:
 
             data_start_row = current_row
             for index, item in enumerate(section["rows"], 1):
-                ws.cell(row=current_row, column=1, value=index)
-                ws.cell(row=current_row, column=2, value=item["codigo"])
-                ws.cell(row=current_row, column=3, value=item["descricao"])
-                ws.cell(row=current_row, column=4, value=item["categoria"])
+                ws.cell(row=current_row, column=2, value=index)
+                ws.cell(row=current_row, column=3, value=item["codigo"])
+                ws.cell(row=current_row, column=4, value=item["descricao"])
+                ws.cell(row=current_row, column=5, value=item["categoria"])
                 if section["type"] == "valor":
-                    ws.cell(row=current_row, column=5, value=item["marca"] or "N/D")
-                    ws.cell(row=current_row, column=6, value=round(cls._safe_float(item["valor_total"]), 2)).number_format = '"R$" #,##0.00'
+                    ws.cell(row=current_row, column=6, value=item["marca"] or "N/D")
+                    ws.cell(row=current_row, column=7, value=round(cls._safe_float(item["valor_total"]), 2)).number_format = '"R$" #,##0.00'
                 elif section["type"] == "saida_eventos":
-                    ws.cell(row=current_row, column=5, value=item["marca"] or "N/D")
-                    ws.cell(row=current_row, column=6, value=int(item["saida_eventos"] or 0))
+                    ws.cell(row=current_row, column=6, value=item["marca"] or "N/D")
+                    ws.cell(row=current_row, column=7, value=int(item["saida_eventos"] or 0))
                 elif section["type"] == "total_movimentacoes":
-                    ws.cell(row=current_row, column=5, value=item["marca"] or "N/D")
-                    ws.cell(row=current_row, column=6, value=int(item["total_movimentacoes"] or 0))
+                    ws.cell(row=current_row, column=6, value=item["marca"] or "N/D")
+                    ws.cell(row=current_row, column=7, value=int(item["total_movimentacoes"] or 0))
                 else:
-                    ws.cell(row=current_row, column=5, value=round(cls._safe_float(item["valor_total"]), 2)).number_format = '"R$" #,##0.00'
-                    ws.cell(row=current_row, column=6, value=item["price_alert"] or item.get("mercado_alerta") or "-")
-                cls._style_table_row(ws, current_row, 6, alert=item["has_price_alert"])
+                    ws.cell(row=current_row, column=6, value=round(cls._safe_float(item["valor_total"]), 2)).number_format = '"R$" #,##0.00'
+                    ws.cell(row=current_row, column=7, value=item["price_alert"] or item.get("mercado_alerta") or "-")
+                cls._style_table_row(ws, current_row, 7, alert=item["has_price_alert"])
+                ws.cell(row=current_row, column=2).alignment = Alignment(horizontal="center", vertical="center")
+                fotos.na_tabela(ws, current_row, item["codigo"])
                 current_row += 1
 
             data_end_row = current_row - 1
             if section["chart_title"]:
-                cls._add_ranking_chart(
+                chart_height = cls._add_ranking_chart(
                     ws,
                     title=section["chart_title"],
                     header_row=header_row,
-                    category_col=3,
-                    value_col=6,
+                    category_col=4,
+                    value_col=7,
                     data_start_row=data_start_row,
                     data_end_row=data_end_row,
-                    anchor=f"I{section_start_row}",
+                    anchor=f"I{header_row}",  # abaixo da faixa da seção, que fica legível
                     color=section["color"],
                     value_axis_title=section["chart_value_title"],
                 )
-                current_row = max(current_row + 3, section_start_row + 26)
+                # Próxima seção abaixo da tabela e do gráfico (as linhas com foto são mais altas).
+                current_row = max(current_row + 2, linha_depois_de(ws, header_row, chart_height) + 2)
             else:
                 current_row += 2
 
         ws.freeze_panes = f"A{row + 1}"
         cls._set_widths(ws, {
-            "A": 5,
-            "B": 16,
-            "C": 44,
-            "D": 24,
-            "E": 18,
-            "F": 22,
-            "G": 3,
+            "A": 8.5,
+            "B": 5,
+            "C": 16,
+            "D": 44,
+            "E": 24,
+            "F": 18,
+            "G": 22,
             "H": 3,
             "I": 12,
             "J": 12,
@@ -2111,7 +2166,7 @@ class ScopeReportService:
         })
 
     @classmethod
-    def _create_inconsistency_sheet(cls, wb: Workbook, analysis: dict[str, list[dict[str, Any]]], scope_label: str) -> None:
+    def _create_inconsistency_sheet(cls, wb: Workbook, analysis: dict[str, list[dict[str, Any]]], scope_label: str, fotos: FotosDosItens) -> None:
         ws = wb.create_sheet("Inconsistencias")
         confirmed = analysis.get("confirmed") or []
         probable = analysis.get("probable") or []
@@ -2121,7 +2176,7 @@ class ScopeReportService:
             ws,
             title="RELATORIO DE ESCOPO - INCONSISTENCIAS E RISCOS",
             scope_label=scope_label,
-            max_col=9,
+            max_col=10,
             meta_lines=[
                 "Esta aba separa o que ja esta inconsistente, o que parece inconsistente e o que pode voltar a quebrar futuramente.",
                 "Ela usa sinais do proprio GALINT: toolkit divergente, embalagem sem fator confiavel e alertas de precificacao.",
@@ -2135,7 +2190,7 @@ class ScopeReportService:
         ]
         for label, value, color in summary_metrics:
             ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=4)
-            ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=9)
+            ws.merge_cells(start_row=row, start_column=5, end_row=row, end_column=10)
             left = ws.cell(row=row, column=1)
             right = ws.cell(row=row, column=5)
             left.value = label
@@ -2154,10 +2209,10 @@ class ScopeReportService:
             ("PROVAVEIS INCONSISTENCIAS", probable, cls.COLOR_WARNING),
             ("RISCOS FUTUROS", future, cls.COLOR_HEADER_DARK),
         ]
-        headers = ["#", "Codigo", "Descricao", "Categoria", "Saldo sistema", "Valor estoque", "Sinal", "Leitura de apoio", "Impacto"]
+        headers = ["Foto", "#", "Codigo", "Descricao", "Categoria", "Saldo sistema", "Valor estoque", "Sinal", "Leitura de apoio", "Impacto"]
 
         for title, rows, color in section_specs:
-            cls._style_section_banner(ws, row=row, max_col=9, title=title, color=color)
+            cls._style_section_banner(ws, row=row, max_col=10, title=title, color=color)
             row += 1
             header_row = row
             cls._style_table_header(ws, header_row, headers)
@@ -2167,62 +2222,65 @@ class ScopeReportService:
                 cls._merge_row(
                     ws,
                     row,
-                    9,
+                    10,
                     "Nenhum item identificado nesta faixa de analise.",
                     font=Font(size=10, italic=True, color=cls.COLOR_MUTED),
                     fill=PatternFill(start_color=cls.COLOR_LIGHT, end_color=cls.COLOR_LIGHT, fill_type="solid"),
                     alignment=Alignment(horizontal="center", vertical="center"),
                 )
-                for col in range(1, 10):
+                for col in range(1, 11):
                     ws.cell(row=row, column=col).border = cls.BORDER_THIN
                 row += 2
                 continue
 
             for index, entry in enumerate(rows, 1):
-                ws.cell(row=row, column=1, value=index)
-                ws.cell(row=row, column=2, value=entry["codigo"])
-                ws.cell(row=row, column=3, value=entry["descricao"])
-                ws.cell(row=row, column=4, value=entry["categoria"])
-                ws.cell(row=row, column=5, value=round(cls._safe_float(entry["saldo_sistema"]), 2))
-                ws.cell(row=row, column=6, value=round(cls._safe_float(entry["valor_total"]), 2)).number_format = '"R$" #,##0.00'
-                ws.cell(row=row, column=7, value=entry["signal"])
-                ws.cell(row=row, column=8, value=entry["reference"])
-                ws.cell(row=row, column=9, value=entry["impact"])
-                cls._style_table_row(ws, row, 9, alert=title != "RISCOS FUTUROS")
-                ws.cell(row=row, column=1).alignment = Alignment(horizontal="center", vertical="center")
-                ws.cell(row=row, column=5).alignment = Alignment(horizontal="center", vertical="center")
-                ws.cell(row=row, column=6).alignment = Alignment(horizontal="center", vertical="center")
+                ws.cell(row=row, column=2, value=index)
+                ws.cell(row=row, column=3, value=entry["codigo"])
+                ws.cell(row=row, column=4, value=entry["descricao"])
+                ws.cell(row=row, column=5, value=entry["categoria"])
+                ws.cell(row=row, column=6, value=round(cls._safe_float(entry["saldo_sistema"]), 2))
+                ws.cell(row=row, column=7, value=round(cls._safe_float(entry["valor_total"]), 2)).number_format = '"R$" #,##0.00'
+                ws.cell(row=row, column=8, value=entry["signal"])
+                ws.cell(row=row, column=9, value=entry["reference"])
+                ws.cell(row=row, column=10, value=entry["impact"])
+                cls._style_table_row(ws, row, 10, alert=title != "RISCOS FUTUROS")
+                for col in (2, 6, 7):
+                    ws.cell(row=row, column=col).alignment = Alignment(horizontal="center", vertical="center")
+                fotos.na_tabela(ws, row, entry["codigo"])
                 row += 1
 
             row += 2
 
         ws.freeze_panes = "A8"
         cls._set_widths(ws, {
-            "A": 5,
-            "B": 16,
-            "C": 38,
-            "D": 22,
-            "E": 14,
-            "F": 16,
-            "G": 32,
-            "H": 36,
-            "I": 42,
+            "A": 8.5,
+            "B": 5,
+            "C": 16,
+            "D": 38,
+            "E": 22,
+            "F": 14,
+            "G": 16,
+            "H": 32,
+            "I": 36,
+            "J": 42,
         })
 
     @classmethod
-    def _create_detailed_sheet(cls, wb: Workbook, items: list[dict[str, Any]], scope_label: str) -> int:
+    def _create_detailed_sheet(cls, wb: Workbook, items: list[dict[str, Any]], scope_label: str, fotos: FotosDosItens) -> int:
+        """Uma linha por item, com foto na coluna A. A aba Analise P Venda lê estas colunas por letra (B a P)."""
         ws = wb.create_sheet("Detalhamento")
         row = cls._apply_report_header(
             ws,
             title="RELATORIO DE ESCOPO - DETALHAMENTO",
             scope_label=scope_label,
-            max_col=14,
+            max_col=15,
             meta_lines=[
                 "Detalhamento por item para classificacao de estoque entre Manter e Excesso.",
             ],
         )
 
         headers = [
+            "Foto",
             "Codigo",
             "Descricao",
             "Categoria",
@@ -2244,17 +2302,17 @@ class ScopeReportService:
 
         data_start_row = row
         for item in sorted(items, key=lambda current: (current["categoria"], current["descricao"])):
-            ws.cell(row=row, column=1, value=item["codigo"])
-            ws.cell(row=row, column=2, value=item["descricao"])
-            ws.cell(row=row, column=3, value=item["categoria"])
-            ws.cell(row=row, column=4, value=item["marca"] or "N/D")
-            ws.cell(row=row, column=5, value=item["saldo_display"])
-            ws.cell(row=row, column=6, value=round(cls._safe_float(item["saldo_base"]), 4)).number_format = "#,##0.0000"
-            ws.cell(row=row, column=7, value=int(item["entrada_eventos"] or 0))
-            ws.cell(row=row, column=8, value=int(item["saida_eventos"] or 0))
-            ws.cell(row=row, column=9, value=item["ultima_entrada_label"])
-            ws.cell(row=row, column=10, value=item["ultima_saida_label"])
-            ws.cell(row=row, column=11, value=round(cls._safe_float(item.get("preco_bruto")), 6)).number_format = '"R$" #,##0.000000'
+            ws.cell(row=row, column=2, value=item["codigo"])
+            ws.cell(row=row, column=3, value=item["descricao"])
+            ws.cell(row=row, column=4, value=item["categoria"])
+            ws.cell(row=row, column=5, value=item["marca"] or "N/D")
+            ws.cell(row=row, column=6, value=item["saldo_display"])
+            ws.cell(row=row, column=7, value=round(cls._safe_float(item["saldo_base"]), 4)).number_format = "#,##0.0000"
+            ws.cell(row=row, column=8, value=int(item["entrada_eventos"] or 0))
+            ws.cell(row=row, column=9, value=int(item["saida_eventos"] or 0))
+            ws.cell(row=row, column=10, value=item["ultima_entrada_label"])
+            ws.cell(row=row, column=11, value=item["ultima_saida_label"])
+            ws.cell(row=row, column=12, value=round(cls._safe_float(item.get("preco_bruto")), 6)).number_format = '"R$" #,##0.000000'
             signal_parts = [item["origem_preco"]]
             if item.get("price_alert"):
                 signal_parts.append(f"Estoque: {item['price_alert']}")
@@ -2264,17 +2322,18 @@ class ScopeReportService:
             market_alert = item.get("mercado_alerta")
             if market_alert:
                 signal_parts.append(f"Mercado: {market_alert}")
-            ws.cell(row=row, column=12, value=" | ".join(part for part in signal_parts if part) or "-")
-            ws.cell(row=row, column=13, value=item["unidade"] or "N/D")
-            ws.cell(row=row, column=14, value="Manter")
-            ws.cell(row=row, column=15, value=f'=IF($N{row}="Excesso",COUNTIF($N${data_start_row}:$N{row},"Excesso"),"")')
-            cls._style_table_row(ws, row, 14, alert=item["has_price_alert"] or bool(item.get("preco_reposicao_bloqueado")))
-            for col in (6, 7, 8, 11):
+            ws.cell(row=row, column=13, value=" | ".join(part for part in signal_parts if part) or "-")
+            ws.cell(row=row, column=14, value=item["unidade"] or "N/D")
+            ws.cell(row=row, column=15, value="Manter")
+            ws.cell(row=row, column=16, value=f'=IF($O{row}="Excesso",COUNTIF($O${data_start_row}:$O{row},"Excesso"),"")')
+            cls._style_table_row(ws, row, 15, alert=item["has_price_alert"] or bool(item.get("preco_reposicao_bloqueado")))
+            for col in (7, 8, 9, 12):
                 ws.cell(row=row, column=col).alignment = Alignment(horizontal="center", vertical="center")
-            ws.cell(row=row, column=13).alignment = Alignment(horizontal="center", vertical="center")
-            ws.cell(row=row, column=13).fill = PatternFill(start_color="FDE9D9", end_color="FDE9D9", fill_type="solid")
             ws.cell(row=row, column=14).alignment = Alignment(horizontal="center", vertical="center")
             ws.cell(row=row, column=14).fill = PatternFill(start_color="FDE9D9", end_color="FDE9D9", fill_type="solid")
+            ws.cell(row=row, column=15).alignment = Alignment(horizontal="center", vertical="center")
+            ws.cell(row=row, column=15).fill = PatternFill(start_color="FDE9D9", end_color="FDE9D9", fill_type="solid")
+            fotos.na_tabela(ws, row, item["codigo"])
             row += 1
 
         if row > data_start_row:
@@ -2282,28 +2341,29 @@ class ScopeReportService:
             unit_validation = DataValidation(type="list", formula1='"Unidade,Metro,Litro,Kg,Rolo,Pacote,Caixa,Fardo,Balde,Bombona,Saco,Peca"', allow_blank=True)
             ws.add_data_validation(situation_validation)
             ws.add_data_validation(unit_validation)
-            unit_validation.add(f"M{data_start_row}:M{row - 1}")
-            situation_validation.add(f"N{data_start_row}:N{row - 1}")
+            unit_validation.add(f"N{data_start_row}:N{row - 1}")
+            situation_validation.add(f"O{data_start_row}:O{row - 1}")
 
         ws.freeze_panes = f"A{header_row + 1}"
-        ws.auto_filter.ref = f"A{header_row}:N{row - 1}"
+        ws.auto_filter.ref = f"A{header_row}:O{row - 1}"
         cls._set_widths(ws, {
-            "A": 16,
-            "B": 40,
-            "C": 24,
-            "D": 18,
-            "E": 28,
-            "F": 12,
-            "G": 10,
+            "A": 8.5,
+            "B": 16,
+            "C": 40,
+            "D": 24,
+            "E": 18,
+            "F": 28,
+            "G": 12,
             "H": 10,
-            "I": 18,
+            "I": 10,
             "J": 18,
-            "K": 16,
-            "L": 52,
-            "M": 16,
-            "N": 24,
+            "K": 18,
+            "L": 16,
+            "M": 52,
+            "N": 16,
+            "O": 24,
         })
-        ws.column_dimensions["O"].hidden = True
+        ws.column_dimensions["P"].hidden = True
         return header_row
 
     @classmethod
@@ -2345,24 +2405,25 @@ class ScopeReportService:
         data_start_row = header_row + 1
         analysis_rows = max(len(items) + 25, 50)
         data_end_row = data_start_row + analysis_rows - 1
+        # Colunas do Detalhamento (a coluna A de lá é a foto; P é o contador de "Excesso").
         lookup_columns = {
-            1: "A",
-            2: "B",
-            3: "C",
-            4: "D",
-            5: "M",
-            6: "I",
-            7: "J",
-            8: "F",
-            11: "K",
-            15: "L",
+            1: "B",
+            2: "C",
+            3: "D",
+            4: "E",
+            5: "N",
+            6: "J",
+            7: "K",
+            8: "G",
+            11: "L",
+            15: "M",
         }
         input_fill = PatternFill(start_color="FDE9D9", end_color="FDE9D9", fill_type="solid")
         formula_fill = PatternFill(start_color=cls.COLOR_LIGHT, end_color=cls.COLOR_LIGHT, fill_type="solid")
 
         for row_index in range(data_start_row, data_end_row + 1):
             nth = row_index - data_start_row + 1
-            index_formula = f'MATCH({nth},Detalhamento!$O${detail_first_row}:$O${detail_last_row},0)'
+            index_formula = f'MATCH({nth},Detalhamento!$P${detail_first_row}:$P${detail_last_row},0)'
             for column_index in range(1, 16):
                 cell = ws.cell(row=row_index, column=column_index)
                 cell.border = cls.BORDER_THIN

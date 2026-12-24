@@ -3444,7 +3444,11 @@ def download_scope_report():
         from ..utils.time_service import TimeService
 
         # Gerar relatório
-        buffer = ScopeReportService.generate_executive_scope_report(category_names=category_names or None)
+        buffer = ScopeReportService.generate_executive_scope_report(
+            category_names=category_names or None,
+            raiz_static=Path(current_app.root_path) / "static",
+            gerado_por=getattr(current_user, "nome", None),
+        )
 
         # Timestamp para nome do arquivo
         timestamp = TimeService.now_local().strftime("%Y%m%d_%H%M%S")
