@@ -7,6 +7,22 @@ export const fmt = (value) => Number(value).toLocaleString('pt-BR', { maximumFra
 
 export const isTool = (categoria) => String(categoria || '').toLowerCase().includes('ferrament');
 
+// 2.12.1 (24/12/2026): em que a retirada sai, escolhido no Editar item do site ('embalagem', 'unidade' ou '' = os
+// dois). Pedido do usuário, com os prints da Retirada e os botões riscados: "quero que remova os botões marcados com X
+// vermelho. estão retirando errado" (saco de lixo e papel toalha só em pacote, papel higiênico só em unidade).
+export function saiEmDoItem(item) {
+    const valor = String(item?.sai_em || '').trim().toLowerCase();
+    return valor === 'embalagem' || valor === 'unidade' ? valor : '';
+}
+
+// Os modos que a tela oferece: ['embalagem', 'base'], só um deles, ou ['base'] no item sem embalagem.
+export function modosPermitidos(linha) {
+    if (!(linha?.fator > 0)) return ['base'];
+    if (linha.saiEm === 'embalagem') return ['embalagem'];
+    if (linha.saiEm === 'unidade') return ['base'];
+    return ['embalagem', 'base'];
+}
+
 // O que a fila guarda de cada item: o suficiente para mostrar, conferir o saldo e mandar.
 export function snapshot(item) {
     const embalagem = factorFromItem(item);
@@ -17,6 +33,7 @@ export function snapshot(item) {
         unidade: embalagem.baseUnit || item?.unidade || 'Unidade',
         embalagem: embalagem.packaged ? embalagem.docUnit : '',
         fator: embalagem.packaged ? embalagem.factor : 0,
+        saiEm: embalagem.packaged ? saiEmDoItem(item) : '',
         saldo: Number(item?.quantidade ?? item?.saldo ?? 0) || 0,
         foto_url: item?.foto_url || null,
     };
@@ -81,6 +98,9 @@ export function quantidadeDaFala(linha, quantidade, modo) {
     // 2.11.3: "dois litros e meio" de um item em litro/quilo sai no avulso; nos demais segue só inteiro.
     if (!Number.isInteger(q)) return pesoOuVolume(linha) ? { quantidade: q, modo: 'base' } : { fracionada: true };
     if (!(linha?.fator > 0)) return { quantidade: q, modo: 'base' };
+    // 2.12.1: item que sai só na embalagem ou só na unidade não pergunta; o modo que não vale volta null.
+    if (linha.saiEm === 'embalagem') return modo === 'base' ? null : { quantidade: q, modo: 'embalagem' };
+    if (linha.saiEm === 'unidade') return modo === 'embalagem' ? null : { quantidade: q, modo: 'base' };
     if (modo === 'embalagem') return { quantidade: q, modo: 'embalagem' };
     // "2 litros" de tinta em lata de 3,6 L: desde o 2.11.3 isso sai pelo app, no avulso.
     if (pesoOuVolume(linha)) return modo === 'base' ? { quantidade: q, modo: 'base' } : { quantidade: q, modo: 'embalagem' };

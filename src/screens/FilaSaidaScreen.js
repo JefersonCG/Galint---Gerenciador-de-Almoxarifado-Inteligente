@@ -43,7 +43,7 @@ import { resolvePhotoUri } from '../components/StockCountPanel';
 import FotoItem from '../components/FotoItem';
 import { heroPalette, heroSoftShadow } from '../theme/heroTheme';
 import { unitLabel } from '../utils/provaReal';
-import { baseQty, baseQtyAccepted, fmt, isTool, pesoOuVolume, precisaFracionado, qtyText, quantidadeDaFala, snapshot, stockWarning, unidadeFracionada } from '../utils/filaSaidaConta';
+import { baseQty, baseQtyAccepted, fmt, isTool, modosPermitidos, pesoOuVolume, precisaFracionado, qtyText, quantidadeDaFala, snapshot, stockWarning, unidadeFracionada } from '../utils/filaSaidaConta';
 import { saidaMessage } from '../utils/shareWhatsApp';
 import { apagarFila, gravarFila, lerFila } from '../services/filaSaida';
 import { listarTodosItens } from '../services/localDb';
@@ -250,9 +250,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
         setItemAtual(item);
         setQuantidade('1');
         // Peso/volume com embalagem abre na embalagem (o comum é levar o balde inteiro); o chip da unidade fica ao
-        // lado para quem vai tirar um pedaço (2.11.3).
+        // lado para quem vai tirar um pedaço (2.11.3). 2.12.1: item que sai só num modo já abre nele.
         const linha = snapshot(item);
-        setModo(pesoOuVolume(linha) && linha.fator > 0 ? 'embalagem' : 'base');
+        const modos = modosPermitidos(linha);
+        setModo(modos.length === 1 ? modos[0] : (pesoOuVolume(linha) && linha.fator > 0 ? 'embalagem' : 'base'));
         setCustodia('temporaria');
     }, []);
 
@@ -264,7 +265,9 @@ export default function FilaSaidaScreen({ navigation, route }) {
         if (certa?.fracionada) {
             Alert.alert('Quantidade', `${linha.descricao} sai em ${unitLabel(linha.unidade, 2).toLowerCase()} inteiros: ${fmt(falada)} não dá.`);
         } else if (!certa) {
-            Alert.alert('Quantidade', `${linha.descricao} sai em ${String(linha.embalagem || 'embalagem').toLowerCase()} inteira.`);
+            // 2.12.1: "6 unidades" de um item que sai só em pacote (ou "2 caixas" do que sai só em unidade).
+            const so = linha.saiEm === 'unidade' ? linha.unidade : (linha.embalagem || 'embalagem');
+            Alert.alert('Quantidade', `${linha.descricao} sai só em ${String(so).toLowerCase()}.`);
         } else {
             setQuantidade(String(certa.quantidade));
             setModo(certa.modo);
@@ -427,13 +430,17 @@ export default function FilaSaidaScreen({ navigation, route }) {
     );
 
     const atual = itemAtual ? snapshot(itemAtual) : null;
+    // 2.12.1 (24/12/2026): o modo de verdade do item aberto. Item que sai só na embalagem ou só na unidade (Editar
+    // item do site) tem um modo só; sem embalagem, sempre a unidade base.
+    const modosAtual = atual ? modosPermitidos(atual) : ['base'];
+    const modoAtual = modosAtual.includes(modo) ? modo : modosAtual[0];
     // 2.11.3: item em quilo ou litro aceita pedaço no avulso (5 de um balde de 10 kg); o resto segue inteiro.
     const fracionavel = atual ? pesoOuVolume(atual) : false;
-    const qtdNum = (fracionavel && modo !== 'embalagem'
+    const qtdNum = (fracionavel && modoAtual !== 'embalagem'
         ? parseFloat(String(quantidade).replace(',', '.'))
         : parseInt(quantidade, 10)) || 0;
     const ferramentaAtual = atual ? isTool(atual.categoria) : false;
-    const previa = atual ? { ...atual, modo: atual.fator > 0 ? modo : 'base', quantidade: qtdNum } : null;
+    const previa = atual ? { ...atual, modo: modoAtual, quantidade: qtdNum } : null;
     const faltaAtual = !retirante ? 'Falta quem retira' : !localNorm ? 'Falta o local' : !(qtdNum > 0) ? 'Falta a quantidade' : '';
 
     // A linha do item aberto, pronta para a fila (null se falta algo ou se a quantidade é fracionada).
@@ -443,7 +450,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
         const linha = {
             ...atual,
             id: newId(),
-            modo: atual.fator > 0 ? modo : 'base',
+            modo: modoAtual,
             quantidade: qtdNum,
             tipo_custodia: ferramentaAtual ? custodia : undefined,
         };
@@ -452,7 +459,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
             return null;
         }
         return linha;
-    }, [atual, custodia, faltaAtual, ferramentaAtual, modo, qtdNum]);
+    }, [atual, custodia, faltaAtual, ferramentaAtual, modoAtual, qtdNum]);
 
     // "Mais um item": guarda na fila e abre o leitor para o próximo.
     const maisUmItem = useCallback(() => {
@@ -799,7 +806,7 @@ export default function FilaSaidaScreen({ navigation, route }) {
 
     // Retirada assistida: o item aberto vai como "digitando"; o envio sai 300 ms depois da última mudança.
     const digitandoAgora = atual?.codigo
-        ? { ...atual, id: 'digitando', modo: atual.fator > 0 ? modo : 'base', quantidade: qtdNum, tipo_custodia: ferramentaAtual ? custodia : undefined }
+        ? { ...atual, id: 'digitando', modo: modoAtual, quantidade: qtdNum, tipo_custodia: ferramentaAtual ? custodia : undefined }
         : null;
     const textoAssistida = JSON.stringify(estadoParaOSite({ grupos, retirante, local: localNorm, digitando: digitandoAgora, escolhe: canChoose }));
     momento.current = { grupos, retirante, local: localNorm, digitando: digitandoAgora, texto: textoAssistida };
@@ -934,9 +941,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
                         {atual.fator > 0 ? (
                             <View style={[styles.chips, { marginTop: 12 }]}>
                                 {[['embalagem', cap(atual.embalagem)], ['base', cap(atual.unidade)]]
+                                    .filter(([valor]) => modosAtual.includes(valor))
                                     .map(([valor, rotulo]) => (
-                                    <TouchableOpacity key={valor} style={[styles.chip, modo === valor && styles.chipOn]} onPress={() => setModo(valor)} activeOpacity={0.85}>
-                                        <Text style={[styles.chipText, modo === valor && styles.chipTextOn]}>{rotulo}</Text>
+                                    <TouchableOpacity key={valor} style={[styles.chip, modoAtual === valor && styles.chipOn]} onPress={() => setModo(valor)} activeOpacity={0.85}>
+                                        <Text style={[styles.chipText, modoAtual === valor && styles.chipTextOn]}>{rotulo}</Text>
                                     </TouchableOpacity>
                                 ))}
                             </View>
@@ -949,10 +957,10 @@ export default function FilaSaidaScreen({ navigation, route }) {
                             <TextInput
                                 style={[styles.input, styles.stepInput]}
                                 value={quantidade}
-                                onChangeText={(text) => setQuantidade(fracionavel && modo !== 'embalagem'
+                                onChangeText={(text) => setQuantidade(fracionavel && modoAtual !== 'embalagem'
                                     ? text.replace(/[^0-9.,]/g, '').replace(/[.,](?=.*[.,])/g, '')
                                     : text.replace(/[^0-9]/g, ''))}
-                                keyboardType={fracionavel && modo !== 'embalagem' ? 'decimal-pad' : 'number-pad'}
+                                keyboardType={fracionavel && modoAtual !== 'embalagem' ? 'decimal-pad' : 'number-pad'}
                             />
                             <TouchableOpacity style={styles.stepBtn} onPress={() => setQuantidade(String(qtdNum + 1))} activeOpacity={0.8}>
                                 <Text style={styles.stepTexto}>+</Text>

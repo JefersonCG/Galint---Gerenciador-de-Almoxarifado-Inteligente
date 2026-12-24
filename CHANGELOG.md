@@ -2,6 +2,17 @@
 
 Todas as mudanças notáveis do aplicativo GALINT Mobile serão documentadas neste arquivo.
 
+## [2.12.1] - 2026-12-24 (código 64)
+
+### Corrigido
+- **Retirada só no botão certo.** Pedido do usuário, com os prints da Retirada e os botões riscados de vermelho: "quero
+  que remova os botões marcados com X vermelho. estão retirando errado". O item marcado no Editar item do site
+  (Retirada: Só embalagem / Só unidade) mostra só esse botão e já abre nele: SACO LIXO 100 LITROS e PAPEL TOALHA
+  INTERFOLHAS só em Pacote, PAPEL HIGIÊNICO XANDY só em Unidade. Erro que originou: o saldo já tinha "34 pacotes + 60
+  unidades" e "240 pacotes + 738 unidades", porque todo item com embalagem oferecia os dois botões. Na voz, "6
+  unidades" do que sai só em pacote avisa "sai só em pacote" e não pergunta mais "pacotes ou unidades?". O GALINT
+  recusa a saída que não fecha pacotes inteiros, mesmo vinda de uma versão antiga do app (`itens.sai_em`).
+
 ## [2.12.0] - 2026-12-23 (código 63)
 
 ### Novo
