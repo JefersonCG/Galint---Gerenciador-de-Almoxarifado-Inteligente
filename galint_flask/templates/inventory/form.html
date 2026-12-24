@@ -3552,6 +3552,26 @@
                                         <small class="form-text field-help-hidden" id="help-unidades-embalagem">Informe quanto vem dentro de 1 embalagem. Ex: 100 unidades por caixa</small>
                                     </div>
 
+                                    {# Em que a retirada sai (24/12/2026): o app e o site mostram só o botão escolhido. #}
+                                    {% set sai_em_atual = (form_item.sai_em or '') if form_item else '' %}
+                                    <div class="form-group" id="sai-em-field" style="margin-top: 0.75rem;">
+                                        <label class="form-label">Retirada</label>
+                                        <div class="packaging-radio-grid packaging-radio-grid--compact">
+                                            <div class="form-check packaging-radio-card">
+                                                <input class="form-check-input" type="radio" name="sai_em" id="sai_em_os_dois" value="" {% if sai_em_atual not in ['embalagem', 'unidade'] %}checked{% endif %}>
+                                                <label class="form-check-label" for="sai_em_os_dois">Os dois</label>
+                                            </div>
+                                            <div class="form-check packaging-radio-card">
+                                                <input class="form-check-input" type="radio" name="sai_em" id="sai_em_embalagem" value="embalagem" {% if sai_em_atual == 'embalagem' %}checked{% endif %}>
+                                                <label class="form-check-label" for="sai_em_embalagem">Só embalagem</label>
+                                            </div>
+                                            <div class="form-check packaging-radio-card">
+                                                <input class="form-check-input" type="radio" name="sai_em" id="sai_em_unidade" value="unidade" {% if sai_em_atual == 'unidade' %}checked{% endif %}>
+                                                <label class="form-check-label" for="sai_em_unidade">Só unidade</label>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div class="alert alert-info" id="preview-embalagem" style="display: none; margin-top: 1rem;">
                                         <strong>Preview de conversão</strong>
                                         <div id="preview-texto"></div>

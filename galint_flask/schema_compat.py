@@ -25,6 +25,19 @@ RUNTIME_SCHEMA_COMPAT_RULES: tuple[SchemaCompatRule, ...] = (
         required_columns=("ean",),
         ddl_statements=("ALTER TABLE itens ADD COLUMN IF NOT EXISTS ean varchar(14)",),
     ),
+    # Em que a retirada sai (24/12/2026). Os três itens dos prints do usuário já nascem com a escolha dele
+    # ("quero que remova os botões marcados com X vermelho. estão retirando errado"): saco de lixo 100 L e
+    # papel toalha interfolhas só em pacote, papel higiênico Xandy só em unidade (rolo). Roda uma vez só,
+    # quando a coluna ainda não existe; depois, a escolha é pelo Editar item.
+    SchemaCompatRule(
+        table_name="itens",
+        required_columns=("sai_em",),
+        ddl_statements=("ALTER TABLE itens ADD COLUMN IF NOT EXISTS sai_em varchar(10)",),
+        post_statements=(
+            "UPDATE itens SET sai_em = 'embalagem' WHERE codigo_item IN ('100L', '7899682763500')",
+            "UPDATE itens SET sai_em = 'unidade' WHERE codigo_item = '7898180829107'",
+        ),
+    ),
     SchemaCompatRule(
         table_name="entrada_documentos",
         required_columns=("movimenta_estoque", "imagem_secundaria_path"),

@@ -73,6 +73,7 @@ from .balance_provider import balance_provider
 from .finance_service import _resolve_internal_content_document_unit
 from .category_catalog import category_catalog_service
 from .material_return_metadata import format_material_return_actor_label
+from .sai_em import SAI_EM_EMBALAGEM, mensagem_sai_so_em_embalagem, normalizar_sai_em
 from ..utils.lote_generator import generate_lote
 from ..utils.barcode_generator import generate_barcode, get_barcode_path
 from ..utils.time_service import TimeService
@@ -4743,6 +4744,20 @@ class InventoryService:
                 raise ValueError("Ferramentas só podem sair pelo fluxo de Ferramentas/Custódia.")
             return
 
+        # 24/12/2026: item marcado "sai só em embalagem" (saco de lixo, papel toalha) recusa a retirada que não fecha
+        # embalagens inteiras, venha do app (inclusive versões antigas, que ainda mostram "Unidade"), do site ou da
+        # retirada assistida. "Só em unidade" não precisa de trava: 24 rolos continuam sendo 24 rolos.
+        # em_embalagens=True (site, botão da embalagem) = a quantidade já é de embalagens; False/None (app, retirada
+        # assistida, site na unidade) = unidade base. Não usa _is_full_package_exit: com em_embalagens=None ele lê a
+        # quantidade como embalagens ("legacy_movimento") e deixava passar 60 sacos soltos como 60 pacotes.
+        if not payload.is_devolucao and normalizar_sai_em(getattr(item, "sai_em", None)) == SAI_EM_EMBALAGEM:
+            fator = self._package_factor_for_operational_policy(item)
+            if fator > 0:
+                quantidade = float(payload.quantidade or 0)
+                embalagens = quantidade if payload.em_embalagens is True else quantidade / fator
+                if embalagens <= 0 or not math.isclose(embalagens, round(embalagens), rel_tol=0.0, abs_tol=1e-6):
+                    raise ValueError(mensagem_sai_so_em_embalagem(item, fator))
+
         if payload.modo_fracionado or channel in FRACTIONAL_EXIT_CHANNELS:
             if payload.is_devolucao:
                 raise ValueError("Devolução não é registrada pelo fracionado.")
@@ -6240,6 +6255,7 @@ class InventoryService:
             unidades_por_embalagem=unidades_por_embalagem,
             estoque_embalagens=estoque_embalagens,
             estoque_unidades_soltas=estoque_unidades_soltas,
+            sai_em=normalizar_sai_em(payload.get("sai_em")) if tipo_embalagem_novo else None,
             # Campos de Equipamento
             voltagem=payload.get("voltagem"),
             amperagem=payload.get("amperagem"),
@@ -6444,6 +6460,12 @@ class InventoryService:
                     item.unidades_por_embalagem = float(unidades_por_embalagem)
                 except (ValueError, TypeError):
                     item.unidades_por_embalagem = None
+
+        # Em que a retirada sai (24/12/2026): só muda quando o formulário manda o campo; sem embalagem, os dois.
+        if "sai_em" in payload:
+            item.sai_em = normalizar_sai_em(payload.get("sai_em"))
+        if not item.tipo_embalagem_novo:
+            item.sai_em = None
         
         estoque_embalagens = payload.get("estoque_embalagens")
         if estoque_embalagens is not None:

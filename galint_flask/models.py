@@ -474,6 +474,10 @@ class Item(db.Model):
     unidades_por_embalagem: Mapped[float | None] = mapped_column(Float, nullable=True)
     estoque_embalagens: Mapped[float] = mapped_column(Float, nullable=False, default=0)
     estoque_unidades_soltas: Mapped[float] = mapped_column(Float, nullable=False, default=0)
+    # Em que a retirada sai (24/12/2026): 'embalagem' (só o pacote/caixa inteiro), 'unidade' (só a unidade base) ou
+    # None (os dois). Pedido do usuário, com os prints do app (SACO LIXO 100 LITROS e PAPEL TOALHA só em pacote,
+    # PAPEL HIGIÊNICO só em unidade): "quero que remova os botões ... estão retirando errado".
+    sai_em: Mapped[str | None] = mapped_column(String(10), nullable=True)
     
     # Código de barras
     barcode_image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -591,6 +595,7 @@ class Item(db.Model):
             "unidades_por_embalagem": self.unidades_por_embalagem,
             "estoque_embalagens": self.estoque_embalagens,
             "estoque_unidades_soltas": self.estoque_unidades_soltas,
+            "sai_em": self.sai_em,
             "barcode_image_path": self.barcode_image_path,
             "foto_path": self.foto_path,
             "preco_compra_unitario": self.preco_compra_unitario,

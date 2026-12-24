@@ -34,6 +34,7 @@ from ..services.auth import (
     get_mobile_user,
 )
 from ..services.balance_provider import balance_provider
+from ..services.sai_em import normalizar_sai_em
 from ..services.category_catalog import DEFAULT_INVENTORY_CATEGORY_NAME, category_catalog_service
 from ..services.finance_service import finance_service
 from ..services.inventory_engine import PRE_CADASTRO_PENDING_EXIT_MESSAGE
@@ -3258,6 +3259,8 @@ def _serialize_mobile_stock_item(item: Item) -> dict[str, Any]:
         "estoque_minimo": item.estoque_minimo,
         "tipo_embalagem_novo": item.tipo_embalagem_novo,
         "unidades_por_embalagem": item.unidades_por_embalagem,
+        # 24/12/2026: em que a retirada sai ('embalagem', 'unidade' ou None = os dois); o app mostra só esse botão.
+        "sai_em": normalizar_sai_em(getattr(item, "sai_em", None)),
         # Prova real do lançamento de NF no app (24/11/2026): a mesma conta de embalagem do servidor.
         **_packaging_proof_fields(item),
         "estoque_embalagens": item.estoque_embalagens,

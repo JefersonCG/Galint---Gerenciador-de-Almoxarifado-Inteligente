@@ -21,6 +21,7 @@ from ..services.inventory import (
     normalize_operational_text,
 )
 from ..services.unit_conversion_engine import UnitConversionError, unit_conversion_engine
+from ..services.sai_em import normalizar_sai_em
 from ..services.mirror_state_service import mirror_state_service
 from ..services.notification_router import NotificationRouterService
 from ..services.mirror_insights_service import mirror_insights_service
@@ -1481,6 +1482,8 @@ def item_info(codigo: str):
         "suporta_devolucao_material": supports_material_return,
         "unidade_exibicao_total": unit_context.get("unidade_exibicao_total") or primary_return_unit.get("unit_display") or return_quantity_config.get("unit_display") or (item.get("unidade") or "un"),
         "permite_saida_em_embalagens": unit_context.get("permite_saida_em_embalagens"),
+        # 24/12/2026: em que a retirada sai ('embalagem', 'unidade' ou None = os dois); a tela esconde o outro botão.
+        "sai_em": normalizar_sai_em(getattr(item_model, "sai_em", None) if item_model else item.get("sai_em")),
         "foto_path": foto_path,
         "foto_url": url_for("static", filename=foto_path) if foto_path else None,
         "fracao_fatores_base": fractional_unit_factors,

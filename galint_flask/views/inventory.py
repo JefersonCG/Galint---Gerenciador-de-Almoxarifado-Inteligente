@@ -3579,6 +3579,8 @@ def create_item():
         "grandeza_referencia": form.get("grandeza_referencia") or None,
         "litros_por_embalagem": form.get("litros_por_embalagem") or None,
         "tipo_embalagem_novo": tipo_novo,
+        # Em que a retirada sai (24/12/2026); formulário sem o campo não mexe na escolha guardada.
+        **({"sai_em": form.get("sai_em")} if "sai_em" in form else {}),
         "unidades_por_embalagem": unidades_var,
         "voltagem": form.get("voltagem", "").strip() or None,
         "amperagem": form.get("amperagem", "").strip() or None,
@@ -3923,6 +3925,8 @@ def update_item(codigo: str):
         
         # Campos atualizados de Unidades Dinâmicas
         "tipo_embalagem_novo": tipo_novo,
+        # Em que a retirada sai (24/12/2026); formulário sem o campo não mexe na escolha guardada.
+        **({"sai_em": form.get("sai_em")} if "sai_em" in form else {}),
         "litros_por_embalagem": litros_var,
         "grandeza_referencia": grandeza_var,
         "unidades_por_embalagem": unidades_var,

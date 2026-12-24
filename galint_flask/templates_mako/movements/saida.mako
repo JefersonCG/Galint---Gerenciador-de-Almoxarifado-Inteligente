@@ -2392,6 +2392,7 @@ ${parent.scripts()}
                     litros_por_embalagem: data.litros_por_embalagem,
                     capacidade_embalagem: data.capacidade_embalagem,
                     permite_saida_em_embalagens: data.permite_saida_em_embalagens,
+                    sai_em: data.sai_em || '',
                     em_embalagens: null,
                     saldo: data.saldo,
                     saldo_disponivel: data.saldo_disponivel,
@@ -2514,6 +2515,15 @@ ${parent.scripts()}
         btnUnidades.classList.toggle('disabled', !baseValidation.ok);
         btnCentimetros.disabled = permiteCentimetros && !cmValidation.ok;
         btnCentimetros.classList.toggle('disabled', btnCentimetros.disabled);
+
+        // 24/12/2026: com a "Retirada" escolhida no Editar item (só embalagem ou só unidade), o outro botão some,
+        // como no app. Pedido do usuário: "quero que remova os botões marcados com X vermelho. estão retirando errado".
+        const saiEm = String(item.sai_em || '');
+        btnEmbalagens.style.display = saiEm === 'unidade' ? 'none' : '';
+        btnUnidades.style.display = saiEm === 'embalagem' ? 'none' : '';
+        if (saiEm === 'embalagem') {
+            btnCentimetros.style.display = 'none';
+        }
         
         modalUnidade.show();
     }
